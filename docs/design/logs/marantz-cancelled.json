@@ -1,0 +1,19 @@
+{
+  "example": true,
+  "lot": 1351,
+  "title": "Marantz 2270 Stereo Receiver",
+  "status": "Cancelled",
+  "finalFingerprint": "063620cef9fb63bd84415afd93cab14bc528fc59c48227c49f1402fb0827fea4",
+  "entries": [
+    {"at":"2026-12-19T19:00:00-05:00","kind":"opened","lot":1351,"payload":{"effectiveEnd":"2026-12-22T19:00:00-05:00","startingPriceCents":30000},"sequence":0,"previousFingerprint":"0000000000000000000000000000000000000000000000000000000000000000","fingerprint":"e068293195410446fc25fe9ad003c9873af6e5c0fc09e1720b3ccaa2da6820d9"},
+    {"at":"2026-12-20T18:10:00-05:00","kind":"bid_accepted","lot":1351,"payload":{"bidder":1,"seal":"29c8b5ce1148080c2ef37b0d9e2532923f5211d3383b2ffe5dea24bd731dce67"},"sequence":1,"previousFingerprint":"e068293195410446fc25fe9ad003c9873af6e5c0fc09e1720b3ccaa2da6820d9","fingerprint":"35ae14380ca58f40c0737f031a3040e2d2fee2883d86742ae2b54855e7078b3e"},
+    {"at":"2026-12-20T18:14:00-05:00","kind":"bid_accepted","lot":1351,"payload":{"bidder":6,"seal":"ff972a6fe270ebe682cc4197fcc97cc5131e8cb33d86949d21ee5151c6f9f5a5"},"sequence":2,"previousFingerprint":"35ae14380ca58f40c0737f031a3040e2d2fee2883d86742ae2b54855e7078b3e","fingerprint":"5ccf835f73bc9dae0d6df81141aacbb49610b81cdffd5e6c040f6285d14e7468"},
+    {"at":"2026-12-20T18:18:00-05:00","kind":"bid_accepted","lot":1351,"payload":{"bidder":2,"seal":"0ed1821beec09afe7779ba948233d105bd1534780d7fd14b250029b375c3c5f2"},"sequence":3,"previousFingerprint":"5ccf835f73bc9dae0d6df81141aacbb49610b81cdffd5e6c040f6285d14e7468","fingerprint":"4fa5fd394ca108823fcf4aef8a0a207d5a91ec0bb26660adbed490867f2753ed"},
+    {"at":"2026-12-20T18:22:00-05:00","kind":"bid_accepted","lot":1351,"payload":{"bidder":7,"seal":"0a87e9d5d0cc0c349b3e7c028269d7a87c0b1db554ee4070b6fd7c4481d57ff0"},"sequence":4,"previousFingerprint":"4fa5fd394ca108823fcf4aef8a0a207d5a91ec0bb26660adbed490867f2753ed","fingerprint":"a713a4976784c32c16715fdbe216b03bc84edd05e3e38863028f8e1987f758b6"},
+    {"at":"2026-12-20T18:26:00-05:00","kind":"bid_accepted","lot":1351,"payload":{"bidder":1,"seal":"cfbcb7898644349df7b6106c991cb83b1e75d0648dc7472daf34fe5c4b10da29"},"sequence":5,"previousFingerprint":"a713a4976784c32c16715fdbe216b03bc84edd05e3e38863028f8e1987f758b6","fingerprint":"45f92f88bdb7574438ce116ecc1d18553b95d90e871ed0e23984a7ed98c24a6a"},
+    {"at":"2026-12-20T18:30:00-05:00","kind":"bid_accepted","lot":1351,"payload":{"bidder":3,"seal":"9ffccf5ea95be472d53931ea69e24d37a27b3f96bd9d6568b1da5955d65dec5c"},"sequence":6,"previousFingerprint":"45f92f88bdb7574438ce116ecc1d18553b95d90e871ed0e23984a7ed98c24a6a","fingerprint":"37484ff77e6b353bb08ae2a89a97c620b81b6486230ac88fa1b6da57013a1338"},
+    {"at":"2026-12-20T18:34:00-05:00","kind":"bid_accepted","lot":1351,"payload":{"bidder":4,"seal":"d6ff25b21339a5a35c4f33b4f2a3cf586c9d9eddfe80f4f18e362b1612a03d8f"},"sequence":7,"previousFingerprint":"37484ff77e6b353bb08ae2a89a97c620b81b6486230ac88fa1b6da57013a1338","fingerprint":"e23c890b7a75a8d9ba13d847f77bbdc2f9e050af8394aae00f14756fee6f7590"},
+    {"at":"2026-12-20T18:38:00-05:00","kind":"bid_accepted","lot":1351,"payload":{"bidder":2,"seal":"5b1ee4bcd053742708aa2fa58fba849eb5b0824b09159bdbb05cb102ba63f51b"},"sequence":8,"previousFingerprint":"e23c890b7a75a8d9ba13d847f77bbdc2f9e050af8394aae00f14756fee6f7590","fingerprint":"7ef1c54008451482c36038058fdd29d0874bc4768851ba38e6fe1f15bf55eb21"},
+    {"at":"2026-12-20T19:40:00-05:00","kind":"cancelled","lot":1351,"payload":{"reason":"Seller could not provide proof of ownership."},"sequence":9,"previousFingerprint":"7ef1c54008451482c36038058fdd29d0874bc4768851ba38e6fe1f15bf55eb21","fingerprint":"063620cef9fb63bd84415afd93cab14bc528fc59c48227c49f1402fb0827fea4"}
+  ]
+}

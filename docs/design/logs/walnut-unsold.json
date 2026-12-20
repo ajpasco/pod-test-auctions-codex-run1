@@ -1,0 +1,11 @@
+{
+  "example": true,
+  "lot": 1342,
+  "title": "Walnut Lounge Chair",
+  "status": "Unsold",
+  "finalFingerprint": "a679e26be196cbad0085479fc4782d14477127b7fd6f3f856a1a1a5f7e0e840a",
+  "entries": [
+    {"at":"2026-12-17T18:00:00-05:00","kind":"opened","lot":1342,"payload":{"effectiveEnd":"2026-12-20T18:00:00-05:00","startingPriceCents":80000},"sequence":0,"previousFingerprint":"0000000000000000000000000000000000000000000000000000000000000000","fingerprint":"84d39115efc8ce5b70728444cf886b55a8a70bb791e878faba8d0311a4e1e4bf"},
+    {"at":"2026-12-20T18:00:00-05:00","kind":"closed","lot":1342,"payload":{"finalPriceCents":null,"winner":null},"sequence":1,"previousFingerprint":"84d39115efc8ce5b70728444cf886b55a8a70bb791e878faba8d0311a4e1e4bf","fingerprint":"a679e26be196cbad0085479fc4782d14477127b7fd6f3f856a1a1a5f7e0e840a"}
+  ]
+}
