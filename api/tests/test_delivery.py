@@ -2,16 +2,16 @@ import asyncio
 from uuid import uuid4
 
 import pytest
-from app.jobs.delivery import drain_deliveries
-from app.notify.delivery import deliver_one
-from app.notify.provider import Delivery, DeliveryResult, LocalSink, Postmark, select_provider
-from app.notify.queue import claim_delivery, enqueue_notification
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.db.domain import notifications
 from app.db.engine import make_engine
 from app.db.models import BaselineMessage
+from app.jobs.delivery import drain_deliveries
+from app.notify.delivery import deliver_one
+from app.notify.provider import Delivery, DeliveryResult, LocalSink, Postmark, select_provider
+from app.notify.queue import claim_delivery, enqueue_notification
 from app.settings import load_settings
 
 SUBJECT = "Synthetic delivery proof"
@@ -106,6 +106,7 @@ class ProviderProbe:
         self.engine = engine
         self.identifier = identifier
         self.failure = failure
+        self.receipt = str(uuid4())
         self.accepted: dict[str, str] = {}
         self.submissions = 0
         self.lookups = 0
@@ -119,12 +120,12 @@ class ProviderProbe:
         assert row.submitted_at is not None
         if self.failure != "timeout" and self.failure != "before":
             assert str(message.delivery_id) not in self.accepted
-            self.accepted[str(message.delivery_id)] = "provider-receipt"
+            self.accepted[str(message.delivery_id)] = self.receipt
         if self.failure in {"before", "after"}:
             raise WorkerInterrupted
         if self.failure == "timeout":
             return DeliveryResult("unknown")
-        return DeliveryResult("accepted", "provider-receipt")
+        return DeliveryResult("accepted", self.receipt)
 
     async def lookup(self, message: Delivery) -> DeliveryResult:
         self.lookups += 1
@@ -194,7 +195,7 @@ def test_restarted_worker_resolves_both_crash_points_once(failure: str) -> None:
             assert row is not None
             assert row.delivery_id == interrupted.delivery_id
             assert row.status == "sent"
-            assert row.provider_receipt == "provider-receipt"
+            assert row.provider_receipt == provider.receipt
             assert provider.lookups == 1
             assert provider.submissions == (2 if failure == "before" else 1)
             assert provider.accepted == {str(row.delivery_id): row.provider_receipt}
