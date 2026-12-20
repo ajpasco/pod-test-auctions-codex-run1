@@ -1106,3 +1106,118 @@ def test_worker_alerts_during_a_blocked_email_defer_and_recovers(
             scope.set_client(previous)
 
     asyncio.run(scenario())
+
+
+def test_worker_recovers_receipt_after_a_blocked_write(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from contextlib import suppress
+
+    import sentry_sdk
+    from sentry_sdk.transport import Transport
+
+    from app.telemetry import configure_telemetry
+    from app.worker import run
+
+    async def scenario() -> None:
+        alerts = []
+        alerted = asyncio.Event()
+        accepted = []
+        submissions = []
+
+        class CaptureTransport(Transport):
+            def capture_envelope(self, envelope):
+                alerts.append(envelope.get_event())
+                alerted.set()
+
+        monkeypatch.setattr(sentry_sdk.client, "make_transport", CaptureTransport)
+        scope = sentry_sdk.get_global_scope()
+        previous = sentry_sdk.get_client()
+        configure_telemetry("https://public@alerts.lotline.invalid/1", "test")
+        engine = make_engine(load_settings("worker").database_connect_args)
+        try:
+            stalled = await enqueue(engine)
+            following = await enqueue(engine)
+            async with engine.connect() as blocker:
+
+                class LockAfterAcceptance(LocalSink):
+                    async def submit(self, message: Delivery) -> DeliveryResult:
+                        result = await super().submit(message)
+                        if message.notification_id == stalled:
+                            submissions.append(message.delivery_id)
+                            accepted.append(result.receipt)
+                            await blocker.execute(
+                                select(notifications.c.id)
+                                .where(notifications.c.id == stalled)
+                                .with_for_update()
+                            )
+                        return result
+
+                monkeypatch.setattr(
+                    "app.worker.select_provider",
+                    lambda settings, worker_engine: LockAfterAcceptance(worker_engine),
+                )
+
+                async def wait_until_sent(identifier: int):
+                    async with asyncio.timeout(15):
+                        while True:
+                            if worker.done():
+                                await worker
+                                pytest.fail("The worker stopped before recording the receipt")
+                            row = await state(engine, identifier)
+                            if row is not None and row.status == "sent":
+                                return row
+                            await asyncio.sleep(0.1)
+
+                worker = asyncio.create_task(run())
+                try:
+                    async with asyncio.timeout(15):
+                        await alerted.wait()
+                    event = alerts[0]
+                    assert event is not None
+                    assert event["message"] == "email_delivery_database_stalled"
+                    assert event["fingerprint"] == ["email_delivery_database_stalled"]
+                    assert event["level"] == "error"
+                    assert set(event) <= {
+                        "message",
+                        "fingerprint",
+                        "level",
+                        "event_id",
+                        "timestamp",
+                        "environment",
+                        "platform",
+                    }
+
+                    next_row = await wait_until_sent(following)
+                    assert next_row.provider_receipt == f"local:{next_row.delivery_id}"
+                    assert blocker.in_transaction()
+                    unfinished = await state(engine, stalled)
+                    assert unfinished is not None
+                    assert unfinished.status == "claimed"
+                    assert unfinished.submitted_at is not None
+                    assert unfinished.provider_receipt is None
+                    assert submissions == [unfinished.delivery_id]
+                    assert accepted == [f"local:{unfinished.delivery_id}"]
+
+                    await blocker.rollback()
+                    await expire_lease(engine, stalled)
+                    recovered = await wait_until_sent(stalled)
+                    assert recovered.attempts == 2
+                    assert recovered.delivery_id == unfinished.delivery_id
+                    assert recovered.submitted_at == unfinished.submitted_at
+                    assert [recovered.provider_receipt] == accepted
+                    assert submissions == [recovered.delivery_id]
+                    assert len(alerts) == 1
+                finally:
+                    worker.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await worker
+        finally:
+            await engine.dispose()
+            sentry_sdk.get_client().close()
+            scope.set_client(previous)
+
+    asyncio.run(scenario())
+    assert caplog.text.count("email_delivery_database_stalled") == 1
+    assert "delivery@lotline.invalid" not in caplog.text
+    assert SUBJECT not in caplog.text
