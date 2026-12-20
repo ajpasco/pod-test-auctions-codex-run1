@@ -28,8 +28,7 @@ test("fresh clone setup installs hooks and migrates without disturbing a running
     encoding: "utf8", ...options,
   }).trim();
   run("git", ["clone", "--quiet", "--no-tags", "--depth=1", root.href, checkout], { cwd: root });
-  const basePort = Number(process.env.POD_PORT);
-  const env = { ...process.env, APP_ENV: "development", POD_PORT: basePort ? String(basePort + 4) : "" };
+  const env = { ...process.env, APP_ENV: "development", POD_PORT: "" };
   const [project, database, port] = run("bin/db", ["development", "identity"], {
     cwd: checkout, env,
   }).split("\n");
