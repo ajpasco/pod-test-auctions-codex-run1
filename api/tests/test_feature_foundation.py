@@ -156,7 +156,7 @@ def test_domain_migration_retains_records_and_evidence(db: Connection) -> None:
                 for action in (
                     f"UPDATE {table} SET id = id",  # noqa: S608 - fixed table names
                     f"DELETE FROM {table}",  # noqa: S608 - fixed table names
-                    f"TRUNCATE {table}",
+                    f"TRUNCATE {table} CASCADE",
                 ):
                     with pytest.raises(IntegrityError), db.begin():
                         db.execute(text(action))
