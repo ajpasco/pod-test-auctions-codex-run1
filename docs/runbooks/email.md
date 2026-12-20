@@ -21,6 +21,13 @@ email scans and delivery jobs. Rolling back the application binaries leaves
 this routing and the pending notification rows in place. When an email worker
 returns, it resumes delivery from those rows.
 
+Before switching to Resend, retain the previous worker configuration in the
+environment's secret store. If rolling back to a worker that uses Postmark,
+restore that configuration before starting the previous worker, including its
+valid `POSTMARK_API_TOKEN` and corresponding `MAIL_FROM`. The previous worker
+requires the Postmark token at startup. Use the same database and resource
+namespace.
+
 Hosted workers use Resend. A replay sends the same request with the original
 delivery UUID as the `Idempotency-Key`. Resend retains keys for 24 hours and
 returns the original result for an identical accepted request. The worker
