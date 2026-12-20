@@ -16,13 +16,6 @@ test("catalog cards and manual featured slides use the selected lot's own data",
   await expect(rolex.getByText("$5,100.00")).toBeVisible();
   await expect(rolex.getByText("22 bids")).toBeVisible();
 
-  const urgent = cards.filter({ hasText: "Hasselblad 500C/M" }).locator("time");
-  await expect(urgent).toContainText("Ending soon");
-  await expect(urgent).toHaveClass(/\bsoon\b/);
-  const end = await urgent.getAttribute("datetime");
-  expect(end).toBeTruthy();
-  await expect(urgent).toHaveAttribute("title", formatDate(end!, "America/Los_Angeles"));
-
   const featured = page.getByRole("region", { name: "Featured auctions" });
   await expect(featured.getByRole("heading")).toHaveText("1989 Porsche 911 Turbo");
   await expect(featured.getByRole("img")).toHaveAttribute("src", "/design/placeholders/porsche-wide.svg");
@@ -73,7 +66,14 @@ test("a failed catalog read displays a retry that recovers the same page", async
     reads.push(url ?? "");
     response.setHeader("Content-Type", "application/json");
     response.statusCode = available ? 200 : 503;
-    response.end(JSON.stringify(available ? { items: [], featured: [], page: 2, has_more: false } : {
+    const items = [10, 18].map((minutes) => ({
+      auction_id: minutes,
+      title: minutes === 10 ? "Hasselblad 500C/M" : "Rolex Submariner 5513",
+      price_cents: 242_500,
+      bid_count: 12,
+      effective_end_at: new Date(Date.now() + minutes * 60_000).toISOString(),
+    }));
+    response.end(JSON.stringify(available ? { items, featured: [], page: 2, has_more: false } : {
       code: "database_unavailable",
     }));
   });
@@ -89,6 +89,7 @@ test("a failed catalog read displays a retry that recovers the same page", async
   const base = `http://${origin}:${webPort}`;
   try {
     await expect.poll(async () => request.get(`${base}/healthz`).then((r) => r.ok()).catch(() => false)).toBe(true);
+    await page.clock.setFixedTime(Date.now() + 20 * 60_000);
     await page.goto(`${base}/browse?page=2`);
     await expect(page.getByRole("heading", { name: "Auctions unavailable" })).toBeVisible();
     await expect(page.getByText("That didn’t go through. Try again.")).toBeVisible();
@@ -96,6 +97,19 @@ test("a failed catalog read displays a retry that recovers the same page", async
     await page.getByRole("button", { name: "Retry Browse" }).click();
     await expect(page.getByRole("heading", { name: "Live auctions · Page 2" })).toBeVisible();
     expect(reads).toEqual(["/listings?page=2", "/listings?page=2"]);
+
+    const cards = page.locator(".catalog-card");
+    const urgent = cards.filter({ hasText: "Hasselblad 500C/M" }).locator("time");
+    const later = cards.filter({ hasText: "Rolex Submariner 5513" }).locator("time");
+    await expect(urgent).toContainText("Ending soon");
+    await expect(urgent).toHaveClass(/\bsoon\b/);
+    const end = await urgent.getAttribute("datetime");
+    expect(end).toBeTruthy();
+    await expect(urgent).toHaveAttribute("title", formatDate(end!, "America/Los_Angeles"));
+    await expect(later).toContainText(/1[78]m \d+s/);
+    await expect(later).not.toHaveClass(/\bsoon\b/);
+    const countdown = await urgent.innerText();
+    await expect(urgent).not.toHaveText(countdown, { useInnerText: true });
   } finally {
     web.kill();
     await exited;
