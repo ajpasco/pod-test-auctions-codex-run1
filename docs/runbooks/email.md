@@ -20,9 +20,12 @@ returns the original result for an identical accepted request. The worker
 allows replays for 23 hours from the original marker, leaving an hour for
 clock skew and network delay. Use synchronized worker and database clocks.
 A provider error or missing receipt leaves the original marker in place.
-The worker waits at most ten seconds per hosted provider call, including DNS
-and response reading, before it records an unknown outcome and moves on to
-other mail. A timed-out request can still reach the provider.
+Hosted workers require curl 8.4 or later with HTTPS and the runtime's trusted
+CA bundle. Each call runs in its own process with a ten-second deadline covering
+DNS, connection, submission and response reading. The worker kills and reaps the
+process at the deadline or when cancellation interrupts the call. A timeout
+leaves the delivery in reconciliation because the provider may already have
+accepted it.
 
 ## Local proof
 

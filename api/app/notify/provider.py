@@ -1,14 +1,12 @@
 import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-from http.client import HTTPException
 from typing import Literal, Protocol
-from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID
 
 from sqlalchemy import select
@@ -19,6 +17,7 @@ from app.db.models import BaselineMessage
 from app.settings import Settings
 
 PROVIDER_DEADLINE = 10
+MAX_PROVIDER_RESPONSE = 262_144
 
 
 @dataclass(frozen=True)
@@ -79,45 +78,63 @@ class LocalSink:
         return DeliveryResult("accepted", f"local:{message.delivery_id}")
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(
-        self,
-        req: Request,
-        fp: object,
-        code: int,
-        msg: str,
-        headers: object,
-        newurl: str,
-    ) -> None:
-        return None
-
-
-def request_json(
+async def request_json(
     url: str, headers: dict[str, str], payload: dict[str, object] | None
 ) -> tuple[int, object]:
     if not url.startswith(("https://api.resend.com/", "https://api.postmarkapp.com/")):
         raise ValueError("Unsupported mail API endpoint")
-    request = Request(  # noqa: S310
-        url,
-        data=json.dumps(payload).encode() if payload is not None else None,
-        headers={"Accept": "application/json", "Content-Type": "application/json", **headers},
-    )
-    opener = build_opener(NoRedirect())
+    if any("\r" in value or "\n" in value for value in headers.values()):
+        return 0, None
+
+    # Pass private headers and message fields on stdin so they stay out of process arguments.
+    config = [f"url = {json.dumps(url)}"]
+    request_headers = {"Accept": "application/json", "Content-Type": "application/json", **headers}
+    for name, value in request_headers.items():
+        config.append(f"header = {json.dumps(f'{name}: {value}', ensure_ascii=False)}")
+    if payload is not None:
+        config.append(f"data-binary = {json.dumps(json.dumps(payload))}")
+
     try:
+        process = await asyncio.create_subprocess_exec(  # noqa: S603, S607
+            "curl",
+            "--disable",
+            "--silent",
+            "--proto",
+            "=https",
+            "--max-time",
+            str(PROVIDER_DEADLINE),
+            "--max-filesize",
+            str(MAX_PROVIDER_RESPONSE),
+            "--write-out",
+            "\n%{http_code}",
+            "--config",
+            "-",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
         try:
-            response = opener.open(request, timeout=PROVIDER_DEADLINE)  # noqa: S310
-        except HTTPError as error:
-            response = error
-        with response:
-            return response.code, json.loads(response.read(262_144))
-    except OSError, HTTPException, ValueError:
+            output, _ = await process.communicate("\n".join(config).encode())
+        except asyncio.CancelledError, OSError:
+            # Stalled DNS, connections and response reads all end with this process.
+            with suppress(ProcessLookupError):
+                process.kill()
+            await process.communicate()
+            raise
+        if process.returncode != 0:
+            return 0, None
+        body, _, status = output.rpartition(b"\n")
+        return int(status), json.loads(body)
+    except OSError, ValueError:
         return 0, None
 
 
-async def provider_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T | None:
+async def provider_call[**P, T](
+    call: Callable[P, Awaitable[T]], *args: P.args, **kwargs: P.kwargs
+) -> T | None:
     try:
         async with asyncio.timeout(PROVIDER_DEADLINE):
-            return await asyncio.to_thread(call, *args, **kwargs)
+            return await call(*args, **kwargs)
     except TimeoutError:
         # The underlying request may still reach the provider or have been accepted.
         return None
@@ -144,11 +161,11 @@ class Resend:
     async def submit(self, message: Delivery) -> DeliveryResult:
         return await provider_call(self._submit, message) or DeliveryResult("unknown")
 
-    def _submit(self, message: Delivery) -> DeliveryResult:
+    async def _submit(self, message: Delivery) -> DeliveryResult:
         if not self.within_replay_window(message):
             return DeliveryResult("unknown")
         key = str(message.delivery_id)
-        code, response = request_json(
+        code, response = await request_json(
             "https://api.resend.com/emails",
             {"Authorization": f"Bearer {self._api_key}", "Idempotency-Key": key},
             {
@@ -172,8 +189,10 @@ class Postmark:
         self._sender = sender
         self._token = token
 
-    def _request(self, path: str, payload: dict[str, object] | None = None) -> tuple[int, object]:
-        return request_json(
+    async def _request(
+        self, path: str, payload: dict[str, object] | None = None
+    ) -> tuple[int, object]:
+        return await request_json(
             f"https://api.postmarkapp.com{path}",
             {"X-Postmark-Server-Token": self._token},
             payload,

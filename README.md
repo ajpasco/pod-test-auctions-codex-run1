@@ -104,7 +104,8 @@ using `BACKUP_DB_ROOT_CERT`. Leave `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` uns
 - **Worker** uses `APP_HOST`, `DATABASE_URL`, `RESOURCE_NAMESPACE`,
   `MAIL_FROM`, `RESEND_API_KEY`, the R2 account, credentials, image and
   backup buckets, `FINGERPRINT_REPO`, `FINGERPRINT_REPO_TOKEN` and
-  `SENTRY_DSN_API`. Use separate Resend credentials for staging and
+  `SENTRY_DSN_API`. Hosted workers require curl 8.4 or later with HTTPS and a
+  trusted CA bundle. Use separate Resend credentials for staging and
   production. The email runbook covers the hosted recovery proof and the
   operator command for recording confirmed provider outcomes. [Email runbook](docs/runbooks/email.md)
 - **Operator backup** uses the production database, a PostgreSQL server CA,
