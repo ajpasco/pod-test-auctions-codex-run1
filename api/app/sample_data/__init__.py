@@ -12,6 +12,7 @@ from app.sample_data import (
     notifications,
     payments,
     ratings,
+    sessions,
     watchlist,
 )
 
@@ -19,6 +20,7 @@ FEATURES: dict[str, tuple[Callable[[Connection], None], tuple[str, ...]]] = {
     "accounts": (accounts.seed, ()),
     "listings": (listings.seed, ("accounts",)),
     "auctions": (auctions.seed, ("listings",)),
+    "sessions": (sessions.seed, ("accounts",)),
     "watchlist": (watchlist.seed, ("auctions",)),
     "payments": (payments.seed, ("auctions",)),
     "notifications": (notifications.seed, ("payments",)),

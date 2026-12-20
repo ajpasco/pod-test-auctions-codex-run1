@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from typing import Literal
 from uuid import uuid4
 
+from anyio import CapacityLimiter
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy import text
@@ -14,7 +15,17 @@ from app.baseline_routes import router
 from app.db.engine import make_engine
 from app.dependencies import Database
 from app.errors import ApiError, Problem
-from app.routers import accounts, admin, auctions, evidence, listings, payments, ratings, watches
+from app.routers import (
+    accounts,
+    admin,
+    auctions,
+    evidence,
+    listings,
+    payments,
+    ratings,
+    sessions,
+    watches,
+)
 from app.security import HEADERS
 from app.settings import load_settings
 from app.telemetry import configure_telemetry, log_event, log_request, report_error
@@ -27,6 +38,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = make_engine(settings.database_connect_args)
     app.state.settings = settings
     app.state.engine = engine
+    app.state.sign_in_slots = CapacityLimiter(4)
     app.state.worker_stale = False
     try:
         yield
@@ -36,7 +48,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Lotline", version="0.1.0", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(router)
-for feature in (accounts, listings, auctions, evidence, watches, payments, ratings, admin):
+for feature in (accounts, sessions, listings, auctions, evidence, watches, payments, ratings, admin):
     app.include_router(feature.router)
 
 

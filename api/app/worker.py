@@ -7,6 +7,7 @@ from procrastinate import App, PsycopgConnector
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.accounts.sessions import purge_expired_attempts
 from app.auctions.tasks import close_due_auctions as close_due_auctions
 from app.auctions.tasks import prepare_photo
 from app.db.engine import make_engine
@@ -39,6 +40,7 @@ async def heartbeat(engine: AsyncEngine) -> None:
             await connection.execute(
                 text("DELETE FROM worker_heartbeats WHERE seen_at < now() - interval '1 day'")
             )
+            await purge_expired_attempts(connection)
         await discard_stalled_delivery_jobs(engine)
         await asyncio.sleep(10)
 

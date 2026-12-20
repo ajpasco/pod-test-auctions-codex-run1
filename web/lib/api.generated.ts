@@ -459,7 +459,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sign In */
+        /** Create Session */
         post: operations["signIn"];
         delete?: never;
         options?: never;
@@ -476,7 +476,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sign Out */
+        /** Delete Session */
         post: operations["signOut"];
         delete?: never;
         options?: never;
@@ -1265,6 +1265,11 @@ export interface components {
             effective_end_at: string;
             /** Minimum Cents */
             minimum_cents: number | null;
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
             /** Photo Url */
             photo_url: string | null;
             /** Photo Urls */
@@ -1553,17 +1558,8 @@ export interface operations {
                     "application/json": components["schemas"]["PrivateAccount"];
                 };
             };
-            /** @description Invalid input */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Feature unavailable */
-            501: {
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2315,6 +2311,15 @@ export interface operations {
                     "application/json": components["schemas"]["PublicAuction"];
                 };
             };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Invalid input */
             422: {
                 headers: {
@@ -2765,7 +2770,34 @@ export interface operations {
                     "application/json": components["schemas"]["PrivateAccount"];
                 };
             };
-            /** @description Invalid input */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2774,8 +2806,8 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Feature unavailable */
-            501: {
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2801,17 +2833,8 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Invalid input */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Feature unavailable */
-            501: {
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

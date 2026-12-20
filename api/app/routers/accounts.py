@@ -52,16 +52,6 @@ class PrivateSettings(BaseModel):
     payment_received: bool
 
 
-@router.post("/auth/sign-in", operation_id="signIn")
-async def sign_in(_input: SignIn) -> PrivateAccount:
-    unavailable()
-
-
-@router.post("/auth/sign-out", operation_id="signOut", status_code=204)
-async def sign_out() -> None:
-    unavailable()
-
-
 @router.post("/auth/register", operation_id="registerAccount")
 async def register(_input: Register) -> PrivateAccount:
     unavailable()
@@ -79,11 +69,6 @@ async def request_password_reset(_input: ResetRequest) -> None:
 
 @router.post("/auth/password-reset/confirm", operation_id="resetPassword", status_code=204)
 async def reset_password(_input: PasswordReset) -> None:
-    unavailable()
-
-
-@router.get("/account", operation_id="getAccount")
-async def get_account() -> PrivateAccount:
     unavailable()
 
 
