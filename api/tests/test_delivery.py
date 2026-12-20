@@ -315,7 +315,7 @@ def test_hosted_retry_uses_original_idempotency_key(
                     values = (
                         {"submitted_at": func.clock_timestamp() - text("interval '24 hours'")}
                         if interruption == "expired"
-                        else {"submission_scope": None}
+                        else {"payload": notifications.c.payload.op("-")("_submission_scope")}
                     )
                     await db.execute(
                         update(notifications)
@@ -437,6 +437,73 @@ def test_reseeding_recovers_legacy_sample_payload_without_resetting_delivery() -
                 assert row.status == "reconcile"
                 assert row.attempts == 4
                 await tx.rollback()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_dead_scan_releases_its_lock_and_recovers_pending_mail() -> None:
+    from procrastinate import App, PsycopgConnector, exceptions
+
+    from app.jobs.delivery import (
+        EMAIL_QUEUE,
+        SCAN_LOCK,
+        discard_stalled_delivery_jobs,
+        register_delivery_jobs,
+    )
+
+    settings = load_settings("worker")
+
+    async def scenario() -> None:
+        engine = make_engine(settings.database_connect_args)
+        queue = App(
+            connector=PsycopgConnector(
+                kwargs={**settings.database_connect_args, "options": "-c search_path=lotline_queue"}
+            )
+        )
+        register_delivery_jobs(queue, engine, LocalSink(engine))
+        identifier = await enqueue(engine)
+        try:
+            async with queue.open_async():
+                async with engine.begin() as db:
+                    await db.execute(text("SET LOCAL search_path TO lotline_queue"))
+                    dead_job = await db.scalar(
+                        text("""
+                            INSERT INTO procrastinate_jobs (queue_name, task_name, lock, status)
+                            VALUES (:queue, 'scan_email_deliveries', :lock, 'doing')
+                            RETURNING id
+                        """),
+                        {"queue": EMAIL_QUEUE, "lock": SCAN_LOCK},
+                    )
+                    await db.execute(
+                        text("""
+                            INSERT INTO procrastinate_periodic_defers
+                                (task_name, periodic_id, job_id)
+                            VALUES ('scan_email_deliveries', 'recovery-proof', :id)
+                        """),
+                        {"id": dead_job},
+                    )
+
+                scan = queue.tasks["scan_email_deliveries"]
+                await scan.defer_async(timestamp=0)
+                with pytest.raises(exceptions.AlreadyEnqueued):
+                    await scan.defer_async(timestamp=1)
+                await queue.run_worker_async(
+                    queues=[EMAIL_QUEUE], wait=False, install_signal_handlers=False
+                )
+                row = await state(engine, identifier)
+                assert row is not None
+                assert row.status == "pending"
+
+                await discard_stalled_delivery_jobs(engine)
+                await queue.run_worker_async(
+                    queues=[EMAIL_QUEUE], wait=False, install_signal_handlers=False
+                )
+                row = await state(engine, identifier)
+                assert row is not None
+                assert row.status == "sent"
+                assert row.provider_receipt == f"local:{row.delivery_id}"
         finally:
             await engine.dispose()
 
