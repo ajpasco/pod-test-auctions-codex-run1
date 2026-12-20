@@ -175,10 +175,15 @@ fi
 # Graph builds. Each story has its own ports and test database, so the stories of a graph step can run
 # their apps and tests at once: a role or --tests run for an ID ending in -<n>, such as STR-3, gets
 # POD_PORT, the first of its ten ports from 20000 + 10 x n (n up to 3999, then again), and POD_DATABASE,
-# the ID in lower case with _ for -, after pod_: pod_str_3.
+# the ID in lower case with _ for -, after pod_: pod_str_3. A second project building on the same computer
+# sets POD_PORT_BASE (1024 to 25530, such as 21000) in place of 20000 before it starts the orchestrator.
 case ${1:-} in --tests) pod_id=${2:-} ;; -*) pod_id="" ;; *) pod_id=${2:-} ;; esac
 if [[ $pod_id =~ ^[A-Za-z]+-([0-9]{1,9})$ ]]; then
-    export POD_PORT=$((20000 + 10 * (10#${BASH_REMATCH[1]} % 4000)))
+    story_number=${BASH_REMATCH[1]} port_base=${POD_PORT_BASE:-20000}
+    if ! [[ $port_base =~ ^[0-9]{4,5}$ ]] || ((10#$port_base < 1024 || 10#$port_base > 25530)); then
+        die "POD_PORT_BASE must be a whole number from 1024 to 25530, such as 21000"
+    fi
+    export POD_PORT=$((10#$port_base + 10 * (10#$story_number % 4000)))
     POD_DATABASE=pod_$(printf %s "$pod_id" | LC_ALL=C tr 'A-Z-' 'a-z_')
     export POD_DATABASE
 fi
