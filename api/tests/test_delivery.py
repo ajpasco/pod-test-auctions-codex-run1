@@ -1011,3 +1011,98 @@ def test_email_scan_stall_alerts_once_per_outage_and_keeps_retrying(
         assert private_error not in str(event)
     assert caplog.text.count("email_scan_scheduling_stalled") == 2
     assert "delivery@lotline.invalid" not in caplog.text
+
+
+def test_worker_alerts_during_a_blocked_email_defer_and_recovers(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from contextlib import suppress
+
+    import sentry_sdk
+    from sentry_sdk.transport import Transport
+
+    from app.jobs import delivery as delivery_jobs
+    from app.telemetry import configure_telemetry
+    from app.worker import run
+
+    # Keep the real connector and PostgreSQL lock, shortening only the timers.
+    monkeypatch.setattr(delivery_jobs, "SCAN_DEFER_TIMEOUT", 1, raising=False)
+    monkeypatch.setattr(delivery_jobs, "SCAN_STALL_ALERT_AFTER", 0)
+
+    async def scenario() -> None:
+        alerts = []
+        alerted = asyncio.Event()
+
+        class CaptureTransport(Transport):
+            def capture_envelope(self, envelope):
+                alerts.append(envelope.get_event())
+                alerted.set()
+
+        monkeypatch.setattr(sentry_sdk.client, "make_transport", CaptureTransport)
+        scope = sentry_sdk.get_global_scope()
+        previous = sentry_sdk.get_client()
+        configure_telemetry("https://public@alerts.lotline.invalid/1", "test")
+        engine = make_engine(load_settings("worker").database_connect_args)
+        try:
+            identifier = await enqueue(engine)
+            async with engine.connect() as blocker:
+                await blocker.execute(text("SET LOCAL search_path TO lotline_queue"))
+                await blocker.execute(
+                    text("""
+                        INSERT INTO procrastinate_jobs (queue_name, task_name, queueing_lock)
+                        VALUES (:queue, :task, :lock)
+                    """),
+                    {
+                        "queue": delivery_jobs.EMAIL_QUEUE,
+                        "task": delivery_jobs.SCAN_TASK,
+                        "lock": delivery_jobs.SCAN_LOCK,
+                    },
+                )
+                worker = asyncio.create_task(run())
+                try:
+                    async with asyncio.timeout(4):
+                        await alerted.wait()
+                    assert not worker.done()
+                    assert len(alerts) == 1
+                    event = alerts[0]
+                    assert event is not None
+                    assert event["message"] == "email_scan_scheduling_stalled"
+                    assert event["fingerprint"] == ["email_scan_scheduling_stalled"]
+                    assert event["level"] == "error"
+                    assert set(event) <= {
+                        "message",
+                        "fingerprint",
+                        "level",
+                        "event_id",
+                        "timestamp",
+                        "environment",
+                        "platform",
+                    }
+                    pending = await state(engine, identifier)
+                    assert pending is not None and pending.status == "pending"
+
+                    # Roll back the competing insert. The scheduler must create its own scan.
+                    await blocker.rollback()
+                    async with asyncio.timeout(12):
+                        while True:
+                            if worker.done():
+                                await worker
+                                pytest.fail("The worker stopped before delivering the notification")
+                            row = await state(engine, identifier)
+                            if row is not None and row.status == "sent":
+                                break
+                            await asyncio.sleep(0.1)
+                    assert row.attempts == 1
+                    assert row.provider_receipt == f"local:{row.delivery_id}"
+                    assert len(alerts) == 1
+                    assert caplog.text.count("email_scan_scheduling_stalled") == 1
+                finally:
+                    worker.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await worker
+        finally:
+            await engine.dispose()
+            sentry_sdk.get_client().close()
+            scope.set_client(previous)
+
+    asyncio.run(scenario())
