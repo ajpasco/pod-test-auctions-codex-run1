@@ -19,7 +19,7 @@ test("a failed request keeps the selection and allows retry", async ({ page }) =
   await page.goto("/");
   await page.getByLabel("Sample account").selectOption("b");
   await page.getByRole("button", { name: "Open sample records" }).click();
-  await expect(page.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+  await expect(page.locator("form").getByRole("alert")).toHaveText("That didn’t go through. Try again.");
   await expect(page.getByLabel("Sample account")).toHaveValue("b");
   await page.unroute("**/api/baseline/records");
   await page.getByRole("button", { name: "Retry" }).click();
