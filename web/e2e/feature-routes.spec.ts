@@ -9,6 +9,9 @@ const contracts: Record<string, keyof operations> = {
   "/profiles/1001": "getProfile",
   "/verify": "getReceipt",
   "/sign-in": "signIn",
+  "/join": "registerAccount",
+  "/reset": "requestPasswordReset",
+  "/reset/confirm": "resetPassword",
   "/settings": "updateSettings",
   "/watchlist": "getWatchlist",
   "/my-bids": "getMyBids",
@@ -16,6 +19,8 @@ const contracts: Record<string, keyof operations> = {
   "/sell": "createListing",
   "/my-listings": "getMyListings",
   "/admin": "getAdminActions",
+  "/admin/invite": "createInvite",
+  "/admin/audit": "getAdminActions",
 };
 
 test("feature menu entries have registered pages and generated API operations", async ({ request }) => {

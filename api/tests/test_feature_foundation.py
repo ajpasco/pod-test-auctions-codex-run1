@@ -2,6 +2,7 @@ import hashlib
 import json
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -253,6 +254,19 @@ def test_log_rejects_sequence_gaps_and_disconnected_entries(db: Connection) -> N
             )
 
 
+@pytest.fixture(params=["0003", "0004", "head"])
+def retained_log_revision(request: pytest.FixtureRequest) -> Iterator[None]:
+    if request.param == "head":
+        yield
+        return
+    subprocess.run([sys.executable, "-m", "alembic", "downgrade", request.param], check=True)
+    try:
+        yield
+    finally:
+        subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
+
+
+@pytest.mark.usefixtures("retained_log_revision")
 @pytest.mark.parametrize("offset", [1, 2])
 def test_log_append_uses_retained_history_when_cached_head_drifts(
     db: Connection, offset: int
@@ -324,3 +338,22 @@ def test_seeded_bidders_were_confirmed_at_acceptance(db: Connection) -> None:
         )
     ).all()
     assert eligibility and all(eligibility)
+
+
+def test_seed_includes_a_checkout_ready_order(db: Connection) -> None:
+    orders = db.execute(
+        text(
+            "SELECT o.status FROM orders o "
+            "JOIN auctions a ON a.id = o.auction_id "
+            "JOIN listings l ON l.id = a.listing_id AND l.seller_id = o.seller_id "
+            "JOIN bids b ON b.id = a.leading_bid_id AND b.auction_id = a.id "
+            "JOIN auction_bidders ab ON ab.id = b.bidder_id AND ab.user_id = o.buyer_id "
+            "WHERE a.status = 'sold' AND a.closed_at = o.closed_at AND o.closed_at <= now() "
+            "AND o.final_price_cents = a.current_price_cents AND (o.status = 'paid' OR "
+            "(o.status = 'awaiting_payment' AND o.deadline_at > now() "
+            "AND o.paid_at IS NULL AND o.provider_payment_id IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM payment_sessions ps WHERE ps.order_id = o.id) "
+            "AND NOT EXISTS (SELECT 1 FROM payment_events pe WHERE pe.order_id = o.id)))"
+        )
+    ).scalars()
+    assert {"paid", "awaiting_payment"} <= set(orders)
