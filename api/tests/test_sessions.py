@@ -1,8 +1,10 @@
+import asyncio
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from hashlib import sha256
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -11,6 +13,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection, text
 
+from app import worker
+from app.db import engine as db_engine
 from app.db.engine import make_sync_engine
 from app.main import app, lifespan, request_metadata
 from app.settings import load_settings
@@ -274,3 +278,65 @@ def test_queued_sign_in_does_not_hold_a_database_connection(
         finally:
             portal.call(slots.release_on_behalf_of, borrower)
         assert pending.result(timeout=5) == 200
+
+
+def test_worker_reaps_expired_sign_in_attempts_in_bounded_batches(
+    account: tuple[Connection, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db, _ = account
+    key = uuid4().hex
+    parameters = {"key": key}
+
+    class HeartbeatComplete(Exception):
+        pass
+
+    async def stop_after_heartbeat(_seconds: float) -> None:
+        raise HeartbeatComplete
+
+    monkeypatch.setattr(worker, "asyncio", SimpleNamespace(sleep=stop_after_heartbeat))
+
+    async def run_heartbeat() -> None:
+        engine = db_engine.make_engine(load_settings("worker").database_connect_args)
+        try:
+            with pytest.raises(HeartbeatComplete):
+                await worker.heartbeat(engine)
+        finally:
+            await engine.dispose()
+
+    def expired_count() -> int:
+        return db.execute(
+            text("SELECT count(*) FROM rate_limits WHERE key LIKE :prefix"),
+            {"prefix": f"{key}-expired-%"},
+        ).scalar_one()
+
+    db.execute(
+        text(
+            "INSERT INTO rate_limits (kind, key, window_start, count, blocked_until) "
+            "SELECT 'sign_in', :key || '-expired-' || n, now() - interval '1 hour', 1, "
+            "now() - interval '30 minutes' FROM generate_series(1, 1001) AS n"
+        ),
+        parameters,
+    )
+    db.execute(
+        text(
+            "INSERT INTO rate_limits (kind, key, window_start, count, blocked_until) VALUES "
+            "('sign_in', :key || '-recent', now() - interval '5 minutes', 1, NULL), "
+            "('sign_in', :key || '-paused', now() - interval '30 minutes', 1, "
+            "now() + interval '5 minutes'), "
+            "('bid', :key || '-bid', now() - interval '1 hour', 1, NULL)"
+        ),
+        parameters,
+    )
+    db.commit()
+    try:
+        asyncio.run(run_heartbeat())
+        assert expired_count() == 1
+        asyncio.run(run_heartbeat())
+        assert expired_count() == 0
+        assert db.execute(
+            text("SELECT key FROM rate_limits WHERE key LIKE :prefix ORDER BY key"),
+            {"prefix": f"{key}-%"},
+        ).scalars().all() == [f"{key}-bid", f"{key}-paused", f"{key}-recent"]
+    finally:
+        db.execute(text("DELETE FROM rate_limits WHERE key LIKE :prefix"), {"prefix": f"{key}-%"})
+        db.commit()

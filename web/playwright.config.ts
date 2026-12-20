@@ -18,5 +18,10 @@ export default defineConfig({
       url: `${web}/healthz`,
       env: { API_INTERNAL_URL: api },
     },
+    {
+      command: `npm run start -- --hostname 127.0.0.1 --port ${apiPort + 1}`,
+      url: `http://127.0.0.1:${apiPort + 1}/healthz`,
+      env: { API_INTERNAL_URL: api },
+    },
   ],
 });
