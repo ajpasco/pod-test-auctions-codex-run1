@@ -69,7 +69,3 @@ export async function forwardSample(request: Request, segments: string[], origin
   }
   return new Response(next.body, { status: next.status, headers: responseHeaders });
 }
-
-export async function sendClientError() {
-  await fetch("/api/client-error", { method: "POST", keepalive: true }).catch(() => {});
-}

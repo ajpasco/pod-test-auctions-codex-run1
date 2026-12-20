@@ -78,6 +78,8 @@ using `BACKUP_DB_ROOT_CERT`. Leave `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` uns
 
 - **Web** uses `APP_HOST`, `API_INTERNAL_URL` and `SENTRY_DSN_WEB`. Use the
   web project's HTTPS Sentry DSN, including the public key and project ID.
+  Next.js sends scrubbed server errors to Sentry. Browser-only errors show
+  a retry action in the page.
 - **API** uses `APP_HOST`, `API_HOST`, `DATABASE_URL`, `RESOURCE_NAMESPACE`,
   `SEAL_KEY`, `CSRF_SECRET`, `ADMIN_EMAIL`, `SUPPORT_EMAIL`,
   `STRIPE_SECRET_KEY` (test mode), `STRIPE_WEBHOOK_SECRET`, the image R2
