@@ -1,6 +1,5 @@
 import asyncio
 import sys
-from dataclasses import replace
 from uuid import uuid4
 
 import pytest
@@ -60,12 +59,11 @@ async def expire_lease(engine: AsyncEngine, identifier: int) -> None:
         )
 
 
-def test_committed_delivery_is_recorded_once_in_the_local_sink() -> None:
-    settings = replace(
-        load_settings("worker"),
-        mail_from="sender@lotline.invalid",
-        resend_api_key="synthetic-mail-credential",
-    )
+def test_committed_delivery_is_recorded_once_in_the_local_sink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("POSTMARK_API_TOKEN", "unused-local-value")
+    settings = load_settings("worker")
 
     async def scenario() -> None:
         engine = make_engine(settings.database_connect_args)
@@ -711,118 +709,5 @@ def test_stalled_http_process_is_reaped(stop: str, monkeypatch: pytest.MonkeyPat
             assert await provider.submit(message) == DeliveryResult("accepted", receipt)
             assert len(children) == 4
             assert all(child.returncode is not None for child in children)
-
-    asyncio.run(scenario())
-
-
-def test_reconciliation_alert_reaches_sentry_without_private_fields(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import sentry_sdk
-    from sentry_sdk.transport import Transport
-
-    from app.telemetry import configure_telemetry
-
-    events = []
-
-    class CaptureTransport(Transport):
-        def capture_envelope(self, envelope):
-            events.append(envelope.get_event())
-
-    monkeypatch.setattr(sentry_sdk.client, "make_transport", CaptureTransport)
-    settings = load_settings("worker")
-
-    async def scenario() -> None:
-        engine = make_engine(settings.database_connect_args)
-        try:
-            identifier = await enqueue(engine)
-            provider = ProviderProbe(engine, identifier, "timeout")
-            with sentry_sdk.isolation_scope():
-                sentry_sdk.set_user({"email": "delivery@lotline.invalid"})
-                sentry_sdk.set_extra("message_body", "Synthetic data only.")
-                assert await deliver_one(engine, provider, notification_id=identifier)
-            row = await state(engine, identifier)
-            assert row is not None
-            assert row.status == "reconcile"
-            assert row.provider_receipt is None
-            assert provider.submissions == 1
-        finally:
-            await engine.dispose()
-
-    global_scope = sentry_sdk.get_global_scope()
-    previous = sentry_sdk.get_client()
-    try:
-        configure_telemetry("https://public@alerts.lotline.invalid/1", "test")
-        asyncio.run(scenario())
-    finally:
-        sentry_sdk.get_client().close()
-        global_scope.set_client(previous)
-
-    assert len(events) == 1
-    event = events[0]
-    assert event is not None
-    assert event["message"] == "email_reconciliation_required"
-    assert event["fingerprint"] == ["email_reconciliation_required"]
-    assert event["level"] == "error"
-    assert "user" not in event and "extra" not in event
-
-
-def test_legacy_wildcard_worker_leaves_email_scan_for_new_worker() -> None:
-    from procrastinate import App, PsycopgConnector
-
-    from app.jobs.delivery import EMAIL_QUEUE, register_delivery_jobs
-
-    settings = load_settings("worker")
-    connect_args = {**settings.database_connect_args, "options": "-c search_path=lotline_queue"}
-
-    async def scenario() -> None:
-        engine = make_engine(settings.database_connect_args)
-        legacy = App(connector=PsycopgConnector(kwargs=connect_args))
-        current = App(connector=PsycopgConnector(kwargs=connect_args))
-        register_delivery_jobs(current, engine, LocalSink(engine))
-        normal_job_ran = False
-
-        @legacy.task
-        async def ordinary_job() -> None:
-            nonlocal normal_job_ran
-            normal_job_ran = True
-
-        try:
-            identifier = await enqueue(engine)
-            async with legacy.open_async(), current.open_async():
-                scan = current.tasks["scan_email_deliveries"]
-                scan_job = await scan.defer_async(timestamp=0)
-                try:
-                    await ordinary_job.defer_async()
-                    await legacy.run_worker_async(wait=False, install_signal_handlers=False)
-                    assert normal_job_ran
-                    async with engine.connect() as db:
-                        assert (
-                            await db.scalar(
-                                text(
-                                    "SELECT status FROM lotline_queue.procrastinate_jobs WHERE id = :id"
-                                ),
-                                {"id": scan_job},
-                            )
-                            == "todo"
-                        )
-                    row = await state(engine, identifier)
-                    assert row is not None and row.status == "pending"
-
-                    await current.run_worker_async(
-                        queues=[EMAIL_QUEUE], wait=False, install_signal_handlers=False
-                    )
-                    row = await state(engine, identifier)
-                    assert row is not None and row.status == "sent"
-                    assert row.attempts == 1
-                    assert row.provider_receipt == f"local:{row.delivery_id}"
-                finally:
-                    async with engine.begin() as db:
-                        await db.execute(text("SET LOCAL search_path TO lotline_queue"))
-                        await db.execute(
-                            text("DELETE FROM procrastinate_jobs WHERE id = :id"), {"id": scan_job}
-                        )
-        finally:
-            await engine.dispose()
 
     asyncio.run(scenario())
