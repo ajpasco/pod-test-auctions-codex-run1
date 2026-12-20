@@ -1,9 +1,12 @@
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from dataclasses import replace
 from hashlib import sha256
 from uuid import uuid4
 
 import pytest
+from anyio import CapacityLimiter, Event, fail_after
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection, text
@@ -203,3 +206,71 @@ def test_expired_session_cannot_read_the_private_account(account: tuple[Connecti
         )
         db.commit()
         assert client.get("/account").status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("app_host", "origin", "other_origin"),
+    [
+        (
+            "https://Auctions.Lotline.invalid:443",
+            "https://auctions.lotline.invalid",
+            "https://auctions.lotline.invalid:8443",
+        ),
+        (
+            "https://Auctions.Lotline.invalid:8443",
+            "https://auctions.lotline.invalid:8443",
+            "https://auctions.lotline.invalid",
+        ),
+    ],
+)
+def test_hosted_session_writes_use_the_browser_origin(
+    account: tuple[Connection, str], app_host: str, origin: str, other_origin: str
+) -> None:
+    _, email = account
+    with TestClient(app, base_url=origin) as client:
+        app.state.settings = replace(app.state.settings, environment="staging", app_host=app_host)
+        headers = {**WRITE_HEADERS, "Origin": origin}
+        other_headers = {**headers, "Origin": other_origin}
+        credentials = {"email": email, "password": PASSWORD}
+        assert (
+            client.post("/auth/sign-in", json=credentials, headers=other_headers).status_code == 403
+        )
+        assert client.post("/auth/sign-in", json=credentials, headers=headers).status_code == 200
+        assert client.post("/auth/sign-out", headers=other_headers).status_code == 403
+        assert client.get("/account").status_code == 200
+        assert client.post("/auth/sign-out", headers=headers).status_code == 204
+        assert client.get("/account").status_code == 401
+
+
+def test_queued_sign_in_does_not_hold_a_database_connection(
+    account: tuple[Connection, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, email = account
+    slots = CapacityLimiter(1)
+    queued = Event()
+    borrower = object()
+
+    @asynccontextmanager
+    async def admission():
+        queued.set()
+        async with slots:
+            yield
+
+    monkeypatch.setattr("app.main.CapacityLimiter", lambda _slots: admission())
+
+    async def wait_until_queued() -> None:
+        with fail_after(5):
+            await queued.wait()
+
+    with TestClient(app) as client, ThreadPoolExecutor(1) as pool:
+        portal = client.portal
+        assert portal is not None
+        portal.call(slots.acquire_on_behalf_of, borrower)
+        try:
+            pending = pool.submit(login, client, email, PASSWORD)
+            portal.call(wait_until_queued)
+            assert app.state.engine.pool.checkedout() == 0
+            assert client.get("/healthz").status_code == 200
+        finally:
+            portal.call(slots.release_on_behalf_of, borrower)
+        assert pending.result(timeout=5) == 200
