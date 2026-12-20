@@ -22,7 +22,7 @@ export function FeaturedLots({ lots }: { lots: PublicLotCard[] }) {
   const photo = lot.photo_url ? widePhoto.get(lot.photo_url) ?? lot.photo_url : null;
   return (
     <div role="region" aria-label="Featured auctions" className="feature">
-      <LotPhoto src={photo} title={lot.title} featured />
+      <LotPhoto key={lot.auction_id} src={photo} title={lot.title} featured />
       <div className="feature-copy">
         <p className="muted caps">Featured auction</p>
         <h2 aria-live="polite">{lot.title}</h2>
