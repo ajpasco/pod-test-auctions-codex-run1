@@ -14,7 +14,7 @@ function pageUrl(page: number) {
 async function loadPage(page: number) {
   try {
     const data = await browseListings(webSettings().apiUrl, page);
-    return { data, renderedAt: Math.floor(Date.now() / 1000) };
+    return { data, renderedAt: Date.now() };
   } catch {
     return null;
   }

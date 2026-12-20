@@ -1,22 +1,38 @@
 "use client";
 
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { catalogClockOffset } from "../../lib/api";
 import { formatCountdown, formatDate } from "../../lib/format";
 
 const CatalogTime = createContext({ now: 0, viewerTime: false });
 
 function createClock(renderedAt: number) {
-  let startedAt: number | undefined;
+  let now: number | null = null;
 
   return {
     subscribe(tick: () => void) {
-      startedAt ??= performance.now();
-      const interval = window.setInterval(tick, 1000);
-      return () => window.clearInterval(interval);
+      let active = true;
+      let offset = (now ?? renderedAt) - performance.now();
+      function update() {
+        now = offset + performance.now();
+        tick();
+      }
+      update();
+      const interval = window.setInterval(update, 1000);
+      void catalogClockOffset().then((serverOffset) => {
+        if (!active) return;
+        offset = serverOffset;
+        update();
+      }, () => {
+        // Keep advancing from the render time if the clock sample is unavailable.
+      });
+      return () => {
+        active = false;
+        window.clearInterval(interval);
+      };
     },
     getSnapshot() {
-      if (startedAt === undefined) return null;
-      return renderedAt + Math.floor((performance.now() - startedAt) / 1000);
+      return now;
     },
   };
 }
@@ -36,7 +52,7 @@ export function CatalogClock({ renderedAt, children }: { renderedAt: number; chi
 
 export function LotCountdown({ end, featured = false }: { end: string; featured?: boolean }) {
   const { now, viewerTime } = useContext(CatalogTime);
-  const seconds = (Date.parse(end) - now * 1000) / 1000;
+  const seconds = (Date.parse(end) - now) / 1000;
   const soon = seconds > 0 && seconds < 15 * 60;
   const date = formatDate(end, viewerTime ? undefined : "UTC");
   const classes = featured ? "feature-countdown" : "countdown";

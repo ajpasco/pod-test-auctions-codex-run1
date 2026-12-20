@@ -32,6 +32,15 @@ export async function browseListings(origin: URL, page: number): Promise<PublicL
   return result.json() as Promise<PublicLotPage>;
 }
 
+export async function catalogClockOffset(): Promise<number> {
+  const sentAt = performance.now();
+  const result = await request("/browse/clock");
+  const receivedAt = performance.now();
+  const { now }: { now: number } = await result.json();
+  // Estimate the browser's monotonic time when the server sampled its clock.
+  return now - (sentAt + receivedAt) / 2;
+}
+
 export async function sampleRecords(account: SampleAccount): Promise<SampleRecord[]> {
   const deadline = AbortSignal.timeout(10_000);
   await request(
