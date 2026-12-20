@@ -5,8 +5,8 @@ from typing import cast
 
 from anyio import to_thread
 from pwdlib import PasswordHash
-from sqlalchemy import RowMapping, delete, func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import RowMapping, delete, func, or_, select, tuple_
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.db.domain import rate_limits, sessions, users
 from app.errors import ApiError
@@ -15,6 +15,7 @@ SESSION_LIFETIME = timedelta(days=30)
 ATTEMPT_WINDOW = timedelta(minutes=15)
 ATTEMPT_LIMIT = 5
 ATTEMPT_KIND = "sign_in"
+ATTEMPT_CLEANUP_BATCH = 1000
 
 _hasher = PasswordHash.recommended()
 _dummy_hash = _hasher.hash(token_urlsafe(32))
@@ -48,6 +49,23 @@ async def active_account(db: AsyncSession, token: str) -> RowMapping | None:
 
 async def revoke(db: AsyncSession, token: str) -> None:
     await db.execute(delete(sessions).where(sessions.c.token_hash == fingerprint(token)))
+
+
+async def purge_expired_attempts(db: AsyncConnection) -> None:
+    now = func.statement_timestamp()
+    key_columns = (rate_limits.c.kind, rate_limits.c.key, rate_limits.c.window_start)
+    expired = (
+        select(*key_columns)
+        .where(
+            rate_limits.c.kind == ATTEMPT_KIND,
+            rate_limits.c.window_start <= now - ATTEMPT_WINDOW,
+            or_(rate_limits.c.blocked_until.is_(None), rate_limits.c.blocked_until <= now),
+        )
+        .order_by(rate_limits.c.window_start)
+        .limit(ATTEMPT_CLEANUP_BATCH)
+        .with_for_update(skip_locked=True)
+    )
+    await db.execute(delete(rate_limits).where(tuple_(*key_columns).in_(expired)))
 
 
 async def sign_in(

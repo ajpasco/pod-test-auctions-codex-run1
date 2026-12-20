@@ -1,5 +1,5 @@
-import { cookies } from "next/headers";
-import { readAccount, sessionCookieName } from "./api";
+import { cookies, headers } from "next/headers";
+import { readAccount, sessionCookieName, sessionTokenPattern } from "./api";
 import { webSettings } from "./env";
 
 const lotId = /^[1-9][0-9]{0,18}$/;
@@ -19,8 +19,18 @@ export function signInDestination(lot?: string | string[], intent?: string | str
   return "/browse";
 }
 
+export function browserSessionCookie(host: string | null, hosted: boolean): string {
+  if (hosted) return sessionCookieName;
+  // Browsers scope cookies by hostname and path. Local checkouts also differ by port.
+  const port = host?.match(/^(?:localhost|127\.0\.0\.1):(\d{1,5})$/)?.[1];
+  return `${sessionCookieName}_local_${port ?? "default"}`;
+}
+
 export async function currentAccount() {
-  const token = (await cookies()).get(sessionCookieName)?.value;
-  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
-  return readAccount(webSettings().apiUrl, token);
+  const { apiUrl, hosted } = webSettings();
+  const [requestCookies, requestHeaders] = await Promise.all([cookies(), headers()]);
+  const cookieName = browserSessionCookie(requestHeaders.get("host"), hosted);
+  const token = requestCookies.get(cookieName)?.value;
+  if (!token || !sessionTokenPattern.test(token)) return null;
+  return readAccount(apiUrl, token);
 }

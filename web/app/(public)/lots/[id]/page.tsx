@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AccountBar } from "../../../../components/auth/AccountBar";
+import { LocalTime } from "../../../../components/LocalTime";
 import { readPublicLot } from "../../../../lib/api";
 import { webSettings } from "../../../../lib/env";
-import { formatCountdown, formatUsd } from "../../../../lib/format";
+import { formatUsd } from "../../../../lib/format";
 import { currentAccount, isLotId, signInForLot } from "../../../../lib/session";
 
 const statusLabels = {
@@ -30,8 +31,8 @@ export default async function LotPage({
     searchParams,
   ]);
   if (!lot) notFound();
-  const secondsLeft = (Date.parse(lot.effective_end_at) - Date.parse(lot.observed_at)) / 1000;
-  const live = lot.status === "live" && secondsLeft > 0;
+  const live = lot.status === "live" && Date.parse(lot.effective_end_at) > Date.parse(lot.observed_at);
+  const status = lot.status === "live" && !live ? "Closing" : statusLabels[lot.status];
 
   return (
     <main>
@@ -53,13 +54,16 @@ export default async function LotPage({
               <p className="money">{formatUsd(lot.price_cents)}</p>
               <p>
                 <strong className={live ? "good" : undefined}>
-                  {lot.status === "live" && !live ? "Closing" : statusLabels[lot.status]}
+                  {status}{lot.status === "live" && " at page load"}
                 </strong>
                 {" · "}{lot.bid_count} {lot.bid_count === 1 ? "bid" : "bids"}
               </p>
               {live && (
                 <>
-                  <dl><dt>Time left</dt><dd>{formatCountdown(secondsLeft)}</dd></dl>
+                  <dl>
+                    <dt>Bidding ends</dt>
+                    <dd><LocalTime instant={lot.effective_end_at} /></dd>
+                  </dl>
                   {!account && (
                     <div className="actions">
                       <Link className="button primary" href={signInForLot(id)}>Sign in to bid</Link>

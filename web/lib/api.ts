@@ -1,3 +1,4 @@
+import type { NextRequest } from "next/server";
 import type { components } from "./api.generated";
 
 export type SampleRecord = components["schemas"]["Record"];
@@ -72,6 +73,7 @@ export async function forwardSample(request: Request, segments: string[], origin
 
 const csrfHeader = "x-csrf-protection";
 export const sessionCookieName = "__Host-lotline_session";
+export const sessionTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 type Credentials = components["schemas"]["SignIn"];
 export type Account = components["schemas"]["PrivateAccount"];
 
@@ -120,10 +122,18 @@ export function isSessionRoute(method: string, path: string): boolean {
     || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out"));
 }
 
-export async function forwardSession(request: Request, path: string, apiOrigin: URL, webOrigin: string) {
+export async function forwardSession(
+  request: NextRequest,
+  path: string,
+  apiOrigin: URL,
+  webOrigin: string,
+  cookieName: string,
+) {
   const headers = new Headers();
-  const cookie = request.headers.get("cookie");
-  if (cookie) headers.set("cookie", cookie);
+  const token = request.cookies.get(cookieName)?.value;
+  if (token && sessionTokenPattern.test(token)) {
+    headers.set("cookie", `${sessionCookieName}=${token}`);
+  }
 
   const isSignIn = path === "auth/sign-in";
   if (request.method === "POST") {
@@ -141,11 +151,16 @@ export async function forwardSession(request: Request, path: string, apiOrigin: 
       headers.set("content-type", "application/json");
     }
   }
-  return proxyResponse(new URL(path, apiOrigin), {
+  const response = await proxyResponse(new URL(path, apiOrigin), {
     method: request.method,
     body: isSignIn ? await request.text() : undefined,
     headers,
   });
+  const setCookie = response.headers.get("set-cookie");
+  if (cookieName !== sessionCookieName && setCookie?.startsWith(`${sessionCookieName}=`)) {
+    response.headers.set("set-cookie", cookieName + setCookie.slice(sessionCookieName.length));
+  }
+  return response;
 }
 
 async function proxyResponse(url: URL, options: RequestInit) {
