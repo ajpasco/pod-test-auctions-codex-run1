@@ -1,3 +1,11 @@
 #!/usr/bin/env bash
-printf "fill in checks/types\n" >&2
-exit 1
+set -euo pipefail
+cd "$(dirname "$0")/.."
+exec bin/check-env bash -euc '
+  stage=$(mktemp -d)
+  trap "rm -rf \"$stage\"" EXIT
+  uv run --directory api --locked mypy --strict app
+  bin/openapi "$stage/api.generated.ts"
+  diff -u web/lib/api.generated.ts "$stage/api.generated.ts"
+  npm --prefix web run typecheck
+'

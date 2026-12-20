@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# == 2 ]] || { echo 'Usage: bin/health-check WEB_ORIGIN API_ORIGIN' >&2; exit 2; }
+for endpoint in "$1/healthz" "$2/healthz" "$2/healthz/worker"; do
+  status=$(curl --silent --show-error --max-time 5 --output /dev/null --write-out '%{http_code}' -- "$endpoint")
+  if [[ $status != 200 ]]; then
+    printf '%s Health check status %s\n' "$(date -u +%FT%TZ)" "$status" >&2
+    exit 1
+  fi
+done
+printf '%s Web, database and worker healthy\n' "$(date -u +%FT%TZ)"

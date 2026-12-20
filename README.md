@@ -1,0 +1,121 @@
+# Lotline
+
+Lotline is an invite-only live auction marketplace for bidders, sellers and
+operators. This baseline brings up the web, API and worker processes and includes
+a local two-account example. See the [product requirements](docs/prd.md) for the
+auction flows and the [technical plan](docs/spec.md) for their contracts.
+
+## Fresh clone
+
+Install Git, Docker with Compose v2, and Node.js **22.23.5** (the LTS release
+pinned in `web/.node-version`). Run commands from the checkout root.
+
+```sh
+bin/setup
+bin/seed
+```
+
+Setup uses **uv 0.13.8**. If it is missing or a different version is installed,
+the script downloads the versioned installer from
+`https://astral.sh/uv/0.13.8/install.sh` into `.pod/tools`. To install it
+yourself, use that same installer. Setup installs Python **3.14.10**, runs
+`uv sync --locked` and `npm ci`, sets this worktree's Git hooks, starts
+development PostgreSQL and applies Alembic migrations. Lockfiles pin
+Next.js **16.5.3**, FastAPI **0.168.3**, SQLAlchemy **2.1.10** and Procrastinate
+**3.5.3**.
+
+Run one command in each of three terminals with the same environment.
+
+```sh
+bin/start api
+bin/start worker
+bin/start web
+```
+
+Open `http://127.0.0.1:3000` or the configured `POD_PORT`. Open Sample account A
+to see the camera and B to see the turntable. The API issues an expiring local
+sample session and filters records by that session's account. Use
+`bin/sent-messages` to inspect the synthetic sent-message record and
+`bin/seed-proof` to add 100,000 proof listings explicitly. Re-running
+`bin/seed` or `bin/seed-proof` is safe.
+
+## Environments
+
+| Environment | Database and resource scope |
+| --- | --- |
+| Development | Docker project and persistent database derived from this checkout's absolute path |
+| Test | Separate Docker project and disposable database reset on each `checks/test` invocation |
+| Staging | Operator-provisioned database and external resources under a `staging-…` namespace |
+| Production | Operator-provisioned database and external resources under a `production-…` namespace |
+
+Docker binds the local databases to loopback and assigns free ports by default.
+Development web and API use `POD_PORT` (default 3000) and the next port.
+Playwright uses offsets +4 and +5 so the development servers can stay up.
+When `POD_PORT` is set, development and test PostgreSQL use offsets +2 and +3. `POD_DATABASE` overrides
+the test database name inside its own project. `bin/db development identity`
+and `bin/db test identity` print project, database and requested port.
+The existing `lotline` project on `127.0.0.1:54329` is reserved.
+
+Use `APP_ENV=development`, `test`, `staging` or `production`.
+`.env.example` lists variables and contains empty values for hosted credentials.
+Pass settings through the process environment. Start and seed commands obtain
+the checkout's local database URL from Compose. The demo and developer
+commands are available in development and test.
+
+For hosted processes, provision a PostgreSQL database named with the
+underscored resource namespace prefix such as `production_lotline_app` and
+matching R2 bucket prefixes such as `production-lotline-photos`. Use dedicated
+database roles, storage credentials and buckets, provider test data, email
+credentials, monitoring projects and fingerprint publication targets in each
+environment. Use HTTPS for public origins and TLS for database connections.
+
+- **Web** uses `APP_HOST`, `API_INTERNAL_URL` and `SENTRY_DSN_WEB`.
+- **API** uses `APP_HOST`, `API_HOST`, `DATABASE_URL`, `RESOURCE_NAMESPACE`,
+  `SEAL_KEY`, `CSRF_SECRET`, `ADMIN_EMAIL`, `SUPPORT_EMAIL`,
+  `STRIPE_SECRET_KEY` (test mode), `STRIPE_WEBHOOK_SECRET`, the image R2
+  variables and `SENTRY_DSN_API`.
+- **Worker** uses `APP_HOST`, `DATABASE_URL`, `RESOURCE_NAMESPACE`,
+  `MAIL_FROM`, `POSTMARK_API_TOKEN`, the R2 account, credentials, image and
+  backup buckets, `FINGERPRINT_REPO`, `FINGERPRINT_REPO_TOKEN` and
+  `SENTRY_DSN_API`.
+- **Operator backup** uses the production database, a PostgreSQL server CA,
+  dedicated R2 credentials and a Cloudflare API token that can read the bucket's
+  public domain settings. See [backup and restore](docs/runbooks/backup.md).
+
+## Checks
+
+```sh
+checks/test
+checks/lint
+checks/types
+```
+
+The existing GitHub PR workflow runs these checks and the secret scan.
+Install the pinned toolchain through `bin/setup` first. Tests use PostgreSQL,
+Python and Node vectors, and headless Playwright Chromium. The engine setting
+is `PLAYWRIGHT_BROWSER=chromium` in `web/playwright.config.ts` and is shared
+by local and hosted runs. On Linux install browser system dependencies once
+with `npm --prefix web exec -- playwright install --with-deps chromium`.
+`checks/test` reads the founder's `Full tests on:` choice from
+`docs/spec.md` on every run. With `this computer` selected, GitHub skips
+the browser suite and local runs still execute it.
+
+`checks/lint` uses Ruff, ESLint, dependency audits, redacted Gitleaks and both
+stack rule checks. Gitleaks uses Docker when the CLI is unavailable.
+`checks/types` checks strict Python and TypeScript and detects OpenAPI drift.
+Regenerate the contract after a deliberate API change with `bin/openapi`.
+
+## Release and rollback
+
+The founder operates the runtime. Build all processes from one commit and
+use the [migration runbook](docs/runbooks/migrations.md) for the backup,
+Alembic upgrade, readiness checks and rolling replacement order.
+`release.config` enables the backup gate when migration revisions change.
+The founder authorizes the release and manages deployment separately.
+
+Use [health and alerting](docs/runbooks/health.md) to monitor web, database and
+worker readiness. Use [backup and restore](docs/runbooks/backup.md) for daily
+dumps and isolated restore drills. To roll back, restore the previous
+compatible application binaries against the live database and follow the
+[migration runbook](docs/runbooks/migrations.md) to verify retained data and
+the ten-minute recovery target. See [load and operational proofs](load/README.md).

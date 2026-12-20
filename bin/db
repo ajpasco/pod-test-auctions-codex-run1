@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export LC_ALL=C
+mode=${1:?Choose development or test}
+action=${2:?Choose identity, start, reset or url}
+checkout=$(pwd -P | shasum -a 256 | cut -c1-16)
+project="lotline-$checkout-$mode"
+case $mode in
+  development) database="lotline_dev_$checkout"; offset=2 ;;
+  test) database=${POD_DATABASE:-lotline_test_$checkout}; offset=3 ;;
+  *) echo "Local database supports development or test" >&2; exit 1 ;;
+esac
+[[ $database =~ ^[a-z][a-z0-9_]{0,62}$ && $database != postgres && $database != template0 && $database != template1 ]] ||
+  { echo "POD_DATABASE must be a non-system PostgreSQL identifier" >&2; exit 1; }
+port=0
+if [[ -n ${POD_PORT:-} ]]; then
+  [[ $POD_PORT =~ ^[1-9][0-9]{3,4}$ ]] && (( POD_PORT <= 65526 )) ||
+    { echo "Invalid POD_PORT" >&2; exit 1; }
+  port=$((POD_PORT + offset))
+fi
+[[ $port != 54329 ]] || { echo "Port 54329 belongs to the existing Lotline project" >&2; exit 1; }
+if [[ $action == identity ]]; then
+  printf '%s\n' "$project" "$database" "$port"
+  exit
+fi
+export LOTLINE_LOCAL_DB=$database LOTLINE_DB_PORT=$port
+# This credential is generated from the checkout identity for disposable loopback containers.
+export LOTLINE_LOCAL_PASSWORD="local-$checkout"
+compose() { docker compose --project-name "$project" --file compose.yaml "$@"; }
+case $action in
+  start|reset)
+    if [[ $action == reset && $mode != test ]]; then
+      echo "Only the disposable test database can be reset" >&2
+      exit 1
+    fi
+    compose up -d --wait >&2
+    if [[ $action == reset ]]; then
+      compose exec -T db dropdb --if-exists --force -U lotline_local "$database"
+      compose exec -T db createdb -U lotline_local "$database"
+    fi
+    ;;
+  url)
+    address=$(compose port db 5432)
+    printf 'postgresql://lotline_local:%s@%s/%s\n' "$LOTLINE_LOCAL_PASSWORD" "$address" "$database"
+    ;;
+  *) exit 2 ;;
+esac

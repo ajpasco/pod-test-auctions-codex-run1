@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+uv_version=0.13.8
+node_version=$(cat web/.node-version)
+if ! command -v uv >/dev/null || [[ $(uv --version | cut -d' ' -f2) != "$uv_version" ]]; then
+  export PATH="$PWD/.pod/tools:$PATH"
+  if ! command -v uv >/dev/null || [[ $(uv --version | cut -d' ' -f2) != "$uv_version" ]]; then
+    curl --proto '=https' --tlsv1.2 -fsSL "https://astral.sh/uv/$uv_version/install.sh" |
+      env UV_UNMANAGED_INSTALL="$PWD/.pod/tools" sh
+  fi
+fi
+if [[ $(node -v 2>/dev/null || :) != "v$node_version" ]]; then
+  if [[ ${GITHUB_ACTIONS:-} != true ]]; then
+    printf 'Install Node.js %s before running this command.\n' "$node_version" >&2
+    exit 1
+  fi
+  node_arch=x64
+  case $(uname -m) in
+    x86_64) ;;
+    aarch64) node_arch=arm64 ;;
+    *) echo "Unsupported CI architecture" >&2; exit 1 ;;
+  esac
+  node_dist="node-v$node_version-linux-$node_arch"
+  mkdir -p .pod/tools
+  if [[ ! -x .pod/tools/$node_dist/bin/node ]]; then
+    stage=$(mktemp -d)
+    trap 'rm -rf "$stage"' EXIT
+    node_url="https://nodejs.org/dist/v$node_version"
+    curl -fsSLo "$stage/$node_dist.tar.xz" "$node_url/$node_dist.tar.xz"
+    curl -fsSLo "$stage/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
+    (cd "$stage" && awk -v name="$node_dist.tar.xz" '$2 == name' SHASUMS256.txt | sha256sum --check)
+    tar -xJf "$stage/$node_dist.tar.xz" -C .pod/tools
+  fi
+  export PATH="$PWD/.pod/tools/$node_dist/bin:$PATH"
+fi
+exec "$@"
