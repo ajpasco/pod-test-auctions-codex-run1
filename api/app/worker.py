@@ -7,7 +7,18 @@ from procrastinate import App, PsycopgConnector
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.auctions.tasks import close_due_auctions as close_due_auctions
+from app.auctions.tasks import prepare_photo
 from app.db.engine import make_engine
+from app.log.tasks import publish_fingerprint
+from app.maintenance_tasks import nightly_backup
+from app.notify.tasks import deliver_notification, queue_ending_soon_reminders
+from app.payments.tasks import (
+    expire_order,
+    prepare_final_checkout,
+    process_payment_event,
+    reconcile_checkout,
+)
 from app.settings import load_settings
 from app.telemetry import configure_telemetry, log_event, report_error
 
@@ -29,6 +40,18 @@ async def heartbeat(engine: AsyncEngine) -> None:
         await asyncio.sleep(10)
 
 
+def register_tasks(queue: App) -> None:
+    queue.task(name="prepare_photo")(prepare_photo)
+    queue.task(name="deliver_notification")(deliver_notification)
+    queue.task(name="queue_ending_soon_reminders")(queue_ending_soon_reminders)
+    queue.task(name="publish_fingerprint")(publish_fingerprint)
+    queue.task(name="process_payment_event")(process_payment_event)
+    queue.task(name="prepare_final_checkout")(prepare_final_checkout)
+    queue.task(name="reconcile_checkout")(reconcile_checkout)
+    queue.task(name="expire_order")(expire_order)
+    queue.task(name="nightly_backup")(nightly_backup)
+
+
 async def run() -> None:
     settings = load_settings("worker")
     configure_telemetry(settings.sentry_dsn, settings.environment)
@@ -38,6 +61,7 @@ async def run() -> None:
             kwargs={**settings.database_connect_args, "options": "-c search_path=lotline_queue"},
         )
     )
+    register_tasks(queue)
     try:
         async with queue.open_async(), asyncio.TaskGroup() as tasks:
             next_heartbeat = tasks.create_task(heartbeat(engine))

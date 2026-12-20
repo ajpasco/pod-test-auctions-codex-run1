@@ -39,6 +39,17 @@ sample session and filters records by that session's account. Use
 `bin/seed-proof` to add 100,000 proof listings explicitly. Re-running
 `bin/seed` or `bin/seed-proof` is safe.
 
+`bin/seed` also loads local marketplace fixtures. To load only one feature
+and its prerequisites, use `bin/seed --feature ratings`, for example.
+Available features are `accounts`, `listings`, `auctions`, `watchlist`,
+`payments`, `notifications`, `ratings`, `admin` and `verification`.
+The sample accounts are `demo-bidder@lotline.invalid`,
+`demo-seller@lotline.invalid` and `demo-admin@lotline.invalid`. They share the
+public developer fixture password `Lotline sample account 2026`.
+Feature routes are currently disabled. The fixtures include scheduled and live
+lots, sold and unsold outcomes, a cancelled lot with a sealed bid, and a paid
+test order with a rating.
+
 ## Environments
 
 | Environment | Database and resource scope |

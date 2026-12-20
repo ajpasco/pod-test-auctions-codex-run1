@@ -8,18 +8,24 @@ from sqlalchemy.dialects.postgresql import insert
 from app.baseline import fingerprint
 from app.db.engine import make_sync_engine
 from app.db.models import BaselineAccount, BaselineMessage, BaselineRecord
+from app.sample_data import FEATURES, seed_features
 from app.settings import load_settings
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("seed", "sent-messages", "seed-proof"))
+    parser.add_argument("--feature", choices=FEATURES, help="Seed one feature and its prerequisites")
     args = parser.parse_args()
+    if args.feature and args.action != "seed":
+        parser.error("--feature requires seed")
     settings = load_settings("developer")
     engine = make_sync_engine(settings.database_connect_args)
     try:
         with engine.begin() as connection:
-            if args.action == "seed":
+            if args.action == "seed" and args.feature:
+                seed_features(connection, args.feature)
+            elif args.action == "seed":
                 for identifier, label, cents in (
                     (1, "Sample camera", 123450),
                     (2, "Sample turntable", 84500),
@@ -55,6 +61,7 @@ def main() -> None:
                         "(SELECT max(id) FROM baseline_messages))"
                     )
                 )
+                seed_features(connection, None)
             elif args.action == "seed-proof":
                 connection.execute(
                     text(
