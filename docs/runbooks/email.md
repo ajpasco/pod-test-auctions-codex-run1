@@ -6,7 +6,9 @@ opaque recipient key and the message type. PostgreSQL keeps the first message
 for that combination. The recipient and message body are private payload data.
 
 The dedicated email queue schedules a scan every five seconds and allows one
-running scan and one waiting scan across replicas. It claims eligible rows in
+running scan and one waiting scan across replicas. The worker retries transient
+database errors on the next scheduling cycle. Other scheduling errors fail the
+worker and use its normal error reporting. The scanner claims eligible rows in
 the order they became due, using a 30-second notification lease. The worker
 commits the delivery UUID, first submission time and provider credential
 scope before the outbound request. An expired lease without a submission

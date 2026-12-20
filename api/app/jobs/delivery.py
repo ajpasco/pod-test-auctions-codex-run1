@@ -1,9 +1,11 @@
 import argparse
 import asyncio
+import time
 from typing import Literal
 from uuid import UUID
 
-from procrastinate import App, JobContext
+from procrastinate import App, JobContext, exceptions
+from psycopg import OperationalError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -15,6 +17,7 @@ from app.notify.queue import resolve_delivery
 from app.settings import load_settings
 
 EMAIL_QUEUE = "email"
+SCAN_TASK = "scan_email_deliveries"
 SCAN_LOCK = "email-delivery-scan"
 
 
@@ -43,6 +46,20 @@ async def drain_deliveries(engine: AsyncEngine, provider: Provider) -> None:
             return
 
 
+async def schedule_email_scans(queue: App) -> None:
+    scan = queue.tasks[SCAN_TASK]
+    while True:
+        try:
+            # Keep the timestamp argument for workers running the previous task definition.
+            await scan.defer_async(timestamp=int(time.time()))
+        except exceptions.AlreadyEnqueued:
+            pass  # The waiting scan covers the same durable notification rows.
+        except exceptions.ConnectorException as error:
+            if not isinstance(error.__cause__, OperationalError):
+                raise
+        await asyncio.sleep(5)
+
+
 def register_delivery_jobs(queue: App, engine: AsyncEngine, provider: Provider) -> None:
     @queue.task(name="deliver_notification", queue=EMAIL_QUEUE, pass_context=True)
     async def deliver_notification(context: JobContext, notification_id: int) -> None:
@@ -50,7 +67,7 @@ def register_delivery_jobs(queue: App, engine: AsyncEngine, provider: Provider) 
             await deliver_one(engine, provider, notification_id=notification_id)
 
     @queue.task(
-        name="scan_email_deliveries",
+        name=SCAN_TASK,
         queue=EMAIL_QUEUE,
         lock=SCAN_LOCK,
         queueing_lock=SCAN_LOCK,
@@ -60,8 +77,6 @@ def register_delivery_jobs(queue: App, engine: AsyncEngine, provider: Provider) 
         # The new scanner also recovers rows behind jobs queued by older workers.
         if context.job.queue == EMAIL_QUEUE:
             await drain_deliveries(engine, provider)
-
-    queue.periodic(cron="* * * * * */5", periodic_id="email")(scan_email_deliveries)
 
 
 async def apply_operator_resolution(
