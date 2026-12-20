@@ -102,9 +102,10 @@ using `BACKUP_DB_ROOT_CERT`. Leave `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` uns
   `STRIPE_SECRET_KEY` (test mode), `STRIPE_WEBHOOK_SECRET`, the image R2
   variables and `SENTRY_DSN_API`.
 - **Worker** uses `APP_HOST`, `DATABASE_URL`, `RESOURCE_NAMESPACE`,
-  `MAIL_FROM`, `POSTMARK_API_TOKEN`, the R2 account, credentials, image and
+  `MAIL_FROM`, `RESEND_API_KEY`, the R2 account, credentials, image and
   backup buckets, `FINGERPRINT_REPO`, `FINGERPRINT_REPO_TOKEN` and
-  `SENTRY_DSN_API`.
+  `SENTRY_DSN_API`. Use separate Resend credentials for staging and
+  production and follow the [email recovery proof](docs/runbooks/email.md).
 - **Operator backup** uses the production database, a PostgreSQL server CA,
   dedicated R2 credentials and a Cloudflare API token that can read the bucket's
   public domain settings. See [backup and restore](docs/runbooks/backup.md).

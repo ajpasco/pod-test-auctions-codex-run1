@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.auctions.tasks import close_due_auctions as close_due_auctions
 from app.auctions.tasks import prepare_photo
 from app.db.engine import make_engine
-from app.jobs.delivery import register_delivery_jobs
+from app.jobs.delivery import EMAIL_QUEUE, discard_stalled_delivery_jobs, register_delivery_jobs
 from app.log.tasks import publish_fingerprint
 from app.maintenance_tasks import nightly_backup
 from app.notify.provider import select_provider
@@ -39,6 +39,7 @@ async def heartbeat(engine: AsyncEngine) -> None:
             await connection.execute(
                 text("DELETE FROM worker_heartbeats WHERE seen_at < now() - interval '1 day'")
             )
+        await discard_stalled_delivery_jobs(engine)
         await asyncio.sleep(10)
 
 
@@ -67,9 +68,18 @@ async def run() -> None:
     try:
         async with queue.open_async(), asyncio.TaskGroup() as tasks:
             next_heartbeat = tasks.create_task(heartbeat(engine))
+            delivery_worker = tasks.create_task(
+                queue.run_worker_async(
+                    queues=[EMAIL_QUEUE],
+                    install_signal_handlers=False,
+                    shutdown_graceful_timeout=10,
+                    delete_jobs="successful",
+                )
+            )
             try:
-                await queue.run_worker_async(shutdown_graceful_timeout=10)
+                await queue.run_worker_async(queues=["default"], shutdown_graceful_timeout=10)
             finally:
+                delivery_worker.cancel()
                 next_heartbeat.cancel()
     finally:
         await engine.dispose()

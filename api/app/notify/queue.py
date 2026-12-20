@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -69,7 +70,8 @@ class Claim:
     notification_id: int
     delivery_id: UUID
     attempt: int
-    needs_lookup: bool
+    submitted_at: datetime | None
+    submission_scope: str | None
     subject: str
     payload: object
 
@@ -82,7 +84,7 @@ async def claim_delivery(engine: AsyncEngine, *, notification_id: int | None = N
     select_due = (
         select(columns.id)
         .where(columns.status.in_(("pending", "claimed", "reconcile")), due)
-        .order_by(columns.id)
+        .order_by(func.coalesce(columns.lease_expires_at, columns.created_at), columns.id)
         .limit(1)
         .with_for_update(skip_locked=True)
     )
@@ -104,6 +106,7 @@ async def claim_delivery(engine: AsyncEngine, *, notification_id: int | None = N
                 columns.delivery_id,
                 columns.attempts,
                 columns.submitted_at,
+                columns.payload["_submission_scope"].astext.label("submission_scope"),
                 columns.subject,
                 columns.payload,
             )
@@ -115,7 +118,8 @@ async def claim_delivery(engine: AsyncEngine, *, notification_id: int | None = N
             row.id,
             row.delivery_id,
             row.attempts,
-            row.submitted_at is not None,
+            row.submitted_at,
+            row.submission_scope,
             row.subject,
             row.payload,
         )
@@ -130,18 +134,19 @@ def owned_by(claim: Claim) -> ColumnElement[bool]:
     )
 
 
-async def mark_submitted(engine: AsyncEngine, claim: Claim) -> bool:
+async def mark_submitted(engine: AsyncEngine, claim: Claim, scope: str) -> datetime | None:
     async with engine.begin() as db:
-        identifier = await db.scalar(
+        submitted_at: datetime | None = await db.scalar(
             update(notifications)
             .where(owned_by(claim), columns.lease_expires_at > func.clock_timestamp())
             .values(
-                submitted_at=func.clock_timestamp(),
+                submitted_at=func.coalesce(columns.submitted_at, func.clock_timestamp()),
+                payload=columns.payload.op("||")({"_submission_scope": scope}),
                 lease_expires_at=func.clock_timestamp() + LEASE,
             )
-            .returning(columns.id)
+            .returning(columns.submitted_at)
         )
-        return identifier is not None
+        return submitted_at
 
 
 async def finish_delivery(

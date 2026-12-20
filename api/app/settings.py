@@ -35,7 +35,7 @@ API_KEYS = (
 WORKER_KEYS = (
     "APP_HOST",
     "MAIL_FROM",
-    "POSTMARK_API_TOKEN",
+    "RESEND_API_KEY",
     "R2_ACCOUNT_ID",
     "R2_ACCESS_KEY_ID",
     "R2_SECRET_ACCESS_KEY",
@@ -56,7 +56,7 @@ class Settings:
     app_host: str | None
     sentry_dsn: str | None
     mail_from: str | None = field(default=None, repr=False)
-    postmark_api_token: str | None = field(default=None, repr=False)
+    resend_api_key: str | None = field(default=None, repr=False)
 
     @property
     def local(self) -> bool:
@@ -172,7 +172,7 @@ def load_settings(process: Process) -> Settings:
         values.get("APP_HOST"),
         values.get("SENTRY_DSN_API"),
         values.get("MAIL_FROM"),
-        values.get("POSTMARK_API_TOKEN"),
+        values.get("RESEND_API_KEY"),
     )
 
 

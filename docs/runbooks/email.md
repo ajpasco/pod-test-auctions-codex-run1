@@ -5,12 +5,21 @@ transaction's connection to `enqueue_notification` with a stable event ID, an
 opaque recipient key and the message type. PostgreSQL keeps the first message
 for that combination. The recipient and message body are private payload data.
 
-The worker scans committed notifications on startup and every five seconds.
-Each claim assigns a delivery UUID if needed and leases the row for 30 seconds.
-Before provider I/O, the worker commits a submission marker. An expired claim
-without that marker can be submitted. A claim with the marker goes through
-provider history before another submission is considered. The receipt marks
-provider acceptance, which is distinct from delivery to the recipient's inbox.
+The dedicated email queue schedules a scan every five seconds and allows one
+running scan and one waiting scan across replicas. It claims eligible rows in
+the order they became due, using a 30-second notification lease. The worker
+commits the delivery UUID, first submission time and provider credential
+scope before the outbound request. An expired lease without a submission
+marker can send immediately. A lease with a marker requires authoritative
+acceptance evidence or a provider-guaranteed replay. A receipt records
+provider acceptance.
+
+Hosted workers use Resend. A replay sends the same request with the original
+delivery UUID as the `Idempotency-Key`. Resend retains keys for 24 hours and
+returns the original result for an identical accepted request. The worker
+allows replays for 23 hours from the original marker, leaving an hour for
+clock skew and network delay. Use synchronized worker and database clocks.
+A provider error or missing receipt leaves the original marker in place.
 
 ## Local proof
 
@@ -40,40 +49,48 @@ WHERE status = 'reconcile'
 ORDER BY created_at;
 ```
 
-Search the same Postmark server and outbound stream by the exact
-`metadata_delivery_id`. A single matching acceptance restores the receipt on
-the next scan. An empty, unavailable, malformed or ambiguous result keeps the
-row in reconciliation. Leave its delivery UUID and submission marker in place.
-For a refusal, inspect the sender and provider configuration. The worker scans
-unresolved or rejected rows again after one minute. Restores that contain
-outstanding notifications must use isolated delivery resources.
+In the restricted Resend activity view, correlate the original delivery UUID
+with the `delivery_id` tag and confirm the sender, recipient and receipt.
+Within the replay window, the next successful keyed replay records the
+receipt. After the cutoff or a credential change, retain the row for manual
+reconciliation. Preserve the original UUID and submission marker. A failed
+request or an empty search is inconclusive. For a definitive refusal, inspect
+the sender and provider configuration. The worker rechecks unresolved or
+rejected rows after one minute.
 
-## Postmark launch proof
+Use separate staging and production credentials with separate provider
+resources. Keep the credential and sender steady while submitted rows are
+unresolved. During a credential rotation, drain or reconcile those rows
+before removing the old credential. Rows marked by the earlier Postmark
+worker have no Resend credential scope. Reconcile them in the original
+Postmark server. Keep hosted delivery disabled during isolated database
+restores.
 
-Use a dedicated Postmark Sandbox server with accessible outbound activity, a
-verified sender and synthetic recipients. The API test token can validate a
-request shape, while the recovery proof requires persisted provider activity.
-Use the sandbox credential only in the isolated staging worker.
+## Hosted launch proof
 
-1. Interrupt the worker after it commits the submission marker and immediately
-   before it sends the request. Show that the provider can conclusively rule
-   out any accepted or still-in-flight request for that UUID, or that a repeated
-   request with the same key is guaranteed to collapse to one acceptance.
-   Restart the worker and verify one acceptance and one stored receipt.
-2. Interrupt the worker after provider acceptance and before the receipt
-   commits. Restart it and verify that the original receipt is recovered using
-   the same UUID and that there is one accepted message in provider history.
-3. Hide or delay provider activity after a timeout. Verify the row stays in
-   reconciliation and an alert reaches the team within five minutes. Restore
-   history and verify recovery without another submission.
+Run against isolated Resend test resources and synthetic recipients. Record
+the key scope and lifetime, the provider acceptance count and the worker
+receipt for each case.
 
-Record the provider's documented consistency or idempotency guarantee, its
-scope and retention, and the request and receipt counts from each run. A
-metadata filter correlates an acceptance with its delivery UUID. The filter
-alone offers no guarantee of definitive nonacceptance or idempotent submission.
-If Postmark cannot establish the guarantee across the required recovery window,
-use a provider with durable idempotent submission or authoritative
-reconciliation and repeat the proof before pilot mail is enabled.
+1. Interrupt the worker after it commits the marker and just before it sends
+   the request. Restart it and verify one acceptance and one recorded receipt.
+2. Interrupt after provider acceptance and before receipt commit. Restart
+   within the replay window and verify the same receipt and one acceptance,
+   including when a duplicate request arrives while the first is in flight.
+3. Make the provider outcome and replay unavailable. Verify that the row
+   stays unresolved and the alert reaches the team within five minutes. After
+   the replay cutoff, verify that no outbound replay occurs.
 
+Postmark remains a candidate only if a dedicated Sandbox server with retained
+activity demonstrates equivalent guarantees. Its metadata lookup must either
+establish definitive nonacceptance, including any still-in-flight request, or
+Postmark must guarantee that submissions with the same key collapse to one
+acceptance across the recovery window. A single matching history result can
+establish acceptance. An empty result is inconclusive. The Postmark API test
+token validates request shape and the recovery proof requires durable
+provider records. Repeat both interruption cases and the inconclusive case
+before enabling Postmark.
+
+[Resend idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys) ·
 [Postmark outbound history](https://postmarkapp.com/developer/api/messages-api#outbound-search) ·
 [Postmark Sandbox mode](https://postmarkapp.com/developer/user-guide/sandbox-mode)

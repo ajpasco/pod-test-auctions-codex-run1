@@ -1,6 +1,8 @@
 import asyncio
 import json
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from http.client import HTTPException
 from typing import Literal, Protocol
 from urllib.error import HTTPError
@@ -23,6 +25,8 @@ class Delivery:
     recipient: str
     subject: str
     body: str
+    submitted_at: datetime | None = None
+    submission_scope: str | None = None
 
 
 @dataclass(frozen=True)
@@ -32,6 +36,9 @@ class DeliveryResult:
 
 
 class Provider(Protocol):
+    @property
+    def submission_scope(self) -> str: ...
+
     async def submit(self, message: Delivery) -> DeliveryResult: ...
 
     async def lookup(self, message: Delivery) -> DeliveryResult:
@@ -40,6 +47,8 @@ class Provider(Protocol):
 
 
 class LocalSink:
+    submission_scope = "local"
+
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
@@ -55,6 +64,8 @@ class LocalSink:
         return DeliveryResult("accepted", f"local:{message.delivery_id}")
 
     async def lookup(self, message: Delivery) -> DeliveryResult:
+        if message.submission_scope not in {None, self.submission_scope}:
+            return DeliveryResult("unknown")
         async with self._engine.connect() as db:
             identifier = await db.scalar(
                 select(BaselineMessage.id).where(BaselineMessage.id == -message.notification_id)
@@ -78,31 +89,83 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def request_json(
+    url: str, headers: dict[str, str], payload: dict[str, object] | None
+) -> tuple[int, object]:
+    if not url.startswith(("https://api.resend.com/", "https://api.postmarkapp.com/")):
+        raise ValueError("Unsupported mail API endpoint")
+    request = Request(  # noqa: S310
+        url,
+        data=json.dumps(payload).encode() if payload is not None else None,
+        headers={"Accept": "application/json", "Content-Type": "application/json", **headers},
+    )
+    opener = build_opener(NoRedirect())
+    try:
+        try:
+            response = opener.open(request, timeout=10)  # noqa: S310
+        except HTTPError as error:
+            response = error
+        with response:
+            return response.code, json.loads(response.read(262_144))
+    except OSError, HTTPException, ValueError:
+        return 0, None
+
+
+class Resend:
+    def __init__(self, sender: str, api_key: str) -> None:
+        self._sender = sender
+        self._api_key = api_key
+        self.submission_scope = f"resend:{sha256(api_key.encode()).hexdigest()}"
+
+    @staticmethod
+    def within_replay_window(message: Delivery) -> bool:
+        # Resend retains keys for 24 hours. Allow an hour for clock skew and request latency.
+        return message.submitted_at is not None and datetime.now(
+            UTC
+        ) < message.submitted_at + timedelta(hours=23)
+
+    async def lookup(self, message: Delivery) -> DeliveryResult:
+        if message.submission_scope == self.submission_scope and self.within_replay_window(message):
+            return DeliveryResult("retry_safe")
+        return DeliveryResult("unknown")
+
+    async def submit(self, message: Delivery) -> DeliveryResult:
+        return await asyncio.to_thread(self._submit, message)
+
+    def _submit(self, message: Delivery) -> DeliveryResult:
+        if not self.within_replay_window(message):
+            return DeliveryResult("unknown")
+        key = str(message.delivery_id)
+        code, response = request_json(
+            "https://api.resend.com/emails",
+            {"Authorization": f"Bearer {self._api_key}", "Idempotency-Key": key},
+            {
+                "from": self._sender,
+                "to": [message.recipient],
+                "subject": message.subject,
+                "text": message.body,
+                "tags": [{"name": "delivery_id", "value": key}],
+            },
+        )
+        if code == 200 and isinstance(response, dict):
+            return accepted_receipt(response.get("id"))
+        # A failed replay cannot establish that the earlier request was rejected.
+        return DeliveryResult("unknown")
+
+
 class Postmark:
+    submission_scope = "postmark"
+
     def __init__(self, sender: str, token: str) -> None:
         self._sender = sender
         self._token = token
 
     def _request(self, path: str, payload: dict[str, object] | None = None) -> tuple[int, object]:
-        request = Request(
+        return request_json(
             f"https://api.postmarkapp.com{path}",
-            data=json.dumps(payload).encode() if payload is not None else None,
-            headers={
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-                "X-Postmark-Server-Token": self._token,
-            },
+            {"X-Postmark-Server-Token": self._token},
+            payload,
         )
-        opener = build_opener(NoRedirect())
-        try:
-            try:
-                response = opener.open(request, timeout=10)  # noqa: S310
-            except HTTPError as error:
-                response = error
-            with response:
-                return response.code, json.loads(response.read(262_144))
-        except OSError, HTTPException, ValueError:
-            return 0, None
 
     async def submit(self, message: Delivery) -> DeliveryResult:
         code, response = await asyncio.to_thread(
@@ -159,6 +222,6 @@ def accepted_receipt(receipt: object) -> DeliveryResult:
 def select_provider(settings: Settings, engine: AsyncEngine) -> Provider:
     if settings.local:
         return LocalSink(engine)
-    if settings.mail_from is None or settings.postmark_api_token is None:
+    if settings.mail_from is None or settings.resend_api_key is None:
         raise ValueError("Hosted delivery requires worker mail settings")
-    return Postmark(settings.mail_from, settings.postmark_api_token)
+    return Resend(settings.mail_from, settings.resend_api_key)

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from typing import Literal
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -19,14 +20,16 @@ async def deliver_one(
         await record_outcome(engine, claim, DeliveryResult("unknown"))
         return True
 
-    if claim.needs_lookup:
+    if claim.submitted_at is not None:
         previous = await provider.lookup(message)
         if previous.status not in {"rejected", "retry_safe"}:
             await record_outcome(engine, claim, previous)
             return True
 
-    if await mark_submitted(engine, claim):
-        await record_outcome(engine, claim, await provider.submit(message))
+    submitted_at = await mark_submitted(engine, claim, provider.submission_scope)
+    if submitted_at is not None:
+        result = await provider.submit(replace(message, submitted_at=submitted_at))
+        await record_outcome(engine, claim, result)
     return True
 
 
@@ -35,7 +38,15 @@ def delivery_message(claim: Claim) -> Delivery | None:
         recipient = claim.payload.get("recipient")
         body = claim.payload.get("body")
         if isinstance(recipient, str) and recipient and isinstance(body, str) and body:
-            return Delivery(claim.notification_id, claim.delivery_id, recipient, claim.subject, body)
+            return Delivery(
+                claim.notification_id,
+                claim.delivery_id,
+                recipient,
+                claim.subject,
+                body,
+                claim.submitted_at,
+                claim.submission_scope,
+            )
     return None
 
 
