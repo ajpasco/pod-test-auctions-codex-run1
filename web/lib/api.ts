@@ -32,13 +32,18 @@ export async function browseListings(origin: URL, page: number): Promise<PublicL
   return result.json() as Promise<PublicLotPage>;
 }
 
-export async function catalogClockOffset(): Promise<number> {
-  const sentAt = performance.now();
-  const result = await request("/browse/clock");
-  const receivedAt = performance.now();
-  const { now }: { now: number } = await result.json();
-  // Estimate the browser's monotonic time when the server sampled its clock.
-  return now - (sentAt + receivedAt) / 2;
+export async function catalogClockOffset(lifetime: AbortSignal): Promise<number> {
+  const deadline = AbortSignal.any([lifetime, AbortSignal.timeout(10_000)]);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const sentAt = performance.now();
+    const result = await request("/browse/clock", {}, deadline);
+    const { now }: { now: number } = await result.json();
+    const receivedAt = performance.now();
+    if (!Number.isFinite(now)) throw new Error(retryMessage);
+    // Limit the midpoint estimate's network uncertainty to 250 ms.
+    if (receivedAt - sentAt <= 500) return now - (sentAt + receivedAt) / 2;
+  }
+  throw new Error(retryMessage);
 }
 
 export async function sampleRecords(account: SampleAccount): Promise<SampleRecord[]> {

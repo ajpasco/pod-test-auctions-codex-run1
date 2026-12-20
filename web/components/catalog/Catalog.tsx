@@ -26,9 +26,11 @@ export async function Catalog({ page, children }: { page: number; children?: Rea
       <section className="page catalog-page" aria-label="Browse">
         <header className="bar">
           <Link className="wordmark" href="/browse">Lotline</Link>
-          <nav aria-label="Catalog navigation">
-            <Link href="/browse" aria-current={page === 1 ? "page" : undefined}>Browse</Link>
-          </nav>
+          <div>
+            <nav aria-label="Catalog navigation">
+              <Link href="/browse" aria-current={page === 1 ? "page" : undefined}>Browse</Link>
+            </nav>
+          </div>
         </header>
         {data ? (
           <CatalogClock>

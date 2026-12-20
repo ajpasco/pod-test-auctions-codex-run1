@@ -1,44 +1,73 @@
 "use client";
 
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
-import { catalogClockOffset } from "../../lib/api";
+import { catalogClockOffset, retryMessage } from "../../lib/api";
 import { formatCountdown, formatDate } from "../../lib/format";
 
 const CatalogTime = createContext<number | null | undefined>(undefined);
 
 function createClock() {
-  let now: number | null = null;
+  let reading: number | null | "failed" | "retrying" = null;
+  let retry: (() => void) | undefined;
 
   return {
     subscribe(tick: () => void) {
-      let active = true;
+      const lifetime = new AbortController();
       let interval: number | undefined;
-      void catalogClockOffset().then((serverOffset) => {
-        if (!active) return;
-        function update() {
-          now = serverOffset + performance.now();
-          tick();
-        }
-        update();
-        interval = window.setInterval(update, 1000);
-      }, () => {
-        // Keep showing the deadline until a server clock sample is available.
-      });
+      function setReading(next: typeof reading) {
+        reading = next;
+        tick();
+      }
+      function sample() {
+        void catalogClockOffset(lifetime.signal).then((serverOffset) => {
+          if (lifetime.signal.aborted) return;
+          const update = () => setReading(serverOffset + performance.now());
+          update();
+          interval = window.setInterval(update, 1000);
+        }, () => {
+          if (!lifetime.signal.aborted) setReading("failed");
+        });
+      }
+      retry = () => {
+        if (reading !== "failed") return;
+        setReading("retrying");
+        sample();
+      };
+      setReading(null);
+      sample();
       return () => {
-        active = false;
+        retry = undefined;
+        lifetime.abort();
         window.clearInterval(interval);
       };
     },
     getSnapshot() {
-      return now;
+      return reading;
+    },
+    retry() {
+      retry?.();
     },
   };
 }
 
 export function CatalogClock({ children }: { children: ReactNode }) {
-  const [{ subscribe, getSnapshot }] = useState(createClock);
-  const now = useSyncExternalStore(subscribe, getSnapshot, () => undefined);
-  return <CatalogTime.Provider value={now}>{children}</CatalogTime.Provider>;
+  const [{ subscribe, getSnapshot, retry }] = useState(createClock);
+  const reading = useSyncExternalStore(subscribe, getSnapshot, () => undefined);
+  const retrying = reading === "retrying";
+  const now = typeof reading === "string" ? null : reading;
+  return (
+    <CatalogTime.Provider value={now}>
+      {(reading === "failed" || retrying) && (
+        <p className="note actions warn" aria-busy={retrying}>
+          <span role="alert">{retryMessage}</span>
+          <button type="button" disabled={retrying} onClick={retry}>
+            {retrying ? "Syncing countdowns…" : "Retry countdowns"}
+          </button>
+        </p>
+      )}
+      {children}
+    </CatalogTime.Provider>
+  );
 }
 
 export function LotCountdown({ end, featured = false }: { end: string; featured?: boolean }) {
