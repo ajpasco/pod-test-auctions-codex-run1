@@ -1,4 +1,12 @@
 import type { NextConfig } from "next";
+import { PHASE_PRODUCTION_SERVER } from "next/constants";
+import { webSettings } from "./lib/env";
 
-const config: NextConfig = { poweredByHeader: false };
-export default config;
+export default function config(phase: string): NextConfig {
+  if (phase === PHASE_PRODUCTION_SERVER) webSettings();
+  return {
+    poweredByHeader: false,
+    agentRules: false,
+    experimental: { agentUpgrade: false },
+  };
+}

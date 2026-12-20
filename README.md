@@ -51,10 +51,11 @@ sample session and filters records by that session's account. Use
 Docker binds the local databases to loopback and assigns free ports by default.
 Development web and API use `POD_PORT` (default 3000) and the next port.
 Playwright uses offsets +4 and +5 so the development servers can stay up.
-When `POD_PORT` is set, development and test PostgreSQL use offsets +2 and +3. `POD_DATABASE` overrides
-the test database name inside its own project. The fresh-clone setup test uses
-offsets +6 and +8 for its disposable databases. `bin/db development identity`
-and `bin/db test identity` print project, database and requested port.
+When `POD_PORT` is set, development and test PostgreSQL use offsets +2 and +3.
+`POD_DATABASE` overrides the test database name inside its own project. Docker
+assigns free loopback ports to both disposable databases in the fresh-clone setup
+test. `bin/db development identity` and `bin/db test identity` print the project,
+database and requested port.
 The existing `lotline` project on `127.0.0.1:54329` is reserved.
 
 Use `APP_ENV=development`, `test`, `staging` or `production`.
@@ -121,8 +122,9 @@ The command also finds the pinned uv installed by setup in `.pod/tools`.
 The founder operates the runtime. Build all processes from one commit and
 use the [migration runbook](docs/runbooks/migrations.md) for the backup,
 Alembic upgrade, readiness checks and rolling replacement order.
-`release.config` enables the backup gate when migration revisions or their
-supporting files change.
+`release.config` uses a single path pattern, `api/**`, for the backup gate.
+Every API change triggers a backup, including changes to `api/alembic.ini`,
+migration revisions and their supporting files.
 The founder authorizes the release and manages deployment separately.
 
 Use [health and alerting](docs/runbooks/health.md) to monitor web, database and
