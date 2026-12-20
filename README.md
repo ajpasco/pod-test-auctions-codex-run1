@@ -42,13 +42,18 @@ sample session and filters records by that session's account. Use
 `bin/seed` also loads local marketplace fixtures. To load only one feature
 and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
-`payments`, `notifications`, `ratings`, `admin` and `verification`.
+`payments`, `notifications`, `ratings`, `admin`, `sessions` and `verification`.
 The sample accounts are `demo-bidder@lotline.invalid`,
 `demo-seller@lotline.invalid` and `demo-admin@lotline.invalid`. They share the
 public developer fixture password `Lotline sample account 2026`.
-Feature routes are currently disabled. The fixtures include scheduled and live
-lots, sold and unsold outcomes, a cancelled lot with a sealed bid, and a paid
-test order with a rating.
+To try sign-in from a live lot, open `/browse`, select **Hasselblad 500C/M
+with 80 mm Planar**, and choose **Sign in to bid**. Use the sample bidder and
+password above. The app returns to the same lot. **Sign out** returns to Browse.
+Use the documented loopback address during development so the browser accepts
+the Secure session cookie.
+
+The other fixtures include scheduled and live lots, sold and unsold outcomes,
+a cancelled lot with a sealed bid, and a paid test order with a rating.
 
 `bin/seed --baseline-only` loads just the worked example. The test runner uses
 it to exercise baseline migrations before creating marketplace records.

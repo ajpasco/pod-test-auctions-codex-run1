@@ -1,10 +1,12 @@
+import re
 from collections.abc import AsyncIterator
 from typing import Annotated, cast
 
 from fastapi import Cookie, Depends, Request
-from sqlalchemy import func, select
+from sqlalchemy import RowMapping, func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.accounts.sessions import active_account
 from app.baseline import fingerprint
 from app.db.models import BaselineSession
 from app.errors import ApiError
@@ -44,3 +46,24 @@ async def current_account(
 
 Account = Annotated[int, Depends(current_account)]
 RuntimeSettings = Annotated[Settings, Depends(settings_for)]
+
+
+MARKETPLACE_SESSION_COOKIE = "__Host-lotline_session"
+OPAQUE_TOKEN = re.compile(r"[a-zA-Z0-9_-]{43}")
+
+
+def session_token(request: Request) -> str | None:
+    token = request.cookies.get(MARKETPLACE_SESSION_COOKIE)
+    return token if token and OPAQUE_TOKEN.fullmatch(token) else None
+
+
+async def require_account(request: Request, db: Database) -> RowMapping:
+    token = session_token(request)
+    if token is not None:
+        account = await active_account(db, token)
+        if account is not None:
+            return account
+    raise ApiError(401, "sign_in_required")
+
+
+CurrentAccount = Annotated[RowMapping, Depends(require_account)]

@@ -10,15 +10,24 @@ export class SampleApiError extends Error {
   }
 }
 
-async function request(path: string, options: RequestInit = {}, signal?: AbortSignal) {
+type Problem = components["schemas"]["Problem"];
+
+export class ApiRequestError extends Error {
+  constructor(readonly status: number, readonly code: string, readonly field?: string | null) {
+    super(retryMessage);
+  }
+}
+
+async function request(path: string | URL, options: RequestInit = {}, signal?: AbortSignal) {
   const result = await fetch(path, {
     ...options,
     cache: "no-store",
     signal: signal ?? AbortSignal.timeout(10_000),
   });
   if (!result.ok) {
-    const body: { code?: string } = await result.json().catch(() => ({}));
-    throw new SampleApiError(body.code ?? "unexpected_error");
+    const body: Partial<Problem> = await result.json().catch(() => ({}));
+    if (body.code === "sample_account_missing") throw new SampleApiError(body.code);
+    throw new ApiRequestError(result.status, body.code ?? "unexpected_error", body.field);
   }
   return result;
 }
@@ -54,10 +63,94 @@ export async function forwardSample(request: Request, segments: string[], origin
       return Response.json({ code: "origin_refused" }, { status: 403 });
     }
   }
-  const next = await fetch(new URL(path, origin), {
+  return proxyResponse(new URL(path, origin), {
     method: request.method,
     body: isLogin ? await request.text() : undefined,
     headers,
+  });
+}
+
+const csrfHeader = "x-csrf-protection";
+export const sessionCookieName = "__Host-lotline_session";
+type Credentials = components["schemas"]["SignIn"];
+export type Account = components["schemas"]["PrivateAccount"];
+
+export async function signIn(credentials: Credentials) {
+  await request("/api/auth/sign-in", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", [csrfHeader]: "1" },
+    body: JSON.stringify(credentials),
+  });
+}
+
+export async function signOut() {
+  await request("/api/auth/sign-out", { method: "POST", headers: { [csrfHeader]: "1" } });
+}
+
+export async function readAccount(origin: URL, session: string): Promise<Account | null> {
+  try {
+    const result = await request(new URL("account", origin), {
+      headers: { Cookie: `${sessionCookieName}=${session}` },
+      redirect: "error",
+    });
+    return await result.json() as Account;
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.status === 401) return null;
+    throw error;
+  }
+}
+
+export async function readPublicLot(origin: URL, id: string) {
+  try {
+    const result = await request(new URL(`auctions/${id}`, origin));
+    return await result.json() as components["schemas"]["PublicAuction"];
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+export async function readLiveLots(origin: URL) {
+  const result = await request(new URL("listings", origin));
+  return result.json() as Promise<components["schemas"]["PublicLotPage"]>;
+}
+
+export function isSessionRoute(method: string, path: string): boolean {
+  return (method === "GET" && path === "account")
+    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out"));
+}
+
+export async function forwardSession(request: Request, path: string, apiOrigin: URL, webOrigin: string) {
+  const headers = new Headers();
+  const cookie = request.headers.get("cookie");
+  if (cookie) headers.set("cookie", cookie);
+
+  const isSignIn = path === "auth/sign-in";
+  if (request.method === "POST") {
+    const origin = request.headers.get("origin");
+    const fetchSite = request.headers.get("sec-fetch-site");
+    if (origin !== webOrigin || (fetchSite && fetchSite !== "same-origin") || request.headers.get(csrfHeader) !== "1") {
+      return Response.json({ code: "origin_refused" }, { status: 403 });
+    }
+    headers.set("origin", origin);
+    headers.set(csrfHeader, "1");
+    if (isSignIn) {
+      if (request.headers.get("content-type")?.split(";")[0] !== "application/json") {
+        return Response.json({ code: "invalid_input" }, { status: 415 });
+      }
+      headers.set("content-type", "application/json");
+    }
+  }
+  return proxyResponse(new URL(path, apiOrigin), {
+    method: request.method,
+    body: isSignIn ? await request.text() : undefined,
+    headers,
+  });
+}
+
+async function proxyResponse(url: URL, options: RequestInit) {
+  const next = await fetch(url, {
+    ...options,
     redirect: "error",
     cache: "no-store",
     signal: AbortSignal.timeout(10_000),
