@@ -42,7 +42,9 @@ sample session and filters records by that session's account. Use
 `bin/seed` also loads local marketplace fixtures. To load only one feature
 and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
-`payments`, `notifications`, `ratings`, `admin`, `sessions` and `verification`.
+`payments`, `notifications`, `delivery`, `ratings`, `admin`, `sessions` and `verification`.
+With the local worker running, `bin/seed --feature delivery` queues a sample
+email. Use `bin/sent-messages` to see its subject once the worker accepts it.
 The sample accounts are `demo-bidder@lotline.invalid`,
 `demo-seller@lotline.invalid` and `demo-admin@lotline.invalid`. They share the
 public developer fixture password `Lotline sample account 2026`.
@@ -112,9 +114,12 @@ using `BACKUP_DB_ROOT_CERT`. Leave `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` uns
   `STRIPE_SECRET_KEY` (test mode), `STRIPE_WEBHOOK_SECRET`, the image R2
   variables and `SENTRY_DSN_API`.
 - **Worker** uses `APP_HOST`, `DATABASE_URL`, `RESOURCE_NAMESPACE`,
-  `MAIL_FROM`, `POSTMARK_API_TOKEN`, the R2 account, credentials, image and
+  `MAIL_FROM`, `RESEND_API_KEY`, the R2 account, credentials, image and
   backup buckets, `FINGERPRINT_REPO`, `FINGERPRINT_REPO_TOKEN` and
-  `SENTRY_DSN_API`.
+  `SENTRY_DSN_API`. Hosted workers require curl 8.4 or later with HTTPS and a
+  trusted CA bundle. Use separate Resend credentials for staging and
+  production. The email runbook covers the hosted recovery proof and the
+  operator command for recording confirmed provider outcomes. [Email runbook](docs/runbooks/email.md)
 - **Operator backup** uses the production database, a PostgreSQL server CA,
   dedicated R2 credentials and a Cloudflare API token that can read the bucket's
   public domain settings. See [backup and restore](docs/runbooks/backup.md).
@@ -148,6 +153,8 @@ The command also finds the pinned uv installed by setup in `.pod/tools`.
 The founder operates the runtime. Build all processes from one commit and
 use the [migration runbook](docs/runbooks/migrations.md) for the backup,
 Alembic upgrade, readiness checks and rolling replacement order.
+Apply revision `0006` before starting the email worker during a rolling
+replacement. See the [email runbook](docs/runbooks/email.md).
 `release.config` uses a single path pattern, `api/**`, for the backup gate.
 Every API change triggers a backup, including changes to `api/alembic.ini`,
 migration revisions and their supporting files.

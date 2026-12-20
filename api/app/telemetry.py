@@ -5,12 +5,23 @@ import sentry_sdk
 from sentry_sdk.types import Event, Hint
 
 LOGGER = logging.getLogger("uvicorn.error")
-EVENT_NAMES = frozenset({"request_failed", "worker_failed", "worker_stale", "controlled_error"})
+EVENT_NAMES = frozenset(
+    {
+        "request_failed",
+        "worker_failed",
+        "worker_stale",
+        "controlled_error",
+        "email_delivery_rejected",
+        "email_delivery_database_stalled",
+        "email_reconciliation_required",
+        "email_scan_scheduling_stalled",
+    }
+)
 
 
 def scrub_event(event: Event, _hint: Hint) -> Event:
     # Build from a short allowlist so URLs, bodies and exception messages cannot escape.
-    clean = Event()
+    clean: Event = {}
     for key in ("event_id", "timestamp", "level", "environment", "platform"):
         if key in event:
             clean[key] = event[key]
