@@ -32,6 +32,32 @@ test("catalog cards and manual featured slides use the selected lot's own data",
   }
 });
 
+test("a featured slide clears the old photo while its own photo loads", async ({ page }) => {
+  const { promise: releasePhoto, resolve: allowPhoto } = Promise.withResolvers<void>();
+  await page.route("**/rolex-wide.svg", async (route) => {
+    await releasePhoto;
+    await route.continue();
+  });
+  await page.goto("/browse");
+  const featured = page.getByRole("region", { name: "Featured auctions" });
+  const photo = featured.getByRole("img");
+  const currentSrc = () => photo.evaluate((image: HTMLImageElement) => image.currentSrc);
+  await expect.poll(currentSrc).toMatch(/porsche-wide\.svg$/);
+  const previousPhoto = await photo.elementHandle();
+  try {
+    const requested = page.waitForRequest("**/rolex-wide.svg");
+    await featured.getByRole("button", { name: "Next featured lot" }).click();
+    await requested;
+    await expect(featured.getByRole("heading")).toHaveText("Rolex Submariner 5513");
+    expect(await previousPhoto.evaluate((image) => image.isConnected)).toBe(false);
+    await expect(photo).toHaveJSProperty("naturalWidth", 0);
+    expect(await currentSrc()).not.toMatch(/porsche-wide\.svg$/);
+  } finally {
+    allowPhoto();
+  }
+  await expect.poll(currentSrc).toMatch(/rolex-wide\.svg$/);
+});
+
 test("pagination and the responsive catalog keep lots accessible", async ({ page }) => {
   await page.goto("/browse");
   const cards = page.locator(".catalog-card");
