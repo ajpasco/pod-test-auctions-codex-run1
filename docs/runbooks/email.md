@@ -14,6 +14,13 @@ marker can send immediately. A lease with a marker requires authoritative
 acceptance evidence or a provider-guaranteed replay. A receipt records
 provider acceptance.
 
+Apply Alembic revision `0006` before starting the new worker. During rolling
+replacement, previous workers with a wildcard queue subscription continue to
+claim ordinary jobs. Only workers explicitly subscribed to `email` can claim
+email scans and delivery jobs. Rolling back the application binaries leaves
+this routing and the pending notification rows in place. When an email worker
+returns, it resumes delivery from those rows.
+
 Hosted workers use Resend. A replay sends the same request with the original
 delivery UUID as the `Idempotency-Key`. Resend retains keys for 24 hours and
 returns the original result for an identical accepted request. The worker
