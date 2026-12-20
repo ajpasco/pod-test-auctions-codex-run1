@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import { expect, test } from "@playwright/test";
 import { browserTestSettings } from "../lib/env";
 import { formatDate } from "../lib/format";
@@ -141,4 +142,71 @@ test("a failed catalog read displays a retry that recovers the same page", async
     await exited;
     api.close();
   }
+});
+
+test("a delayed clock response is discarded while Browse obtains a fresh sample", async ({ page }) => {
+  const { promise: freshSample, resolve: allowFreshSample } = Promise.withResolvers<void>();
+  let reads = 0;
+  await page.route("**/browse/clock", async (route) => {
+    if (++reads === 1) {
+      const now = Date.now();
+      await delay(1500);
+      await route.fulfill({ json: { now } });
+    } else {
+      await freshSample;
+      await route.continue();
+    }
+  });
+
+  const featured = page.getByRole("region", { name: "Featured auctions" });
+  try {
+    await page.goto("/browse");
+    await expect.poll(() => reads).toBe(2);
+    await expect(featured.getByText("Deadline", { exact: true })).toBeVisible();
+    await expect(featured.locator("time")).not.toHaveClass(/\bsoon\b/);
+  } finally {
+    allowFreshSample();
+  }
+  await expect(featured.getByText("Ends in", { exact: true })).toBeVisible();
+});
+
+test("a failed clock read can be retried without changing the featured lot", async ({ page }) => {
+  const { promise: retrySample, resolve: allowRetrySample } = Promise.withResolvers<void>();
+  let reads = 0;
+  await page.route("**/browse/clock", async (route) => {
+    if (++reads === 1) {
+      await route.fulfill({ status: 503 });
+    } else {
+      await retrySample;
+      await route.continue();
+    }
+  });
+
+  const featured = page.getByRole("region", { name: "Featured auctions" });
+  const retry = page.getByRole("button", { name: "Retry countdowns" });
+  try {
+    await page.goto("/browse");
+    await featured.getByRole("button", { name: "Next featured lot" }).click();
+    await expect(featured.getByText("Deadline", { exact: true })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "That didn’t go through. Try again." })).toBeVisible();
+    await retry.press("Enter");
+    await expect(page.getByRole("button", { name: "Syncing countdowns…" })).toBeDisabled();
+    await expect.poll(() => reads).toBe(2);
+  } finally {
+    allowRetrySample();
+  }
+  await expect(featured.getByText("Ends in", { exact: true })).toBeVisible();
+  await expect(featured.getByRole("heading")).toHaveText("Rolex Submariner 5513");
+  await expect(retry).toHaveCount(0);
+});
+
+test("Browse has one visible navigation link with a phone-sized touch target", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/browse");
+  const browse = page.getByRole("link", { name: "Browse", exact: true, includeHidden: true });
+  await expect(browse).toHaveCount(1);
+  await expect(browse).toBeVisible();
+  const target = await browse.boundingBox();
+  expect(target?.width).toBeGreaterThanOrEqual(44);
+  expect(target?.height).toBeGreaterThanOrEqual(44);
 });
