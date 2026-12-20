@@ -1,4 +1,5 @@
 import asyncio
+import sys
 from uuid import uuid4
 
 import pytest
@@ -9,6 +10,7 @@ from app.db.domain import notifications
 from app.db.engine import make_engine
 from app.db.models import BaselineMessage
 from app.jobs.delivery import drain_deliveries
+from app.notify import provider as mail_provider
 from app.notify.delivery import deliver_one
 from app.notify.provider import Delivery, DeliveryResult, LocalSink, Postmark, select_provider
 from app.notify.queue import claim_delivery, enqueue_notification
@@ -254,7 +256,7 @@ def test_postmark_history_requires_positive_matching_evidence(
         ]
     )
 
-    def request(path: str, payload=None):
+    async def request(path: str, payload=None):
         assert path.startswith("/messages/outbound?")
         assert f"metadata_delivery_id={message.delivery_id}" in path
         assert payload is None
@@ -295,7 +297,7 @@ def test_hosted_retry_uses_original_idempotency_key(
             requests: list[str] = []
             accepted: dict[str, str] = {}
 
-            def request(self, message):
+            async def request(self, message):
                 key = str(message.delivery_id)
                 requests.append(key)
                 if len(requests) == 1 and interruption == "before":
@@ -359,7 +361,7 @@ def test_resend_http_submission_sends_delivery_id_as_key(monkeypatch: pytest.Mon
     )
     receipt = str(uuid4())
 
-    def request(url, headers, payload):
+    async def request(url, headers, payload):
         assert url == "https://api.resend.com/emails"
         assert headers["Idempotency-Key"] == str(message.delivery_id)
         assert payload["tags"] == [{"name": "delivery_id", "value": str(message.delivery_id)}]
@@ -579,24 +581,22 @@ def test_operator_resolves_only_the_reviewed_delivery_attempt(outcome: str) -> N
 
 
 def test_hosted_timeout_releases_scan_to_handle_next_email(monkeypatch: pytest.MonkeyPatch) -> None:
-    from threading import Event
-
     from app.notify.provider import Resend
 
     settings = load_settings("worker")
-    started, release = Event(), Event()
     receipt = str(uuid4())
 
     async def scenario() -> None:
+        started, release = asyncio.Event(), asyncio.Event()
         engine = make_engine(settings.database_connect_args)
         try:
             stalled = await enqueue(engine)
             following = await enqueue(engine)
 
-            def submit(self, message):
+            async def submit(self, message):
                 if message.notification_id == stalled:
                     started.set()
-                    release.wait(3)
+                    await release.wait()
                     return DeliveryResult("accepted", str(uuid4()))
                 return DeliveryResult("accepted", receipt)
 
@@ -627,26 +627,87 @@ def test_hosted_timeout_releases_scan_to_handle_next_email(monkeypatch: pytest.M
 def test_postmark_deadline_returns_an_unknown_outcome(
     operation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from threading import Event
-
     message = Delivery(1, uuid4(), "delivery@lotline.invalid", SUBJECT, "Synthetic data.")
     provider = Postmark("sender@lotline.invalid", "unused-test-value")
-    started, release = Event(), Event()
-
-    def request(path, payload=None):
-        started.set()
-        release.wait(3)
-        return 200, {"ErrorCode": 0, "MessageID": str(uuid4())}
-
-    monkeypatch.setattr(provider, "_request", request)
     monkeypatch.setattr("app.notify.provider.PROVIDER_DEADLINE", 0.1, raising=False)
 
     async def scenario() -> None:
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def request(path, payload=None):
+            started.set()
+            await release.wait()
+            return 200, {"ErrorCode": 0, "MessageID": str(uuid4())}
+
+        monkeypatch.setattr(provider, "_request", request)
         try:
             async with asyncio.timeout(2):
                 assert await getattr(provider, operation)(message) == DeliveryResult("unknown")
             assert started.is_set()
         finally:
             release.set()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("stop", ["deadline", "cancel"])
+def test_stalled_http_process_is_reaped(stop: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime
+
+    message = Delivery(
+        1, uuid4(), "delivery@lotline.invalid", SUBJECT, "Synthetic data.", datetime.now(UTC)
+    )
+    provider = mail_provider.Resend("sender@lotline.invalid", "synthetic-mail-credential")
+    receipt = str(uuid4())
+    spawn = asyncio.create_subprocess_exec
+
+    def fail_on_blocking_http(*args, **kwargs):
+        pytest.fail("Hosted delivery still uses the blocking HTTP opener")
+
+    monkeypatch.setattr(mail_provider, "build_opener", fail_on_blocking_http, raising=False)
+
+    async def scenario() -> None:
+        launched = asyncio.Event()
+        children: list[asyncio.subprocess.Process] = []
+
+        async def start(*argv, **kwargs):
+            assert argv[0] == "curl"
+            assert "synthetic-mail-credential" not in " ".join(argv)
+            if len(children) < 3:
+                script = (
+                    "import sys, time; sys.stdin.buffer.read(); "
+                    "print('{', flush=True); time.sleep(30)"
+                )
+            else:
+                script = (
+                    "import json, sys; config = sys.stdin.read(); "
+                    "assert 'Authorization: Bearer synthetic-mail-credential' in config; "
+                    f"assert 'Idempotency-Key: {message.delivery_id}' in config; "
+                    f"print(json.dumps({{'id': '{receipt}'}})); print('200', end='')"
+                )
+            child = await spawn(sys.executable, "-c", script, **kwargs)
+            children.append(child)
+            launched.set()
+            return child
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
+        monkeypatch.setattr(mail_provider, "PROVIDER_DEADLINE", 0.5)
+
+        async with asyncio.timeout(5):
+            for _ in range(3):
+                if stop == "cancel":
+                    launched.clear()
+                    task = asyncio.create_task(provider.submit(message))
+                    await launched.wait()
+                    task.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await task
+                else:
+                    assert await provider.submit(message) == DeliveryResult("unknown")
+                assert children[-1].returncode is not None
+
+            assert await provider.submit(message) == DeliveryResult("accepted", receipt)
+            assert len(children) == 4
+            assert all(child.returncode is not None for child in children)
 
     asyncio.run(scenario())
