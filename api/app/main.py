@@ -65,11 +65,16 @@ async def domain_error(_request: Request, error: ApiError) -> JSONResponse:
 
 @app.exception_handler(RequestValidationError)
 async def invalid_input(_request: Request, error: RequestValidationError) -> JSONResponse:
-    field = error.errors()[0]["loc"][-1] if error.errors() else None
-    return JSONResponse(
-        {"code": "invalid_input", "field": field if field in ("account", "record_id") else None},
-        status_code=422,
+    errors = error.errors()
+    location: tuple[str | int, ...] = errors[0]["loc"] if errors else ()
+    field = (
+        location[1]
+        if len(location) > 1
+        and location[0] in ("body", "path", "query", "header", "cookie")
+        and isinstance(location[1], str)
+        else None
     )
+    return JSONResponse(Problem(code="invalid_input", field=field).model_dump(), status_code=422)
 
 
 @app.get("/healthz", responses={503: {"model": Problem}})

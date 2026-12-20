@@ -585,27 +585,45 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    tables = (
+        "bid_seals",
+        "ratings",
+        "published_fingerprints",
+        "payment_sessions",
+        "payment_events",
+        "bids",
+        "watches",
+        "orders",
+        "log_entries",
+        "auth_tokens",
+        "auction_bidders",
+        "listing_photos",
+        "auctions",
+        "user_settings",
+        "sessions",
+        "notifications",
+        "listings",
+        "invites",
+        "users",
+        "rate_limits",
+        "admin_actions",
+    )
+    # Keep the emptiness check and the drops in the same locked transaction.
+    op.execute(f"LOCK TABLE {', '.join(tables)} IN ACCESS EXCLUSIVE MODE")
+    records = " UNION ALL ".join(f"SELECT 1 FROM {table}" for table in tables)  # noqa: S608
+    op.execute(f"""
+        DO $$
+        BEGIN
+            IF EXISTS ({records}) THEN
+                RAISE EXCEPTION 'Cannot downgrade a populated marketplace schema'
+                    USING ERRCODE = '55000';
+            END IF;
+        END;
+        $$
+    """)
+
     op.drop_constraint("fk_auctions_leading_bid", "auctions", type_="foreignkey")
-    op.drop_table("bid_seals")
-    op.drop_table("ratings")
-    op.drop_table("published_fingerprints")
-    op.drop_table("payment_sessions")
-    op.drop_table("payment_events")
-    op.drop_table("bids")
-    op.drop_table("watches")
-    op.drop_table("orders")
-    op.drop_table("log_entries")
-    op.drop_table("auth_tokens")
-    op.drop_table("auction_bidders")
-    op.drop_table("listing_photos")
-    op.drop_table("auctions")
-    op.drop_table("user_settings")
-    op.drop_table("sessions")
-    op.drop_table("notifications")
-    op.drop_table("listings")
-    op.drop_table("invites")
-    op.drop_table("users")
-    op.drop_table("rate_limits")
-    op.drop_table("admin_actions")
+    for table in tables:
+        op.drop_table(table)
     op.execute("DROP FUNCTION append_log_entry()")
     op.execute("DROP FUNCTION reject_history_change()")

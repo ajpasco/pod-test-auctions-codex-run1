@@ -13,8 +13,10 @@ exec bin/check-env bash -euo pipefail -c '
   uv run --directory api --locked alembic upgrade head
   uv run --directory api --locked alembic downgrade base
   uv run --directory api --locked alembic upgrade head
+  bin/seed --baseline-only
+  uv run --directory api --locked pytest tests/test_baseline.py
   bin/seed
-  uv run --directory api --locked pytest
+  uv run --directory api --locked pytest --ignore=tests/test_baseline.py
   node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/vectors/*.test.mjs
   if [[ -n $1 ]]; then
     printf "%s\n" "$1"

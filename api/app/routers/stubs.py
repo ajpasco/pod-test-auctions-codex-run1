@@ -9,7 +9,10 @@ def feature_router(feature: str, prefix: str = "") -> APIRouter:
     return APIRouter(
         prefix=prefix,
         tags=[feature],
-        responses={501: {"model": Problem, "description": "Feature unavailable"}},
+        responses={
+            422: {"model": Problem, "description": "Invalid input"},
+            501: {"model": Problem, "description": "Feature unavailable"},
+        },
     )
 
 

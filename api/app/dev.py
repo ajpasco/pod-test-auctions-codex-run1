@@ -15,10 +15,12 @@ from app.settings import load_settings
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("seed", "sent-messages", "seed-proof"))
-    parser.add_argument("--feature", choices=FEATURES, help="Seed one feature and its prerequisites")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--feature", choices=FEATURES, help="Seed one feature and its prerequisites")
+    scope.add_argument("--baseline-only", action="store_true", help="Seed only the worked example")
     args = parser.parse_args()
-    if args.feature and args.action != "seed":
-        parser.error("--feature requires seed")
+    if (args.feature or args.baseline_only) and args.action != "seed":
+        parser.error("--feature and --baseline-only require seed")
     settings = load_settings("developer")
     engine = make_sync_engine(settings.database_connect_args)
     try:
@@ -61,7 +63,8 @@ def main() -> None:
                         "(SELECT max(id) FROM baseline_messages))"
                     )
                 )
-                seed_features(connection, None)
+                if not args.baseline_only:
+                    seed_features(connection, None)
             elif args.action == "seed-proof":
                 connection.execute(
                     text(

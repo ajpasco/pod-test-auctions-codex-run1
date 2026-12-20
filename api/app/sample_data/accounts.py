@@ -19,6 +19,8 @@ def digest(value: str) -> str:
 
 def seed(db: Connection) -> None:
     now = database_time(db)
+    # Confirm before the earliest auction in the historical fixtures opened.
+    confirmed_at = min(now, CLOSED_AT) - timedelta(days=2)
     for identifier, label in ((SELLER, "Seller"), (BUYER, "Bidder"), (ADMIN, "Admin")):
         put(
             db,
@@ -27,7 +29,8 @@ def seed(db: Connection) -> None:
             email=f"demo-{label.lower()}@lotline.invalid",
             display_name=f"Sample {label}",
             password_hash=DEMO_ARGON2_DIGEST,
-            email_confirmed_at=now,
+            created_at=confirmed_at,
+            email_confirmed_at=confirmed_at,
             is_admin=identifier == ADMIN,
         )
         put(db, user_settings, user_id=identifier)

@@ -50,6 +50,9 @@ Feature routes are currently disabled. The fixtures include scheduled and live
 lots, sold and unsold outcomes, a cancelled lot with a sealed bid, and a paid
 test order with a rating.
 
+`bin/seed --baseline-only` loads just the worked example. The test runner uses
+it to exercise baseline migrations before creating marketplace records.
+
 ## Environments
 
 | Environment | Database and resource scope |
