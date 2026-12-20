@@ -1,11 +1,14 @@
 import Link from "next/link";
+import { featureMenu } from "../../lib/features";
 import { SignOutButton } from "./SignOutButton";
+
+const verificationEnabled = featureMenu.some(({ href, enabled }) => href === "/verify" && enabled);
 
 export function AccountBar({ signedIn }: { signedIn: boolean }) {
   const links = (
     <>
       <Link href="/browse">Browse</Link>
-      <Link href="/verify">Verify a bid</Link>
+      {verificationEnabled && <Link href="/verify">Verify a bid</Link>}
       {!signedIn && <Link href="/sign-in">Sign in</Link>}
     </>
   );

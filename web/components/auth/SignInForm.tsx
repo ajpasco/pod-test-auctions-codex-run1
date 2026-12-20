@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { ApiRequestError, retryMessage, signIn } from "../../lib/api";
+import { featureMenu } from "../../lib/features";
 
 type FieldErrors = { email?: string; password?: string };
 type SignInError = "invalid" | "paused" | "retry";
@@ -12,6 +13,8 @@ const messages: Record<SignInError, string> = {
   paused: "Too many attempts. Try again in 15 minutes.",
   retry: retryMessage,
 };
+
+const passwordResetEnabled = featureMenu.some(({ href, enabled }) => href === "/reset" && enabled);
 
 export function SignInForm({ destination }: { destination: string }) {
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -116,9 +119,11 @@ export function SignInForm({ destination }: { destination: string }) {
           </button>
         </div>
       </form>
-      <div className="actions">
-        <Link className="button" href="/reset">{error === "paused" ? "Reset password" : "Forgot password?"}</Link>
-      </div>
+      {passwordResetEnabled && (
+        <div className="actions">
+          <Link className="button" href="/reset">{error === "paused" ? "Reset password" : "Forgot password?"}</Link>
+        </div>
+      )}
     </div>
   );
 }

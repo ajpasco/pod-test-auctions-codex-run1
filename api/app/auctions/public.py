@@ -57,6 +57,4 @@ async def public_lot(db: AsyncSession, auction_id: int) -> dict[str, object] | N
     if lot is None:
         return None
     photos = await db.scalars(_photos.where(listings.c.id == lot["listing_id"]))
-    live = lot["status"] == "live" and lot["effective_end_at"] > lot["observed_at"]
-    minimum = lot["price_cents"] if live and lot["bid_count"] == 0 else None
-    return {**lot, "photo_urls": list(photos), "minimum_cents": minimum, "winner_pseudonym": None}
+    return {**lot, "photo_urls": list(photos), "minimum_cents": None, "winner_pseudonym": None}

@@ -60,7 +60,6 @@ export default async function LotPage({
               {live && (
                 <>
                   <dl><dt>Time left</dt><dd>{formatCountdown(secondsLeft)}</dd></dl>
-                  {lot.bid_count === 0 && <p>Bidding is open at the starting price.</p>}
                   {!account && (
                     <div className="actions">
                       <Link className="button primary" href={signInForLot(id)}>Sign in to bid</Link>
