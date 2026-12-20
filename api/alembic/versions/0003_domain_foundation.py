@@ -1,5 +1,7 @@
 """Create the marketplace schema and enforce append-only history."""
 
+from pathlib import Path
+
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
@@ -541,27 +543,7 @@ def upgrade() -> None:
     op.create_foreign_key(
         "fk_auctions_leading_bid", "auctions", "bids", ["id", "leading_bid_id"], ["auction_id", "id"]
     )
-    op.execute("""
-        CREATE FUNCTION append_log_entry() RETURNS trigger
-        LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
-        BEGIN
-            UPDATE auctions
-            SET log_sequence = NEW.sequence, log_fingerprint = NEW.fingerprint
-            WHERE id = NEW.auction_id
-              AND log_sequence = NEW.sequence - 1
-              AND log_fingerprint = NEW.previous_fingerprint;
-            IF NOT FOUND THEN
-                RAISE EXCEPTION 'Log entry does not extend the current auction log'
-                    USING ERRCODE = '23000';
-            END IF;
-            RETURN NULL;
-        END;
-        $$
-    """)
-    op.execute("""
-        CREATE TRIGGER append_log_entry
-        AFTER INSERT ON log_entries FOR EACH ROW EXECUTE FUNCTION append_log_entry()
-    """)
+    op.execute(Path(__file__).with_name("marketplace-log-append-v1.sql").read_text())
     op.execute("""
         CREATE FUNCTION reject_history_change() RETURNS trigger
         LANGUAGE plpgsql AS $$
@@ -625,5 +607,6 @@ def downgrade() -> None:
     op.drop_constraint("fk_auctions_leading_bid", "auctions", type_="foreignkey")
     for table in tables:
         op.drop_table(table)
+    op.execute("DROP FUNCTION IF EXISTS validate_log_append()")
     op.execute("DROP FUNCTION append_log_entry()")
     op.execute("DROP FUNCTION reject_history_change()")

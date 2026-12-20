@@ -8,6 +8,7 @@ from app.db.domain import auction_bidders, auctions, bid_seals, bids
 from app.sample_data.common import (
     BUYER,
     CANCELLED,
+    CHECKOUT_LOT,
     CLOSED_AT,
     LIVE,
     SCHEDULED,
@@ -24,6 +25,7 @@ from app.sample_data.listings import LOTS
 SEALED_SALTS = {
     SOLD: "3a61cb31fac7f1a1fea45e66b3e69378128d12324f447427edc59254eb00713865f7bb409ff7f245c5e338bc87052af961a2aac5290666909d3d33fe",
     CANCELLED: "ba74338f6b078f25cd129b8d06d9950e95c2832dd6478ab325f3004d68720463be2df045b1f1c5fab8abd24caeb342eee8956a7e5b63ce3c876b82f8",
+    CHECKOUT_LOT: "dd977f642deb4b1c353d9145bffdb8743437c6820a54053c0ab4a2debaac7cfff11aaeb40d8474d4f21fca915d99c0a7a2a4ae429b1cef52021bab1c",
 }
 
 
@@ -31,13 +33,14 @@ def seed(db: Connection) -> None:
     now = database_time(db)
     for identifier, status, end in (
         (SOLD, "sold", CLOSED_AT),
+        (CHECKOUT_LOT, "sold", now - timedelta(hours=1)),
         (CANCELLED, "cancelled", CLOSED_AT + timedelta(days=1)),
         (UNSOLD, "unsold", CLOSED_AT),
         (LIVE, "live", now + timedelta(hours=23)),
         (SCHEDULED, "scheduled", now + timedelta(days=2)),
     ):
         starts_at = end - timedelta(days=1)
-        closed_at = CLOSED_AT if identifier in (SOLD, CANCELLED, UNSOLD) else None
+        closed_at = end if status in ("sold", "unsold") else None
         if identifier == CANCELLED:
             closed_at = starts_at + timedelta(hours=2)
         price = LOTS[identifier][3]
@@ -53,6 +56,7 @@ def seed(db: Connection) -> None:
             closed_at=closed_at,
             current_price_cents=price,
             seller_pseudonym="0",
+            created_at=min(now, starts_at),
         ):
             continue
 
@@ -70,7 +74,8 @@ def seed(db: Connection) -> None:
         if identifier in SEALED_SALTS:
             bidder_number = 1
             maximum = price + 1_000
-            salt = sha256(f"demo-salt-{status}".encode()).digest()
+            salt_label = "checkout" if identifier == CHECKOUT_LOT else status
+            salt = sha256(f"demo-salt-{salt_label}".encode()).digest()
             commitment = sha256(maximum.to_bytes(8, "big") + salt).hexdigest()
             accepted_at = starts_at + timedelta(hours=1)
             sequence += 1

@@ -5,7 +5,7 @@ from hashlib import sha256
 from sqlalchemy import Connection, select
 
 from app.db.domain import auctions, log_entries, published_fingerprints, zero_fingerprint
-from app.sample_data.common import CANCELLED, SOLD, UNSOLD, put
+from app.sample_data.common import CANCELLED, CHECKOUT_LOT, SOLD, UNSOLD, put
 
 
 # Fixtures use the same fields and byte ordering as the public log examples.
@@ -64,4 +64,4 @@ def seed(db: Connection) -> None:
         )
 
 
-DEMO_FINAL_LOTS = (SOLD, UNSOLD, CANCELLED)
+DEMO_FINAL_LOTS = (SOLD, UNSOLD, CANCELLED, CHECKOUT_LOT)

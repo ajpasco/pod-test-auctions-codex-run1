@@ -1,13 +1,35 @@
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import Connection
+from sqlalchemy import Connection, select
 
-from app.db.domain import orders, payment_events, payment_sessions
-from app.sample_data.common import BUYER, CLOSED_AT, SELLER, SOLD, put
+from app.db.domain import auctions, orders, payment_events, payment_sessions
+from app.sample_data.common import BUYER, CHECKOUT_LOT, CLOSED_AT, SELLER, SOLD, put
 
 
 def seed(db: Connection) -> None:
+    checkout_close, checkout_price = db.execute(
+        select(auctions.c.closed_at, auctions.c.current_price_cents).where(
+            auctions.c.id == CHECKOUT_LOT
+        )
+    ).one()
+    checkout_fee = (checkout_price * 5 + 50) // 100
+    put(
+        db,
+        orders,
+        id=CHECKOUT_LOT,
+        auction_id=CHECKOUT_LOT,
+        buyer_id=BUYER,
+        seller_id=SELLER,
+        final_price_cents=checkout_price,
+        fee_cents=checkout_fee,
+        seller_amount_cents=checkout_price - checkout_fee,
+        status="awaiting_payment",
+        closed_at=checkout_close,
+        deadline_at=checkout_close + timedelta(hours=48),
+        created_at=checkout_close,
+    )
+
     deadline = CLOSED_AT + timedelta(hours=48)
     paid_at = CLOSED_AT + timedelta(hours=1)
     put(
