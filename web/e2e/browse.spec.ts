@@ -1,0 +1,104 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { expect, test } from "@playwright/test";
+import { browserTestSettings } from "../lib/env";
+import { formatDate } from "../lib/format";
+
+test.use({ timezoneId: "America/Los_Angeles" });
+
+test("catalog cards and manual featured slides use the selected lot's own data", async ({ page }) => {
+  await page.goto("/browse");
+  const cards = page.locator(".catalog-card");
+  await expect(cards).toHaveCount(24);
+  const rolex = cards.filter({ hasText: "Rolex Submariner 5513" });
+  await expect(rolex.getByRole("img")).toHaveAttribute("src", "/design/placeholders/rolex.svg");
+  await expect(rolex.getByText("$5,100.00")).toBeVisible();
+  await expect(rolex.getByText("22 bids")).toBeVisible();
+
+  const urgent = cards.filter({ hasText: "Hasselblad 500C/M" }).locator("time");
+  await expect(urgent).toContainText("Ending soon");
+  await expect(urgent).toHaveClass(/\bsoon\b/);
+  const end = await urgent.getAttribute("datetime");
+  expect(end).toBeTruthy();
+  await expect(urgent).toHaveAttribute("title", formatDate(end!, "America/Los_Angeles"));
+
+  const featured = page.getByRole("region", { name: "Featured auctions" });
+  await expect(featured.getByRole("heading")).toHaveText("1989 Porsche 911 Turbo");
+  await expect(featured.getByRole("img")).toHaveAttribute("src", "/design/placeholders/porsche-wide.svg");
+  await expect(featured.getByText("$128,500.00")).toBeVisible();
+  await featured.getByRole("button", { name: "Next featured lot" }).click();
+  await expect(featured.getByRole("heading")).toHaveText("Rolex Submariner 5513");
+  await expect(featured.getByRole("img")).toHaveAttribute("src", "/design/placeholders/rolex-wide.svg");
+  await expect(featured.getByText("$5,100.00")).toBeVisible();
+  await expect(featured.locator("time")).toHaveAttribute("datetime", (await rolex.locator("time").getAttribute("datetime"))!);
+  await featured.getByRole("button", { name: "Previous featured lot" }).press("Enter");
+  await expect(featured.getByRole("heading")).toHaveText("1989 Porsche 911 Turbo");
+  for (const photo of await page.getByRole("img").all()) {
+    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  }
+});
+
+test("pagination and the responsive catalog keep lots accessible", async ({ page }) => {
+  await page.goto("/browse");
+  const cards = page.locator(".catalog-card");
+  const links = cards.getByRole("link");
+  await expect(cards).toHaveCount(24);
+  const first = await links.evaluateAll((elements) => elements.map((element) => element.getAttribute("href")));
+  for (const [width, columns] of [[961, 4], [741, 3], [740, 2], [671, 2], [670, 2], [390, 2]]) {
+    await page.setViewportSize({ width, height: 844 });
+    const tracks = await page.locator(".grid").evaluate((grid) => getComputedStyle(grid).gridTemplateColumns);
+    expect(tracks.split(" ")).toHaveLength(columns);
+    await expect(page.locator(".feature-art")).toHaveCSS("position", width <= 670 ? "relative" : "absolute");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  const pagination = page.getByRole("navigation", { name: "Catalog pages" });
+  await pagination.getByRole("link", { name: "Next page" }).click();
+  await expect(page.getByRole("heading", { name: "Live auctions · Page 2" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Featured auctions" })).toHaveCount(0);
+  const second = await links.evaluateAll((elements) => elements.map((element) => element.getAttribute("href")));
+  expect(second.length).toBeGreaterThan(0);
+  expect(second.filter((href) => first.includes(href))).toEqual([]);
+  await pagination.getByRole("link", { name: "Previous page" }).click();
+  await expect(cards).toHaveCount(24);
+});
+
+test("a failed catalog read displays a retry that recovers the same page", async ({ page, request }) => {
+  const origin = "127.0.0.1";
+  const webPort = browserTestSettings().port + 2;
+  const apiPort = webPort + 1;
+  let available = false;
+  const reads: string[] = [];
+  const api = createServer(({ url }, response) => {
+    reads.push(url ?? "");
+    response.setHeader("Content-Type", "application/json");
+    response.statusCode = available ? 200 : 503;
+    response.end(JSON.stringify(available ? { items: [], featured: [], page: 2, has_more: false } : {
+      code: "database_unavailable",
+    }));
+  });
+  api.listen(apiPort, origin);
+  await once(api, "listening");
+  const web = spawn("env", [
+    `API_INTERNAL_URL=http://${origin}:${apiPort}`, process.execPath,
+    "node_modules/next/dist/bin/next", "start", "--hostname", origin, "--port", String(webPort),
+  ], {
+    stdio: "ignore",
+  });
+  const exited = once(web, "exit");
+  const base = `http://${origin}:${webPort}`;
+  try {
+    await expect.poll(async () => request.get(`${base}/healthz`).then((r) => r.ok()).catch(() => false)).toBe(true);
+    await page.goto(`${base}/browse?page=2`);
+    await expect(page.getByRole("heading", { name: "Auctions unavailable" })).toBeVisible();
+    await expect(page.getByText("That didn’t go through. Try again.")).toBeVisible();
+    available = true;
+    await page.getByRole("button", { name: "Retry Browse" }).click();
+    await expect(page.getByRole("heading", { name: "Live auctions · Page 2" })).toBeVisible();
+    expect(reads).toEqual(["/listings?page=2", "/listings?page=2"]);
+  } finally {
+    web.kill();
+    await exited;
+    api.close();
+  }
+});
