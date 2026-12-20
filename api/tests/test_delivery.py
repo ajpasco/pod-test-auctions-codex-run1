@@ -102,6 +102,8 @@ class WorkerInterrupted(Exception):
 
 
 class ProviderProbe:
+    submission_scope = "test-probe"
+
     def __init__(self, engine: AsyncEngine, identifier: int, failure: str) -> None:
         self.engine = engine
         self.identifier = identifier
@@ -264,5 +266,178 @@ def test_postmark_history_requires_positive_matching_evidence(
         for _ in range(3):
             assert await provider.lookup(message) == DeliveryResult("unknown")
         assert await provider.lookup(message) == DeliveryResult("accepted", receipt)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("interruption", ["before", "after", "expired", "legacy", "rotated"])
+def test_hosted_retry_uses_original_idempotency_key(
+    interruption: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from app.notify.provider import Resend
+
+    local_settings = load_settings("worker")
+    hosted_settings = replace(
+        local_settings,
+        environment="staging",
+        mail_from="sender@lotline.invalid",
+        resend_api_key="synthetic-mail-credential",
+    )
+
+    async def scenario() -> None:
+        engine = make_engine(local_settings.database_connect_args)
+        try:
+            identifier = await enqueue(engine)
+            provider = select_provider(hosted_settings, engine)
+            assert isinstance(provider, Resend)
+            requests: list[str] = []
+            accepted: dict[str, str] = {}
+
+            def request(self, message):
+                key = str(message.delivery_id)
+                requests.append(key)
+                if len(requests) == 1 and interruption == "before":
+                    raise WorkerInterrupted
+                receipt = accepted.setdefault(key, str(uuid4()))
+                if len(requests) == 1:
+                    raise WorkerInterrupted
+                return DeliveryResult("accepted", receipt)
+
+            monkeypatch.setattr(Resend, "_submit", request)
+            with pytest.raises(WorkerInterrupted):
+                await deliver_one(engine, provider, notification_id=identifier)
+            original = await state(engine, identifier)
+            assert original is not None
+            if interruption in {"expired", "legacy"}:
+                async with engine.begin() as db:
+                    values = (
+                        {"submitted_at": func.clock_timestamp() - text("interval '24 hours'")}
+                        if interruption == "expired"
+                        else {"submission_scope": None}
+                    )
+                    await db.execute(
+                        update(notifications)
+                        .where(notifications.c.id == identifier)
+                        .values(**values)
+                    )
+
+            await expire_lease(engine, identifier)
+            if interruption == "rotated":
+                provider = Resend("sender@lotline.invalid", "different-synthetic-credential")
+            else:
+                provider = select_provider(hosted_settings, engine)
+            assert await deliver_one(engine, provider, notification_id=identifier)
+            row = await state(engine, identifier)
+            assert row is not None
+            assert row.delivery_id == original.delivery_id
+            key = str(original.delivery_id)
+            if interruption in {"before", "after"}:
+                assert requests == [key, key]
+                assert row.submitted_at == original.submitted_at
+                assert row.status == "sent"
+                assert accepted == {key: row.provider_receipt}
+            else:
+                assert requests == [key]
+                assert row.status == "reconcile"
+                assert row.provider_receipt is None
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_resend_http_submission_sends_delivery_id_as_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime
+
+    from app.notify.provider import Resend
+
+    provider = Resend("sender@lotline.invalid", "synthetic-mail-credential")
+    message = Delivery(
+        1, uuid4(), "delivery@lotline.invalid", SUBJECT, "Synthetic data.", datetime.now(UTC)
+    )
+    receipt = str(uuid4())
+
+    def request(url, headers, payload):
+        assert url == "https://api.resend.com/emails"
+        assert headers["Idempotency-Key"] == str(message.delivery_id)
+        assert payload["tags"] == [{"name": "delivery_id", "value": str(message.delivery_id)}]
+        return 200, {"id": receipt}
+
+    monkeypatch.setattr("app.notify.provider.request_json", request)
+    assert asyncio.run(provider.submit(message)) == DeliveryResult("accepted", receipt)
+
+
+def test_new_mail_precedes_a_recently_due_retry() -> None:
+    settings = load_settings("worker")
+
+    async def scenario() -> None:
+        engine = make_engine(settings.database_connect_args)
+        try:
+            retry = await enqueue(engine)
+            assert await deliver_one(
+                engine, ProviderProbe(engine, retry, "timeout"), notification_id=retry
+            )
+            first_attempt = await enqueue(engine)
+            async with engine.begin() as db:
+                await db.execute(
+                    update(notifications)
+                    .where(notifications.c.id == first_attempt)
+                    .values(created_at=func.clock_timestamp() - text("interval '2 minutes'"))
+                )
+            await expire_lease(engine, retry)
+            claim = await claim_delivery(engine)
+            assert claim is not None
+            assert claim.notification_id == first_attempt
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_mail_scan_is_serialized_and_coalesced_in_its_own_queue() -> None:
+    from procrastinate import App
+    from procrastinate.testing import InMemoryConnector
+
+    from app.jobs.delivery import register_delivery_jobs
+
+    engine = make_engine(load_settings("worker").database_connect_args)
+    queue = App(connector=InMemoryConnector())
+    register_delivery_jobs(queue, engine, LocalSink(engine))
+    scan = queue.tasks["scan_email_deliveries"]
+    assert scan.queue == queue.tasks["deliver_notification"].queue == "email"
+    assert scan.queueing_lock is not None
+    assert scan.lock == scan.queueing_lock
+
+
+def test_reseeding_recovers_legacy_sample_payload_without_resetting_delivery() -> None:
+    from app.sample_data.common import SOLD
+    from app.sample_data.notifications import seed
+
+    async def scenario() -> None:
+        engine = make_engine(load_settings("worker").database_connect_args)
+        try:
+            async with engine.connect() as db, db.begin() as tx:
+                previous = {"order_id": SOLD, "auction_id": SOLD, "fixture_note": "keep"}
+                await db.execute(
+                    update(notifications)
+                    .where(notifications.c.id == SOLD)
+                    .values(payload=previous, status="reconcile", attempts=4)
+                )
+                await db.run_sync(seed)
+                row = (
+                    await db.execute(select(notifications).where(notifications.c.id == SOLD))
+                ).one()
+                assert row.payload == {
+                    **previous,
+                    "recipient": "demo-bidder@lotline.invalid",
+                    "body": "You won the sample lot",
+                }
+                assert row.status == "reconcile"
+                assert row.attempts == 4
+                await tx.rollback()
+        finally:
+            await engine.dispose()
 
     asyncio.run(scenario())
