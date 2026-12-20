@@ -13,6 +13,7 @@ EVENT_NAMES = frozenset(
         "controlled_error",
         "email_delivery_rejected",
         "email_reconciliation_required",
+        "email_scan_scheduling_stalled",
     }
 )
 

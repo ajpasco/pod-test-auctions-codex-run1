@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import time
+from contextlib import suppress
 from typing import Literal
 from uuid import UUID
 
@@ -15,10 +16,12 @@ from app.notify.delivery import deliver_one
 from app.notify.provider import Provider
 from app.notify.queue import resolve_delivery
 from app.settings import load_settings
+from app.telemetry import log_event, report_error
 
 EMAIL_QUEUE = "email"
 SCAN_TASK = "scan_email_deliveries"
 SCAN_LOCK = "email-delivery-scan"
+SCAN_STALL_ALERT_AFTER = 60
 
 
 async def discard_stalled_delivery_jobs(engine: AsyncEngine) -> None:
@@ -48,15 +51,26 @@ async def drain_deliveries(engine: AsyncEngine, provider: Provider) -> None:
 
 async def schedule_email_scans(queue: App) -> None:
     scan = queue.tasks[SCAN_TASK]
+    first_failure: float | None = None
+    alerted = False
     while True:
+        attempt_started = time.monotonic()
         try:
-            # Keep the timestamp argument for workers running the previous task definition.
-            await scan.defer_async(timestamp=int(time.time()))
-        except exceptions.AlreadyEnqueued:
-            pass  # The waiting scan covers the same durable notification rows.
+            # A waiting scan covers the same rows. Keep the timestamp for older workers.
+            with suppress(exceptions.AlreadyEnqueued):
+                await scan.defer_async(timestamp=int(time.time()))
         except exceptions.ConnectorException as error:
             if not isinstance(error.__cause__, OperationalError):
                 raise
+            if first_failure is None:
+                first_failure = attempt_started
+            if not alerted and time.monotonic() - first_failure >= SCAN_STALL_ALERT_AFTER:
+                log_event("email_scan_scheduling_stalled")
+                report_error("email_scan_scheduling_stalled")
+                alerted = True
+        else:
+            first_failure = None
+            alerted = False
         await asyncio.sleep(5)
 
 

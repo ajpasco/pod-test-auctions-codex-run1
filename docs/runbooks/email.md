@@ -7,7 +7,10 @@ for that combination. The recipient and message body are private payload data.
 
 The dedicated email queue schedules a scan every five seconds and allows one
 running scan and one waiting scan across replicas. The worker retries transient
-database errors on the next scheduling cycle. Other scheduling errors fail the
+database errors on the next scheduling cycle. It reports
+`email_scan_scheduling_stalled` once per worker after one minute of consecutive
+scheduling failures and keeps retrying. Either inserting a scan or confirming
+one is already queued resets the alert. Other scheduling errors fail the
 worker and use its normal error reporting. The scanner claims eligible rows in
 the order they became due, using a 30-second notification lease. The worker
 commits the delivery UUID, first submission time and provider credential
@@ -55,7 +58,10 @@ stores only the subject.
 
 `email_reconciliation_required` identifies an unresolved outcome.
 `email_delivery_rejected` identifies a provider refusal that was safe to retry.
-Both events use the worker's configured error reporting. Ensure the alert
+`email_scan_scheduling_stalled` identifies repeated failures to schedule a
+scan. Check whether the worker can insert jobs into the email queue and
+confirm that pending notifications drain when database access recovers.
+These events use the worker's configured error reporting. Ensure the alert
 destination is monitored and reaches the team within five minutes.
 
 Use the restricted worker database to inspect the outstanding rows. Record the
