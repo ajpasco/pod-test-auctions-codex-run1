@@ -1320,6 +1320,8 @@ export interface components {
         };
         /** PublicLotPage */
         PublicLotPage: {
+            /** Featured */
+            featured?: components["schemas"]["PublicLotCard"][];
             /** Has More */
             has_more: boolean;
             /** Items */
@@ -3125,6 +3127,15 @@ export interface operations {
             };
             /** @description Feature unavailable */
             501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

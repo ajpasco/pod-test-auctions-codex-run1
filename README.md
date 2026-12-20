@@ -32,9 +32,14 @@ bin/start worker
 bin/start web
 ```
 
-Open `http://127.0.0.1:3000` or the configured `POD_PORT`. Open Sample account A
-to see the camera and B to see the turntable. The API issues an expiring local
-sample session and filters records by that session's account. Use
+Open `http://127.0.0.1:3000` or the configured `POD_PORT` for the live catalog.
+Use the featured arrows to switch lots and Next page to browse beyond the
+first 24 cards. The demo deadlines are relative to the first seed. Use a
+fresh local database to replay the starting countdowns.
+
+Below the catalog on the home page, open Sample account A to see the camera
+and B to see the turntable. The API issues an expiring local sample session and
+filters records by that session's account. Use
 `bin/sent-messages` to inspect the synthetic sent-message record and
 `bin/seed-proof` to add 100,000 proof listings explicitly. Re-running
 `bin/seed` or `bin/seed-proof` is safe.
@@ -42,13 +47,13 @@ sample session and filters records by that session's account. Use
 `bin/seed` also loads local marketplace fixtures. To load only one feature
 and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
-`payments`, `notifications`, `ratings`, `admin` and `verification`.
+`payments`, `notifications`, `ratings`, `admin`, `verification` and `catalog`.
 The sample accounts are `demo-bidder@lotline.invalid`,
 `demo-seller@lotline.invalid` and `demo-admin@lotline.invalid`. They share the
 public developer fixture password `Lotline sample account 2026`.
-Feature routes are currently disabled. The fixtures include scheduled and live
-lots, sold and unsold outcomes, a cancelled lot with a sealed bid, and a paid
-test order with a rating.
+Browse is available at `/browse`. The fixtures include scheduled and live lots,
+sold and unsold outcomes, a cancelled lot with a sealed bid, and a paid test
+order with a rating.
 
 `bin/seed --baseline-only` loads just the worked example. The test runner uses
 it to exercise baseline migrations before creating marketplace records.

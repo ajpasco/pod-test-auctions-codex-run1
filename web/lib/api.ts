@@ -1,7 +1,9 @@
-import type { components } from "./api.generated";
+import type { components, operations } from "./api.generated";
 
 export type SampleRecord = components["schemas"]["Record"];
 export type SampleAccount = components["schemas"]["DemoLogin"]["account"];
+export type PublicLotCard = components["schemas"]["PublicLotCard"];
+export type PublicLotPage = operations["browseListings"]["responses"][200]["content"]["application/json"];
 export const retryMessage = "That didn’t go through. Try again.";
 
 export class SampleApiError extends Error {
@@ -21,6 +23,13 @@ async function request(path: string, options: RequestInit = {}, signal?: AbortSi
     throw new SampleApiError(body.code ?? "unexpected_error");
   }
   return result;
+}
+
+export async function browseListings(origin: URL, page: number): Promise<PublicLotPage> {
+  const url = new URL("/listings", origin);
+  url.searchParams.set("page", String(page));
+  const result = await request(url.toString());
+  return result.json() as Promise<PublicLotPage>;
 }
 
 export async function sampleRecords(account: SampleAccount): Promise<SampleRecord[]> {

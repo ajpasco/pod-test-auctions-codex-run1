@@ -202,7 +202,7 @@ summary { min-height: 44px; cursor: pointer; font-weight: 700; padding-block: 8p
 .catalog-search input { background: var(--soft); border-radius: 999px; }
 .bar .search-shortcut { display: none; }
 .catalog-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
-.catalog-heading h2 { margin: 0; }
+.catalog-heading :is(h1, h2) { margin: 0; }
 .catalog-filters { position: relative; }
 .catalog-filters > summary, .search-shortcut > summary { list-style: none; }
 .catalog-filters > summary::-webkit-details-marker, .search-shortcut > summary::-webkit-details-marker { display: none; }
@@ -219,7 +219,7 @@ summary { min-height: 44px; cursor: pointer; font-weight: 700; padding-block: 8p
 .receipt-summary { grid-template-columns: minmax(0, 1fr) auto; }
 .catalog-card h3 a { text-decoration: none; }
 .catalog-card h3 a:hover { text-decoration: underline; }
-.countdown.soon {
+.countdown.soon, .feature-countdown.soon {
   background: var(--focus); color: var(--paper); border: 0;
 }
 .feature {
@@ -356,3 +356,6 @@ li[id^="leica-log-bid-"]:target { outline: 2px solid var(--focus); outline-offse
 .baseline select { min-height: 44px; }
 .baseline .amount { font-variant-numeric: tabular-nums; }
 .baseline :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.feature-countdown.soon { padding: 4px 8px; border-radius: 8px; }
+.feature-copy h2 { overflow-wrap: anywhere; }

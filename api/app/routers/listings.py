@@ -1,7 +1,6 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import Query
 from pydantic import BaseModel, Field
 
 from app.routers.stubs import feature_router, unavailable
@@ -10,8 +9,6 @@ router = feature_router("listings")
 
 Category = Literal["Cars", "Watches", "Furniture", "Cameras", "Audio", "Other"]
 AuctionStatus = Literal["scheduled", "live", "sold", "unsold", "cancelled"]
-CatalogView = Literal["live", "ending_soon", "scheduled", "closed"]
-CatalogSort = Literal["ending_soon", "newest", "most_bids", "price_low", "price_high"]
 
 
 class PublicLotCard(BaseModel):
@@ -29,6 +26,7 @@ class PublicLotPage(BaseModel):
     items: list[PublicLotCard]
     page: int
     has_more: bool
+    featured: list[PublicLotCard] = Field(default_factory=list)
 
 
 class ListingInput(BaseModel):
@@ -58,19 +56,6 @@ class PrivatePhotoUpload(BaseModel):
     photo_id: int
     upload_url: str
     expires_at: datetime
-
-
-@router.get("/listings", operation_id="browseListings")
-async def browse(
-    query: Annotated[str | None, Query(max_length=100)] = None,
-    category: Category | None = None,
-    view: CatalogView = "live",
-    sort: CatalogSort = "ending_soon",
-    min_price_cents: Annotated[int | None, Query(ge=0, le=99_999_999_999)] = None,
-    max_price_cents: Annotated[int | None, Query(ge=0, le=99_999_999_999)] = None,
-    page: Annotated[int, Query(ge=1)] = 1,
-) -> PublicLotPage:
-    unavailable()
 
 
 @router.get("/seller/listings", operation_id="getMyListings")

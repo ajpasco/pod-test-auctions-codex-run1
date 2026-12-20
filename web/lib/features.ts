@@ -10,7 +10,7 @@ type FeatureLink = {
 };
 
 export const featureMenu: readonly FeatureLink[] = [
-  { href: "/browse", label: "Browse", group: "public", operation: "browseListings", enabled: false, navigation: true },
+  { href: "/browse", label: "Browse", group: "public", operation: "browseListings", enabled: true },
   { href: "/lots/[id]", label: "Lot", group: "public", operation: "getAuction", enabled: false },
   { href: "/profiles/[id]", label: "Profile", group: "public", operation: "getProfile", enabled: false },
   { href: "/verify", label: "Verify", group: "public", operation: "getReceipt", enabled: false, navigation: true },
