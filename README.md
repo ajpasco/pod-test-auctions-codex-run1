@@ -42,13 +42,24 @@ sample session and filters records by that session's account. Use
 `bin/seed` also loads local marketplace fixtures. To load only one feature
 and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
-`payments`, `notifications`, `ratings`, `admin` and `verification`.
+`payments`, `notifications`, `ratings`, `admin`, `sessions` and `verification`.
 The sample accounts are `demo-bidder@lotline.invalid`,
 `demo-seller@lotline.invalid` and `demo-admin@lotline.invalid`. They share the
 public developer fixture password `Lotline sample account 2026`.
-Feature routes are currently disabled. The fixtures include scheduled and live
-lots, sold and unsold outcomes, a cancelled lot with a sealed bid, and a paid
-test order with a rating.
+To try sign-in from a live lot, open `/browse`, select **Hasselblad 500C/M
+with 80 mm Planar**, and choose **Sign in to bid**. Use the sample bidder and
+password above. The app returns to the same lot. **Sign out** returns to Browse.
+Use the documented loopback address during development so the browser accepts
+the Secure session cookie. Each local web port has its own session. Sign in
+again if your browser still has a session from before this change.
+
+The Hasselblad lot is live for three days from its first seed. When it expires,
+run `bin/setup` and `bin/seed --feature sessions` in a fresh checkout, then
+start the app there using the commands above. Set a free `POD_PORT` on each
+command if the original app is still running.
+
+The other fixtures include scheduled and live lots, sold and unsold outcomes,
+a cancelled lot with a sealed bid, and a paid test order with a rating.
 
 `bin/seed --baseline-only` loads just the worked example. The test runner uses
 it to exercise baseline migrations before creating marketplace records.
@@ -64,7 +75,8 @@ it to exercise baseline migrations before creating marketplace records.
 
 Docker binds the local databases to loopback and assigns free ports by default.
 Development web and API use `POD_PORT` (default 3000) and the next port.
-Playwright uses offsets +4 and +5 so the development servers can stay up.
+Playwright uses offsets +4 and +5 for the web and API servers and +6 for the
+second web server used to check session isolation.
 When `POD_PORT` is set, development and test PostgreSQL use offsets +2 and +3.
 `POD_DATABASE` overrides the test database name inside its own project. Docker
 assigns free loopback ports to both disposable databases in the fresh-clone setup
