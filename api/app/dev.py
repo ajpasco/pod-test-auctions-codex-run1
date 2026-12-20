@@ -1,0 +1,77 @@
+import argparse
+import json
+from datetime import UTC, datetime
+
+from sqlalchemy import text
+from sqlalchemy.dialects.postgresql import insert
+
+from app.baseline import fingerprint
+from app.db.engine import make_sync_engine
+from app.db.models import BaselineAccount, BaselineMessage, BaselineRecord
+from app.settings import load_settings
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=("seed", "sent-messages", "seed-proof"))
+    args = parser.parse_args()
+    settings = load_settings("developer")
+    engine = make_sync_engine(settings.database_connect_args)
+    try:
+        with engine.begin() as connection:
+            if args.action == "seed":
+                for identifier, label, cents in (
+                    (1, "Sample camera", 123450),
+                    (2, "Sample turntable", 84500),
+                ):
+                    connection.execute(
+                        insert(BaselineAccount)
+                        .values(id=identifier, sample_code="ab"[identifier - 1])
+                        .on_conflict_do_nothing()
+                    )
+                    connection.execute(
+                        insert(BaselineRecord)
+                        .values(
+                            id=identifier,
+                            account_id=identifier,
+                            label=label,
+                            amount_cents=cents,
+                            sequence=identifier,
+                            created_at=datetime(2026, 12, 20, 12, tzinfo=UTC),
+                            fingerprint=fingerprint(label),
+                        )
+                        .on_conflict_do_nothing()
+                    )
+                connection.execute(
+                    text(
+                        "INSERT INTO baseline_messages (id, subject) "
+                        "OVERRIDING SYSTEM VALUE VALUES (1, 'Sample Lotline message') "
+                        "ON CONFLICT DO NOTHING"
+                    )
+                )
+                connection.execute(
+                    text(
+                        "SELECT setval(pg_get_serial_sequence('baseline_messages', 'id'), "
+                        "(SELECT max(id) FROM baseline_messages))"
+                    )
+                )
+            elif args.action == "seed-proof":
+                connection.execute(
+                    text(
+                        "INSERT INTO proof_listings (id, title) "
+                        "SELECT id, 'Proof listing ' || id FROM generate_series(1, 100000) AS id "
+                        "ON CONFLICT DO NOTHING"
+                    )
+                )
+                print("100,000 proof listings available")
+            else:
+                for row in connection.execute(
+                    BaselineMessage.__table__.select().order_by(BaselineMessage.id)
+                ).mappings():
+                    print(json.dumps(dict(row)))
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    main()

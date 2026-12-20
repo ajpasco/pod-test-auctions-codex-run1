@@ -1,3 +1,31 @@
 #!/usr/bin/env bash
-printf "fill in checks/test\n" >&2
-exit 1
+set -euo pipefail
+cd "$(dirname "$0")/.."
+policy=$(bin/test-policy docs/spec.md)
+exec bin/check-env bash -euo pipefail -c '
+  mkdir -p .pod
+  mkdir .pod/test-lock || { echo "A test run already owns this checkout" >&2; exit 1; }
+  trap "rmdir .pod/test-lock" EXIT
+  export APP_ENV=test
+  bin/db test reset
+  DATABASE_URL=$(bin/db test url)
+  export DATABASE_URL
+  uv run --directory api --locked alembic upgrade head
+  uv run --directory api --locked alembic downgrade base
+  uv run --directory api --locked alembic upgrade head
+  bin/seed
+  uv run --directory api --locked pytest
+  node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/vectors/*.test.mjs
+  if [[ -n $1 ]]; then
+    printf "%s\n" "$1"
+  else
+    export API_INTERNAL_URL="http://127.0.0.1:$((${POD_PORT:-3000} + 5))"
+    if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+      npm --prefix web exec -- playwright install --with-deps chromium
+    else
+      npm --prefix web exec -- playwright install chromium
+    fi
+    npm --prefix web run build
+    npm --prefix web run test:e2e
+  fi
+' checks/test "$policy"

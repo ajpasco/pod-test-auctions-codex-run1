@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export APP_ENV=development
+DATABASE_URL=$(bin/db development url)
+export DATABASE_URL
+web_port=${POD_PORT:-3000}
+api_port=$((web_port + 1))
+export API_INTERNAL_URL="http://127.0.0.1:$api_port"
+case ${1:-} in
+  api) exec bin/toolchain uv run --locked --directory api python -m app.serve --port "$api_port" ;;
+  worker) exec bin/toolchain uv run --directory api --locked python -m app.worker ;;
+  web) exec bin/toolchain npm --prefix web run dev -- --hostname 127.0.0.1 --port "$web_port" ;;
+  *) echo "Usage: bin/start api|worker|web" >&2; exit 2 ;;
+esac
