@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import time
+from asyncio import timeout
 from contextlib import suppress
 from typing import Literal
 from uuid import UUID
@@ -21,6 +22,7 @@ from app.telemetry import log_event, report_error
 EMAIL_QUEUE = "email"
 SCAN_TASK = "scan_email_deliveries"
 SCAN_LOCK = "email-delivery-scan"
+SCAN_DEFER_TIMEOUT = 5
 SCAN_STALL_ALERT_AFTER = 60
 
 
@@ -58,9 +60,12 @@ async def schedule_email_scans(queue: App) -> None:
         try:
             # A waiting scan covers the same rows. Keep the timestamp for older workers.
             with suppress(exceptions.AlreadyEnqueued):
-                await scan.defer_async(timestamp=int(time.time()))
-        except exceptions.ConnectorException as error:
-            if not isinstance(error.__cause__, OperationalError):
+                async with timeout(SCAN_DEFER_TIMEOUT):
+                    await scan.defer_async(timestamp=int(time.time()))
+        except (TimeoutError, exceptions.ConnectorException) as error:
+            if isinstance(error, exceptions.ConnectorException) and not isinstance(
+                error.__cause__, OperationalError
+            ):
                 raise
             if first_failure is None:
                 first_failure = attempt_started

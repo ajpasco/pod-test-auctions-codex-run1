@@ -5,9 +5,10 @@ transaction's connection to `enqueue_notification` with a stable event ID, an
 opaque recipient key and the message type. PostgreSQL keeps the first message
 for that combination. The recipient and message body are private payload data.
 
-The dedicated email queue schedules a scan every five seconds and allows one
-running scan and one waiting scan across replicas. The worker retries transient
-database errors on the next scheduling cycle. It reports
+The dedicated email queue allows one running scan and one waiting scan across
+replicas. The scheduler waits five seconds between attempts and cancels a defer
+that takes more than five seconds, including one blocked by a competing queue
+insert. It retries timeouts and transient database errors. It reports
 `email_scan_scheduling_stalled` once per worker after one minute of consecutive
 scheduling failures and keeps retrying. Either inserting a scan or confirming
 one is already queued resets the alert. Other scheduling errors fail the
@@ -59,8 +60,9 @@ stores only the subject.
 `email_reconciliation_required` identifies an unresolved outcome.
 `email_delivery_rejected` identifies a provider refusal that was safe to retry.
 `email_scan_scheduling_stalled` identifies repeated failures to schedule a
-scan. Check whether the worker can insert jobs into the email queue and
-confirm that pending notifications drain when database access recovers.
+scan. Check database connectivity and look for open transactions holding a
+lock on the email queue. Confirm that pending notifications drain after access
+recovers or the lock clears.
 These events use the worker's configured error reporting. Ensure the alert
 destination is monitored and reaches the team within five minutes.
 
