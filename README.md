@@ -71,8 +71,10 @@ credentials, monitoring projects and fingerprint publication targets in each
 environment. Use HTTPS for public origins and TLS for database connections.
 Put the database user, host, port and database name in `DATABASE_URL`.
 The connection defaults to port 5432 when a hosted URL omits the port.
-Use `sslmode` or `sslrootcert` for URL options and leave
-`PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` unset.
+Hosted API, worker and migration connections use `sslmode=verify-full` by
+default and reject any other explicit mode. Use `sslrootcert` for the
+database CA bundle if needed. The backup hook always verifies the server
+using `BACKUP_DB_ROOT_CERT`. Leave `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` unset.
 
 - **Web** uses `APP_HOST`, `API_INTERNAL_URL` and `SENTRY_DSN_WEB`. Use the
   web project's HTTPS Sentry DSN, including the public key and project ID.
@@ -110,6 +112,7 @@ the browser suite and local runs still execute it.
 stack rule checks. Gitleaks uses Docker when the CLI is unavailable.
 `checks/types` checks strict Python and TypeScript and detects OpenAPI drift.
 Regenerate the contract after a deliberate API change with `bin/openapi`.
+The command also finds the pinned uv installed by setup in `.pod/tools`.
 
 ## Release and rollback
 

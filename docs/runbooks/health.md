@@ -17,5 +17,6 @@ In staging send a controlled Sentry error from the API and each independent
 monitoring project. Record submission and alert times. Stop the staging worker,
 wait for its heartbeat to age out, confirm firing and recovery and save the
 elapsed times. Confirm request logs expose only status and generated request ID.
+The production web server records framework errors as `web_request_failed`.
 Confirm alert events contain an approved event name and SDK metadata. Record
 monthly endpoint uptime against the 99.5% target.

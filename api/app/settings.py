@@ -138,6 +138,10 @@ def load_settings(process: Process) -> Settings:
     database_url = required("DATABASE_URL", reject_placeholder=hosted)
     connection = database_connect_args(database_url, hosted=hosted)
     if hosted:
+        if process != "backup" and connection.get("sslmode", "verify-full") != "verify-full":
+            raise ValueError("Hosted DATABASE_URL requires sslmode=verify-full")
+        # libpq favors GSS encryption over TLS when both are available.
+        connection.update(sslmode="verify-full", gssencmode="disable")
         namespace = required("RESOURCE_NAMESPACE")
         if not re.fullmatch(rf"{mode}-[a-z0-9][a-z0-9-]{{0,40}}", namespace):
             raise ValueError(f"RESOURCE_NAMESPACE must start with {mode}-")
@@ -198,7 +202,8 @@ def backup_settings() -> BackupSettings:
         "PGUSER": database["user"],
         "PGPASSWORD": database["password"],
         "PGPASSFILE": os.devnull,
-        "PGSSLMODE": "verify-full",
+        "PGSSLMODE": database["sslmode"],
+        "PGGSSENCMODE": database["gssencmode"],
         "PGSSLROOTCERT": required("BACKUP_DB_ROOT_CERT"),
     }
     return BackupSettings(
