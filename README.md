@@ -52,6 +52,11 @@ password above. The app returns to the same lot. **Sign out** returns to Browse.
 Use the documented loopback address during development so the browser accepts
 the Secure session cookie.
 
+The Hasselblad lot is live for three days from its first seed. When it expires,
+run `bin/setup` and `bin/seed --feature sessions` in a fresh checkout, then
+start the app there using the commands above. Set a free `POD_PORT` on each
+command if the original app is still running.
+
 The other fixtures include scheduled and live lots, sold and unsold outcomes,
 a cancelled lot with a sealed bid, and a paid test order with a rating.
 

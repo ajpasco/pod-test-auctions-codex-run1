@@ -3,7 +3,7 @@ from hashlib import sha256
 from secrets import token_urlsafe
 from typing import cast
 
-from anyio import CapacityLimiter, to_thread
+from anyio import to_thread
 from pwdlib import PasswordHash
 from sqlalchemy import RowMapping, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,7 +55,6 @@ async def sign_in(
     email: str,
     password: str,
     previous: str | None,
-    verifier_slots: CapacityLimiter,
 ) -> tuple[RowMapping, str]:
     key = fingerprint(email)
     # Lock the normalized email across API processes, including unknown addresses.
@@ -75,9 +74,7 @@ async def sign_in(
     )
     account = result.mappings().one_or_none()
     stored_hash = _dummy_hash if account is None else account["password_hash"]
-    verified = await to_thread.run_sync(
-        _hasher.verify, password, stored_hash, limiter=verifier_slots
-    )
+    verified = await to_thread.run_sync(_hasher.verify, password, stored_hash)
     now = cast(datetime, await db.scalar(select(func.clock_timestamp())))
     if not verified or account is None or account["suspended"]:
         await db.execute(

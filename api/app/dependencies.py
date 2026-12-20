@@ -1,5 +1,6 @@
 import re
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated, cast
 
 from fastapi import Cookie, Depends, Request
@@ -19,9 +20,15 @@ def settings_for(request: Request) -> Settings:
     return cast(Settings, request.app.state.settings)
 
 
-async def session_for(request: Request) -> AsyncIterator[AsyncSession]:
+@asynccontextmanager
+async def database_session(request: Request) -> AsyncIterator[AsyncSession]:
     engine = cast(AsyncEngine, request.app.state.engine)
     async with AsyncSession(engine) as session:
+        yield session
+
+
+async def session_for(request: Request) -> AsyncIterator[AsyncSession]:
+    async with database_session(request) as session:
         yield session
 
 

@@ -1,9 +1,9 @@
 import re
 from typing import cast
-from urllib.parse import urlsplit
 
 from anyio import CapacityLimiter
 from fastapi import APIRouter, Request, Response
+from pydantic import AnyHttpUrl, ValidationError
 
 from app.accounts.sessions import SESSION_LIFETIME, revoke, sign_in
 from app.dependencies import (
@@ -11,6 +11,7 @@ from app.dependencies import (
     CurrentAccount,
     Database,
     RuntimeSettings,
+    database_session,
     session_token,
 )
 from app.errors import ApiError, Problem
@@ -29,9 +30,15 @@ def check_csrf(request: Request, settings: RuntimeSettings) -> None:
     origin = request.headers.get("origin", "")
     if settings.local:
         valid_origin = LOCAL_ORIGIN.fullmatch(origin) is not None
+    elif settings.app_host is None:
+        valid_origin = False
     else:
-        host = urlsplit(settings.app_host or "")
-        valid_origin = origin == f"{host.scheme}://{host.netloc}"
+        try:
+            url = AnyHttpUrl(settings.app_host)
+        except ValidationError:
+            raise ApiError(403, "origin_refused") from None
+        port = "" if url.port == 443 else f":{url.port}"
+        valid_origin = url.scheme == "https" and origin == f"https://{url.host}{port}"
     if not valid_origin or request.headers.get("x-csrf-protection") != "1":
         raise ApiError(403, "origin_refused")
 
@@ -51,7 +58,6 @@ async def create_session(
     payload: SignIn,
     request: Request,
     response: Response,
-    db: Database,
     settings: RuntimeSettings,
 ) -> PrivateAccount:
     check_csrf(request, settings)
@@ -61,13 +67,10 @@ async def create_session(
     if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
         raise ApiError(415, "invalid_input")
 
-    account, token = await sign_in(
-        db,
-        email.lower(),
-        payload.password,
-        session_token(request),
-        cast(CapacityLimiter, request.app.state.password_verifiers),
-    )
+    # Keep queued sign-ins out of the shared database pool.
+    slots = cast(CapacityLimiter, request.app.state.sign_in_slots)
+    async with slots, database_session(request) as db:
+        account, token = await sign_in(db, email.lower(), payload.password, session_token(request))
     response.set_cookie(
         key=MARKETPLACE_SESSION_COOKIE,
         value=token,

@@ -38,7 +38,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = make_engine(settings.database_connect_args)
     app.state.settings = settings
     app.state.engine = engine
-    app.state.password_verifiers = CapacityLimiter(4)
+    app.state.sign_in_slots = CapacityLimiter(4)
     app.state.worker_stale = False
     try:
         yield
