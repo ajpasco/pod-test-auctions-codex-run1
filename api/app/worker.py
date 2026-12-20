@@ -32,11 +32,10 @@ async def heartbeat(engine: AsyncEngine) -> None:
 async def run() -> None:
     settings = load_settings("worker")
     configure_telemetry(settings.sentry_dsn, settings.environment)
-    engine = make_engine(settings.database_url)
+    engine = make_engine(settings.database_connect_args)
     queue = App(
         connector=PsycopgConnector(
-            conninfo=settings.database_url,
-            kwargs={"options": "-c search_path=lotline_queue"},
+            kwargs={**settings.database_connect_args, "options": "-c search_path=lotline_queue"},
         )
     )
     try:

@@ -3,7 +3,9 @@
 Schedule `bin/backup` daily on the founder-managed operator runner. Supply
 `APP_ENV=production`, `RESOURCE_NAMESPACE`, the production `DATABASE_URL`
 with a dedicated read credential, and `BACKUP_DB_ROOT_CERT` for PostgreSQL
-TLS verification. Use a compatible `pg_dump` on the runner. Set
+TLS verification. Use a compatible `pg_dump` on the runner and provision the
+pinned Python version as described in the [README](../../README.md). The hook
+resolves pinned uv from the runner PATH or the checkout's `.pod/tools`. Set
 `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_BACKUP_BUCKET`,
 `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY` and
 `BACKUP_R2_PRIVACY_TOKEN`. Limit the S3 credentials to the private backup

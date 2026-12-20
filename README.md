@@ -52,7 +52,8 @@ Docker binds the local databases to loopback and assigns free ports by default.
 Development web and API use `POD_PORT` (default 3000) and the next port.
 Playwright uses offsets +4 and +5 so the development servers can stay up.
 When `POD_PORT` is set, development and test PostgreSQL use offsets +2 and +3. `POD_DATABASE` overrides
-the test database name inside its own project. `bin/db development identity`
+the test database name inside its own project. The fresh-clone setup test uses
+offsets +6 and +8 for its disposable databases. `bin/db development identity`
 and `bin/db test identity` print project, database and requested port.
 The existing `lotline` project on `127.0.0.1:54329` is reserved.
 
@@ -68,8 +69,13 @@ matching R2 bucket prefixes such as `production-lotline-photos`. Use dedicated
 database roles, storage credentials and buckets, provider test data, email
 credentials, monitoring projects and fingerprint publication targets in each
 environment. Use HTTPS for public origins and TLS for database connections.
+Put the database user, host, port and database name in `DATABASE_URL`.
+The connection defaults to port 5432 when a hosted URL omits the port.
+Use `sslmode` or `sslrootcert` for URL options and leave
+`PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` unset.
 
-- **Web** uses `APP_HOST`, `API_INTERNAL_URL` and `SENTRY_DSN_WEB`.
+- **Web** uses `APP_HOST`, `API_INTERNAL_URL` and `SENTRY_DSN_WEB`. Use the
+  web project's HTTPS Sentry DSN, including the public key and project ID.
 - **API** uses `APP_HOST`, `API_HOST`, `DATABASE_URL`, `RESOURCE_NAMESPACE`,
   `SEAL_KEY`, `CSRF_SECRET`, `ADMIN_EMAIL`, `SUPPORT_EMAIL`,
   `STRIPE_SECRET_KEY` (test mode), `STRIPE_WEBHOOK_SECRET`, the image R2
@@ -110,7 +116,8 @@ Regenerate the contract after a deliberate API change with `bin/openapi`.
 The founder operates the runtime. Build all processes from one commit and
 use the [migration runbook](docs/runbooks/migrations.md) for the backup,
 Alembic upgrade, readiness checks and rolling replacement order.
-`release.config` enables the backup gate when migration revisions change.
+`release.config` enables the backup gate when migration revisions or their
+supporting files change.
 The founder authorizes the release and manages deployment separately.
 
 Use [health and alerting](docs/runbooks/health.md) to monitor web, database and

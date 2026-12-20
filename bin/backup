@@ -2,4 +2,4 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ ${APP_ENV:-} == production ]] || { echo "Backup requires explicit APP_ENV=production" >&2; exit 1; }
-exec uv run --locked --directory api python -m app.backup
+exec bin/toolchain --uv-only uv run --locked --no-dev --directory api python -m app.backup

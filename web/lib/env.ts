@@ -11,6 +11,17 @@ function url(name: string, value: string | undefined, protocols: string[]): URL 
   return parsed;
 }
 
+function sentryDsn(value: string | undefined): string {
+  const parsed = url("SENTRY_DSN_WEB", value, ["https:"]);
+  if (
+    !/^\w+$/.test(parsed.username) || !/^\w*$/.test(parsed.password)
+    || !/\/[1-9]\d*$/.test(parsed.pathname) || parsed.search || parsed.hash
+  ) {
+    throw new Error("SENTRY_DSN_WEB must include a Sentry public key and project ID");
+  }
+  return parsed.toString();
+}
+
 export function webSettings() {
   const environment = process.env.APP_ENV;
   if (!environment || !["development", "test", "staging", "production"].includes(environment)) {
@@ -18,14 +29,12 @@ export function webSettings() {
   }
   const hosted = environment === "staging" || environment === "production";
   const appHost = hosted ? url("APP_HOST", process.env.APP_HOST, ["https:"]).origin : undefined;
-  const sentryDsn = hosted
-    ? url("SENTRY_DSN_WEB", process.env.SENTRY_DSN_WEB, ["https:"]).toString()
-    : undefined;
+  const monitoringDsn = hosted ? sentryDsn(process.env.SENTRY_DSN_WEB) : undefined;
   const apiUrl = url("API_INTERNAL_URL", process.env.API_INTERNAL_URL, ["http:", "https:"]);
   if (apiUrl.username || apiUrl.password || apiUrl.pathname !== "/" || apiUrl.search || apiUrl.hash) {
     throw new Error("API_INTERNAL_URL must be an origin");
   }
-  return { apiUrl, appHost, environment, hosted, sentryDsn };
+  return { apiUrl, appHost, environment, hosted, sentryDsn: monitoringDsn };
 }
 
 export function developmentServer(): boolean {

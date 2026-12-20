@@ -23,7 +23,7 @@ from app.telemetry import configure_telemetry, log_event, log_request, report_er
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = load_settings("api")
     configure_telemetry(settings.sentry_dsn, settings.environment)
-    engine = make_engine(settings.database_url)
+    engine = make_engine(settings.database_connect_args)
     app.state.settings = settings
     app.state.engine = engine
     app.state.worker_stale = False

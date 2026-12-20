@@ -2,11 +2,11 @@ import argparse
 import json
 from datetime import UTC, datetime
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
 
 from app.baseline import fingerprint
-from app.db.engine import sqlalchemy_url
+from app.db.engine import make_sync_engine
 from app.db.models import BaselineAccount, BaselineMessage, BaselineRecord
 from app.settings import load_settings
 
@@ -16,7 +16,7 @@ def main() -> None:
     parser.add_argument("action", choices=("seed", "sent-messages", "seed-proof"))
     args = parser.parse_args()
     settings = load_settings("developer")
-    engine = create_engine(sqlalchemy_url(settings.database_url), hide_parameters=True)
+    engine = make_sync_engine(settings.database_connect_args)
     try:
         with engine.begin() as connection:
             if args.action == "seed":

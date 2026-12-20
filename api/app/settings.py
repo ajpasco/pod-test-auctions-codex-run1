@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, urlsplit
+
+from psycopg import ProgrammingError
+from psycopg.conninfo import conninfo_to_dict
 
 Process = Literal["api", "worker", "migration", "developer", "backup"]
 HOSTED = ("staging", "production")
@@ -47,7 +50,8 @@ WORKER_KEYS = (
 @dataclass(frozen=True)
 class Settings:
     environment: str
-    database_url: str
+    database_url: str = field(repr=False)
+    database_connect_args: dict[str, str] = field(repr=False)
     namespace: str
     app_host: str | None
     sentry_dsn: str | None
@@ -76,6 +80,49 @@ def require_developer_environment() -> None:
         raise ValueError("Local developer commands require development or test")
 
 
+def database_connect_args(database_url: str, *, hosted: bool) -> dict[str, str]:
+    for variable in ("PGHOSTADDR", "PGSERVICE", "PGOPTIONS"):
+        if os.environ.get(variable):
+            raise ValueError(f"{variable} must be unset when using DATABASE_URL")
+
+    try:
+        url = urlsplit(database_url)
+        port = url.port
+        options = parse_qsl(url.query, strict_parsing=True, keep_blank_values=True)
+        if url.scheme != "postgresql" or url.fragment:
+            raise ValueError
+        connection = {
+            name: str(value)
+            for name, value in conninfo_to_dict(database_url).items()
+            if value is not None
+        }
+    except ProgrammingError, ValueError:
+        raise ValueError("DATABASE_URL must be a valid PostgreSQL URI") from None
+
+    if any(name not in {"sslmode", "sslrootcert"} or not value for name, value in options):
+        raise ValueError("DATABASE_URL supports only sslmode and sslrootcert query options")
+    if len(dict(options)) != len(options):
+        raise ValueError("DATABASE_URL query options must be unique")
+
+    host = connection.get("host", "")
+    name = connection.get("dbname", "")
+    if (
+        not re.fullmatch(r"[a-zA-Z0-9.:-]+", host)
+        or not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", name)
+        or not connection.get("user")
+    ):
+        raise ValueError("DATABASE_URL must name one PostgreSQL host, database and user")
+    if port in {0, 54329}:
+        raise ValueError("DATABASE_URL must use a valid port outside the protected Lotline port")
+    if hosted and host.casefold().rstrip(".") in {"localhost", "127.0.0.1", "::1"}:
+        raise ValueError("Hosted DATABASE_URL must use a separate database host")
+    if not hosted and (host != "127.0.0.1" or port is None):
+        raise ValueError("Local DATABASE_URL must use a dedicated loopback port")
+    # Pin the libpq default so PGPORT cannot supply a different runtime target.
+    connection["port"] = str(port or 5432)
+    return connection
+
+
 def load_settings(process: Process) -> Settings:
     mode = environment()
     hosted = mode in HOSTED
@@ -89,22 +136,14 @@ def load_settings(process: Process) -> Settings:
     if hosted and process == "worker":
         values = {name: required(name) for name in WORKER_KEYS}
     database_url = required("DATABASE_URL", reject_placeholder=hosted)
-    database = urlsplit(database_url)
-    if database.scheme != "postgresql" or not database.hostname or not database.path.strip("/"):
-        raise ValueError("DATABASE_URL must name a PostgreSQL host and database")
-    if database.port == 54329:
-        raise ValueError("DATABASE_URL cannot use the protected Lotline port")
-    if not hosted and (database.hostname != "127.0.0.1" or database.port is None):
-        raise ValueError("Local DATABASE_URL must use a dedicated loopback port")
+    connection = database_connect_args(database_url, hosted=hosted)
     if hosted:
         namespace = required("RESOURCE_NAMESPACE")
         if not re.fullmatch(rf"{mode}-[a-z0-9][a-z0-9-]{{0,40}}", namespace):
             raise ValueError(f"RESOURCE_NAMESPACE must start with {mode}-")
         database_prefix = namespace.replace("-", "_") + "_"
-        if not database.path.removeprefix("/").startswith(database_prefix):
+        if not connection["dbname"].startswith(database_prefix):
             raise ValueError("DATABASE_URL must name a database in the resource namespace")
-        if database.hostname in {"localhost", "127.0.0.1", "::1"}:
-            raise ValueError("Hosted DATABASE_URL must use a separate database host")
         for key in ("R2_BUCKET", "R2_BACKUP_BUCKET"):
             if key in values and not values[key].startswith(f"{namespace}-"):
                 raise ValueError(f"{key} must use the resource namespace")
@@ -118,9 +157,14 @@ def load_settings(process: Process) -> Settings:
                 if url.scheme != "https" or not url.hostname:
                     raise ValueError(f"{key} must use HTTPS")
     else:
-        namespace = f"{mode}-{database.path.strip('/')}"
+        namespace = f"{mode}-{connection['dbname']}"
     return Settings(
-        mode, database_url, namespace, values.get("APP_HOST"), values.get("SENTRY_DSN_API")
+        mode,
+        database_url,
+        connection,
+        namespace,
+        values.get("APP_HOST"),
+        values.get("SENTRY_DSN_API"),
     )
 
 
@@ -137,22 +181,22 @@ class BackupSettings:
 
 def backup_settings() -> BackupSettings:
     settings = load_settings("backup")
-    database = urlsplit(settings.database_url)
+    database = settings.database_connect_args
     bucket = required("R2_BACKUP_BUCKET")
     if not bucket.startswith(f"{settings.namespace}-") or bucket == required("R2_BUCKET"):
         raise ValueError("R2_BACKUP_BUCKET must be a distinct production bucket in the namespace")
     account = required("R2_ACCOUNT_ID")
     if not re.fullmatch(r"[a-f0-9]{32}", account) or not re.fullmatch(r"[a-z0-9-]{3,63}", bucket):
         raise ValueError("Invalid backup account or bucket identifier")
-    if not database.username or not database.password or not database.hostname:
+    if not database.get("password"):
         raise ValueError("DATABASE_URL requires explicit backup database credentials")
     dump_env = {
         "PATH": os.environ.get("PATH", os.defpath),
-        "PGHOST": database.hostname,
-        "PGPORT": str(database.port or 5432),
-        "PGDATABASE": unquote(database.path.removeprefix("/")),
-        "PGUSER": unquote(database.username),
-        "PGPASSWORD": unquote(database.password),
+        "PGHOST": database["host"],
+        "PGPORT": database["port"],
+        "PGDATABASE": database["dbname"],
+        "PGUSER": database["user"],
+        "PGPASSWORD": database["password"],
         "PGPASSFILE": os.devnull,
         "PGSSLMODE": "verify-full",
         "PGSSLROOTCERT": required("BACKUP_DB_ROOT_CERT"),

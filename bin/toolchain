@@ -2,7 +2,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 uv_version=0.13.8
-node_version=$(cat web/.node-version)
 if ! command -v uv >/dev/null || [[ $(uv --version | cut -d' ' -f2) != "$uv_version" ]]; then
   export PATH="$PWD/.pod/tools:$PATH"
   if ! command -v uv >/dev/null || [[ $(uv --version | cut -d' ' -f2) != "$uv_version" ]]; then
@@ -10,6 +9,11 @@ if ! command -v uv >/dev/null || [[ $(uv --version | cut -d' ' -f2) != "$uv_vers
       env UV_UNMANAGED_INSTALL="$PWD/.pod/tools" sh
   fi
 fi
+if [[ ${1:-} == --uv-only ]]; then
+  shift
+  exec "$@"
+fi
+node_version=$(cat web/.node-version)
 if [[ $(node -v 2>/dev/null || :) != "v$node_version" ]]; then
   if [[ ${GITHUB_ACTIONS:-} != true ]]; then
     printf 'Install Node.js %s before running this command.\n' "$node_version" >&2
