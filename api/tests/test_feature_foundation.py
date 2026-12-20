@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Connection, inspect, text
 from sqlalchemy.exc import IntegrityError
 
@@ -40,6 +41,27 @@ def test_feature_schema(db: Connection) -> None:
         "ix_auctions_live_deadline",
         "ix_orders_pending_deadline",
     } <= indexes
+
+
+def test_feature_validation_uses_documented_problem_fields() -> None:
+    paths = app.openapi()["paths"]
+    with TestClient(app) as client:
+        for method, route, url, payload, field in (
+            ("post", "/auth/sign-in", "/auth/sign-in", {"password": "example password"}, "email"),
+            ("get", "/listings", "/listings?page=0", None, "page"),
+            ("get", "/auctions/{auction_id}", "/auctions/invalid", None, "auction_id"),
+        ):
+            response = client.request(method.upper(), url, json=payload)
+            assert response.status_code == 422
+            assert response.json() == {"code": "invalid_input", "field": field}
+            validation = paths[route][method]["responses"]["422"]["content"]["application/json"]
+            assert validation["schema"]["$ref"] == "#/components/schemas/Problem"
+
+        malformed = client.post(
+            "/auth/sign-in", content='{"email":', headers={"Content-Type": "application/json"}
+        )
+        assert malformed.status_code == 422
+        assert malformed.json() == {"code": "invalid_input", "field": None}
 
 
 def test_feature_operations_and_privacy() -> None:
@@ -160,6 +182,19 @@ def test_domain_migration_retains_records_and_evidence(db: Connection) -> None:
                 ):
                     with pytest.raises(IntegrityError), db.begin():
                         db.execute(text(action))
+        original_revision = db.scalar(text("SELECT version_num FROM alembic_version"))
+        db.commit()
+        refused = subprocess.run(
+            [sys.executable, "-m", "alembic", "downgrade", "0002"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert refused.returncode != 0
+        assert "Cannot downgrade a populated marketplace schema" in refused.stderr
+        assert db.scalar(text("SELECT version_num FROM alembic_version")) == original_revision
+        assert snapshot() == original
+        verify_log()
     finally:
         migrate("upgrade", "head")
 
@@ -216,3 +251,76 @@ def test_log_rejects_sequence_gaps_and_disconnected_entries(db: Connection) -> N
             db.execute(
                 append, {"auction_id": row["auction_id"], "sequence": row["sequence"] + offset}
             )
+
+
+@pytest.mark.parametrize("offset", [1, 2])
+def test_log_append_uses_retained_history_when_cached_head_drifts(
+    db: Connection, offset: int
+) -> None:
+    append = text(
+        "INSERT INTO log_entries "
+        "(auction_id, sequence, kind, occurred_at, canonical_at, payload, previous_fingerprint, fingerprint) "
+        "VALUES (:auction_id, :sequence, 'extended', '2026-12-20T12:00:00Z', "
+        "'2026-12-20T12:00:00Z', '{}', :previous, repeat('f', 64))"
+    )
+    with db.begin() as transaction:
+        head = (
+            db.execute(
+                text(
+                    "SELECT e.auction_id, e.sequence, e.fingerprint FROM log_entries e "
+                    "JOIN auctions a ON a.id = e.auction_id WHERE a.status = 'live' "
+                    "ORDER BY e.auction_id, e.sequence DESC LIMIT 1"
+                )
+            )
+            .mappings()
+            .one()
+        )
+        false_sequence = head["sequence"] + offset - 1
+        false_fingerprint = "0" * 64 if offset == 1 else head["fingerprint"]
+        db.execute(
+            text(
+                "UPDATE auctions SET log_sequence = :sequence, log_fingerprint = :fingerprint "
+                "WHERE id = :auction_id"
+            ),
+            {
+                "auction_id": head["auction_id"],
+                "sequence": false_sequence,
+                "fingerprint": false_fingerprint,
+            },
+        )
+        with pytest.raises(IntegrityError), db.begin_nested():
+            db.execute(
+                append,
+                {
+                    "auction_id": head["auction_id"],
+                    "sequence": false_sequence + 1,
+                    "previous": false_fingerprint,
+                },
+            )
+
+        db.execute(
+            append,
+            {
+                "auction_id": head["auction_id"],
+                "sequence": head["sequence"] + 1,
+                "previous": head["fingerprint"],
+            },
+        )
+        new_head = db.execute(
+            text("SELECT log_sequence, log_fingerprint FROM auctions WHERE id = :auction_id"),
+            {"auction_id": head["auction_id"]},
+        ).one()
+        assert new_head == (head["sequence"] + 1, "f" * 64)
+        transaction.rollback()
+
+
+def test_seeded_bidders_were_confirmed_at_acceptance(db: Connection) -> None:
+    eligibility = db.scalars(
+        text(
+            "SELECT COALESCE(u.created_at <= u.email_confirmed_at "
+            "AND u.email_confirmed_at <= b.accepted_at, false) "
+            "FROM bids b JOIN auction_bidders ab ON ab.id = b.bidder_id "
+            "LEFT JOIN users u ON u.id = ab.user_id"
+        )
+    ).all()
+    assert eligibility and all(eligibility)
