@@ -1,9 +1,18 @@
+import argparse
+import asyncio
+from typing import Literal
+from uuid import UUID
+
 from procrastinate import App, JobContext
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.db.engine import make_engine
 from app.notify.delivery import deliver_one
 from app.notify.provider import Provider
+from app.notify.queue import resolve_delivery
+from app.settings import load_settings
 
 EMAIL_QUEUE = "email"
 SCAN_LOCK = "email-delivery-scan"
@@ -53,3 +62,49 @@ def register_delivery_jobs(queue: App, engine: AsyncEngine, provider: Provider) 
             await drain_deliveries(engine, provider)
 
     queue.periodic(cron="* * * * * */5", periodic_id="email")(scan_email_deliveries)
+
+
+async def apply_operator_resolution(
+    notification_id: int,
+    delivery_id: UUID,
+    attempt: int,
+    outcome: UUID | Literal["definitive-rejection"],
+) -> bool:
+    settings = load_settings("worker")
+    engine = make_engine(settings.database_connect_args)
+    try:
+        return await resolve_delivery(
+            engine,
+            notification_id=notification_id,
+            delivery_id=delivery_id,
+            attempt=attempt,
+            outcome=outcome,
+        )
+    finally:
+        await engine.dispose()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Record a definitive provider email outcome.")
+    parser.add_argument("notification_id", type=int)
+    parser.add_argument("delivery_id", type=UUID)
+    parser.add_argument("attempt", type=int)
+    outcome = parser.add_mutually_exclusive_group(required=True)
+    outcome.add_argument("--accepted-receipt", type=UUID, metavar="UUID")
+    outcome.add_argument("--definitively-rejected", action="store_true")
+    args = parser.parse_args()
+    receipt: UUID | None = args.accepted_receipt
+    evidence: UUID | Literal["definitive-rejection"] = receipt or "definitive-rejection"
+    try:
+        resolved = asyncio.run(
+            apply_operator_resolution(args.notification_id, args.delivery_id, args.attempt, evidence)
+        )
+    except IntegrityError:
+        raise SystemExit("Resolution conflicts with existing delivery records.") from None
+    if not resolved:
+        raise SystemExit("No matching unresolved attempt without an active lease.")
+    print("Delivery outcome recorded.")
+
+
+if __name__ == "__main__":
+    main()

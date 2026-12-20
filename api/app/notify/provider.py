@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -16,6 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.db.models import BaselineMessage
 from app.settings import Settings
+
+PROVIDER_DEADLINE = 10
 
 
 @dataclass(frozen=True)
@@ -102,13 +105,22 @@ def request_json(
     opener = build_opener(NoRedirect())
     try:
         try:
-            response = opener.open(request, timeout=10)  # noqa: S310
+            response = opener.open(request, timeout=PROVIDER_DEADLINE)  # noqa: S310
         except HTTPError as error:
             response = error
         with response:
             return response.code, json.loads(response.read(262_144))
     except OSError, HTTPException, ValueError:
         return 0, None
+
+
+async def provider_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T | None:
+    try:
+        async with asyncio.timeout(PROVIDER_DEADLINE):
+            return await asyncio.to_thread(call, *args, **kwargs)
+    except TimeoutError:
+        # The underlying request may still reach the provider or have been accepted.
+        return None
 
 
 class Resend:
@@ -130,7 +142,7 @@ class Resend:
         return DeliveryResult("unknown")
 
     async def submit(self, message: Delivery) -> DeliveryResult:
-        return await asyncio.to_thread(self._submit, message)
+        return await provider_call(self._submit, message) or DeliveryResult("unknown")
 
     def _submit(self, message: Delivery) -> DeliveryResult:
         if not self.within_replay_window(message):
@@ -168,7 +180,7 @@ class Postmark:
         )
 
     async def submit(self, message: Delivery) -> DeliveryResult:
-        code, response = await asyncio.to_thread(
+        result = await provider_call(
             self._request,
             "/email",
             {
@@ -182,6 +194,9 @@ class Postmark:
                 "TrackLinks": "None",
             },
         )
+        if result is None:
+            return DeliveryResult("unknown")
+        code, response = result
         if isinstance(response, dict):
             error = response.get("ErrorCode")
             if code == 200 and type(error) is int and error == 0:
@@ -195,7 +210,10 @@ class Postmark:
         query = urlencode(
             {"count": 2, "offset": 0, "metadata_delivery_id": str(message.delivery_id)}
         )
-        code, response = await asyncio.to_thread(self._request, f"/messages/outbound?{query}")
+        result = await provider_call(self._request, f"/messages/outbound?{query}")
+        if result is None:
+            return DeliveryResult("unknown")
+        code, response = result
         if code != 200 or not isinstance(response, dict) or response.get("TotalCount") != 1:
             return DeliveryResult("unknown")
         messages = response.get("Messages")

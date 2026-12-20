@@ -20,6 +20,9 @@ returns the original result for an identical accepted request. The worker
 allows replays for 23 hours from the original marker, leaving an hour for
 clock skew and network delay. Use synchronized worker and database clocks.
 A provider error or missing receipt leaves the original marker in place.
+The worker waits at most ten seconds per hosted provider call, including DNS
+and response reading, before it records an unknown outcome and moves on to
+other mail. A timed-out request can still reach the provider.
 
 ## Local proof
 
@@ -49,14 +52,48 @@ WHERE status = 'reconcile'
 ORDER BY created_at;
 ```
 
-In the restricted Resend activity view, correlate the original delivery UUID
-with the `delivery_id` tag and confirm the sender, recipient and receipt.
+In the restricted Resend activity view, find candidates using the original
+send time, sender and recipient. Retrieve each candidate by email ID and
+confirm that its `delivery_id` tag equals the original delivery UUID. Use the
+matching record's Resend email ID as the receipt.
 Within the replay window, the next successful keyed replay records the
-receipt. After the cutoff or a credential change, retain the row for manual
-reconciliation. Preserve the original UUID and submission marker. A failed
-request or an empty search is inconclusive. For a definitive refusal, inspect
-the sender and provider configuration. The worker rechecks unresolved or
-rejected rows after one minute.
+receipt. After the cutoff or a credential change, use the original provider
+account to confirm the outcome. For a legacy Postmark message, use the
+original server and correlate the UUID with the `delivery_id` metadata.
+Multiple matches, an empty search, a timeout and an API error from a later
+request are inconclusive. Leave the row in reconciliation and escalate to
+provider support if evidence is inconclusive. The worker rechecks unresolved
+or rejected rows after one minute.
+
+Record a single confirmed acceptance with the provider's message receipt
+UUID. Run this from the deployed checkout with the target environment's
+worker database configuration. Use the row ID, delivery UUID and `attempts`
+value from the query above. Keep the provider evidence in the restricted
+incident record.
+
+```sh
+uv run --directory api --locked python -m app.jobs.delivery \
+  "$NOTIFICATION_ID" "$DELIVERY_UUID" "$ATTEMPTS" --accepted-receipt "$PROVIDER_RECEIPT"
+```
+
+To authorize another send, first ensure all workers that can submit this
+delivery are stopped and no older submission can still be issued. Obtain
+definitive evidence from the original provider that every prior request for
+this UUID was refused and cannot still be accepted. Correct the cause of
+that refusal, then use the guarded command with the reviewed row and evidence.
+Resume delivery workers after the command succeeds.
+
+```sh
+uv run --directory api --locked python -m app.jobs.delivery \
+  "$NOTIFICATION_ID" "$DELIVERY_UUID" "$ATTEMPTS" --definitively-rejected
+```
+
+The command applies only to the matching submitted attempt in reconciliation
+or with an expired claim. If a worker has claimed it again or recorded an
+outcome, re-read the row and recheck the evidence. Acceptance records the
+receipt and ends retries. Definitive rejection clears the submission marker
+and makes the same UUID eligible for a new submission. The command leaves
+the row unchanged if the receipt is already assigned to another delivery.
 
 Use separate staging and production credentials with separate provider
 resources. Keep the credential and sender steady while submitted rows are
@@ -92,5 +129,6 @@ provider records. Repeat both interruption cases and the inconclusive case
 before enabling Postmark.
 
 [Resend idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys) ·
+[Resend email retrieval](https://resend.com/docs/api-reference/emails/retrieve-email) ·
 [Postmark outbound history](https://postmarkapp.com/developer/api/messages-api#outbound-search) ·
 [Postmark Sandbox mode](https://postmarkapp.com/developer/user-guide/sandbox-mode)

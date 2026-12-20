@@ -105,7 +105,8 @@ using `BACKUP_DB_ROOT_CERT`. Leave `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` uns
   `MAIL_FROM`, `RESEND_API_KEY`, the R2 account, credentials, image and
   backup buckets, `FINGERPRINT_REPO`, `FINGERPRINT_REPO_TOKEN` and
   `SENTRY_DSN_API`. Use separate Resend credentials for staging and
-  production and follow the [email recovery proof](docs/runbooks/email.md).
+  production. The email runbook covers the hosted recovery proof and the
+  operator command for recording confirmed provider outcomes. [Email runbook](docs/runbooks/email.md)
 - **Operator backup** uses the production database, a PostgreSQL server CA,
   dedicated R2 credentials and a Cloudflare API token that can read the bucket's
   public domain settings. See [backup and restore](docs/runbooks/backup.md).

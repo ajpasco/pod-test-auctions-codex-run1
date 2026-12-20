@@ -172,3 +172,41 @@ async def finish_delivery(
             .returning(columns.id)
         )
         return identifier is not None
+
+
+async def resolve_delivery(
+    engine: AsyncEngine,
+    *,
+    notification_id: int,
+    delivery_id: UUID,
+    attempt: int,
+    outcome: UUID | Literal["definitive-rejection"],
+) -> bool:
+    """Apply provider evidence to the same unresolved attempt the operator inspected."""
+    accepted = isinstance(outcome, UUID)
+    async with engine.begin() as db:
+        identifier = await db.scalar(
+            update(notifications)
+            .where(
+                columns.id == notification_id,
+                columns.delivery_id == delivery_id,
+                columns.attempts == attempt,
+                columns.submitted_at.is_not(None),
+                or_(
+                    columns.status == "reconcile",
+                    and_(
+                        columns.status == "claimed",
+                        columns.lease_expires_at <= func.clock_timestamp(),
+                    ),
+                ),
+            )
+            .values(
+                status="sent" if accepted else "pending",
+                provider_receipt=str(outcome) if accepted else None,
+                submitted_at=columns.submitted_at if accepted else None,
+                sent_at=func.clock_timestamp() if accepted else None,
+                lease_expires_at=None,
+            )
+            .returning(columns.id)
+        )
+        return identifier is not None
