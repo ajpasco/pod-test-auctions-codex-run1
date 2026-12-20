@@ -864,3 +864,75 @@ def test_local_delivery_uses_the_sink_with_resend_configured(environment: str) -
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_worker_resumes_email_scans_after_transient_defer_errors() -> None:
+    from contextlib import suppress
+
+    from app.worker import run
+
+    async def scenario() -> None:
+        engine = make_engine(load_settings("worker").database_connect_args)
+        try:
+            identifier = await enqueue(engine)
+            async with engine.begin() as db:
+                await db.execute(text("CREATE SEQUENCE lotline_queue.email_defer_probe"))
+                await db.execute(
+                    text("""
+                        CREATE FUNCTION lotline_queue.fail_email_defer() RETURNS trigger
+                        LANGUAGE plpgsql AS $$
+                        BEGIN
+                            IF NEW.task_name = 'scan_email_deliveries'
+                                AND nextval('lotline_queue.email_defer_probe') <= 2 THEN
+                                RAISE EXCEPTION 'synthetic defer failure' USING ERRCODE = '08006';
+                            END IF;
+                            RETURN NEW;
+                        END;
+                        $$
+                    """)
+                )
+                await db.execute(
+                    text("""
+                        CREATE TRIGGER email_defer_probe
+                        BEFORE INSERT ON lotline_queue.procrastinate_jobs
+                        FOR EACH ROW EXECUTE FUNCTION lotline_queue.fail_email_defer()
+                    """)
+                )
+            worker = asyncio.create_task(run())
+            try:
+                async with asyncio.timeout(20):
+                    while True:
+                        if worker.done():
+                            await worker
+                            pytest.fail("The worker stopped before delivering the notification")
+                        row = await state(engine, identifier)
+                        if row is not None and row.status == "sent":
+                            break
+                        await asyncio.sleep(0.2)
+                assert row.attempts == 1
+                assert row.provider_receipt == f"local:{row.delivery_id}"
+                async with engine.connect() as db:
+                    assert (
+                        await db.scalar(
+                            text("SELECT last_value FROM lotline_queue.email_defer_probe")
+                        )
+                        >= 3
+                    )
+            finally:
+                worker.cancel()
+                try:
+                    with suppress(asyncio.CancelledError):
+                        await worker
+                finally:
+                    async with engine.begin() as db:
+                        await db.execute(
+                            text(
+                                "DROP TRIGGER email_defer_probe ON lotline_queue.procrastinate_jobs"
+                            )
+                        )
+                        await db.execute(text("DROP FUNCTION lotline_queue.fail_email_defer()"))
+                        await db.execute(text("DROP SEQUENCE lotline_queue.email_defer_probe"))
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
