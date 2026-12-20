@@ -89,3 +89,52 @@ test("sign-in only links to working verification and password recovery pages", a
     }
   }
 });
+
+test("the visitor lot labels the status as a snapshot and shows the server deadline", async ({ page }) => {
+  await page.goto("/browse");
+  await page.getByRole("link", { name: "Hasselblad 500C/M with 80 mm Planar" }).click();
+  const auctionId = new URL(page.url()).pathname.split("/").at(-1);
+  const { apiPort } = browserTestSettings();
+  const response = await page.request.get(`http://127.0.0.1:${apiPort}/auctions/${auctionId}`);
+  await expect(response).toBeOK();
+  const lot = await response.json();
+  await expect(page.getByText("Live at page load", { exact: true })).toBeVisible();
+  await expect(page.getByText("Bidding ends", { exact: true })).toBeVisible();
+  await expect(page.locator("time")).toHaveAttribute("datetime", lot.effective_end_at);
+  await expect(page.getByText("Time left", { exact: true })).toHaveCount(0);
+});
+
+test("signing in and out on one local port preserves the other port's session", async ({ page, context }) => {
+  const { apiPort } = browserTestSettings();
+  const otherOrigin = `http://127.0.0.1:${apiPort + 1}`;
+  const other = await context.newPage();
+
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill(bidder);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/browse$/);
+  expect((await page.request.get("/api/account")).status()).toBe(200);
+
+  await other.goto(otherOrigin + "/sign-in");
+  await other.getByLabel("Email").fill("demo-seller@lotline.invalid");
+  await other.getByLabel("Password").fill(password);
+  await other.getByRole("button", { name: "Sign in" }).click();
+  await expect(other).toHaveURL(otherOrigin + "/browse");
+
+  const bidderAccount = await page.request.get("/api/account");
+  const sellerAccount = await other.request.get(otherOrigin + "/api/account");
+  await expect(bidderAccount).toBeOK();
+  await expect(sellerAccount).toBeOK();
+  expect((await bidderAccount.json()).email).toBe(bidder);
+  expect((await sellerAccount.json()).email).toBe("demo-seller@lotline.invalid");
+
+  await other.getByRole("button", { name: "Sign out" }).click();
+  await expect(other.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  expect((await other.request.get(otherOrigin + "/api/account")).status()).toBe(401);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  const stillSignedIn = await page.request.get("/api/account");
+  await expect(stillSignedIn).toBeOK();
+  expect((await stillSignedIn.json()).email).toBe(bidder);
+});
