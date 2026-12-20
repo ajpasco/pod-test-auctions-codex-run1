@@ -8,6 +8,18 @@ import test from "node:test";
 
 const root = new URL("../../", import.meta.url);
 
+test("Compose waits for PostgreSQL to accept TCP connections", () => {
+  const config = JSON.parse(execFileSync("docker", ["compose", "config", "--format", "json"], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, LOTLINE_LOCAL_DB: "lotline_probe", LOTLINE_LOCAL_PASSWORD: "probe-fixture" },
+  }));
+  // The PostgreSQL entrypoint starts a socket-only server while initializing a new volume.
+  const probe = config.services.db.healthcheck.test.join(" ");
+  assert.match(probe, /\bpg_isready\b/);
+  assert.match(probe, /(?:^|\s)(?:-h\s+|--host[=\s]+)127\.0\.0\.1(?:\s|$)/);
+});
+
 test("fresh clone setup installs hooks and migrates without disturbing a running instance", (t) => {
   const scratch = mkdtempSync(join(tmpdir(), "lotline-setup-test-"));
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -32,7 +44,7 @@ test("fresh clone setup installs hooks and migrates without disturbing a running
     "exec", "-T", "db", "psql", "--no-psqlrc", "-v", "ON_ERROR_STOP=1",
     "-At", "-U", "lotline_local", "-d", database, "-c", sql,
   ]);
-  const existingPort = basePort ? String(basePort + 8) : "0";
+  const existingPort = "0";
   try {
     compose(existing, existingPort, ["up", "-d", "--wait"]);
     query(existing, existingPort, "CREATE TABLE setup_sentinel (value integer); INSERT INTO setup_sentinel VALUES (42)");
