@@ -1,25 +1,33 @@
 "use client";
 
-import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { formatCountdown, formatDate } from "../../lib/format";
 
 const CatalogTime = createContext({ now: 0, viewerTime: false });
 
-function subscribe(tick: () => void) {
-  const interval = window.setInterval(tick, 1000);
-  return () => window.clearInterval(interval);
-}
+function createClock(renderedAt: number) {
+  let startedAt: number | undefined;
 
-function currentSecond() {
-  return Math.floor(Date.now() / 1000);
+  return {
+    subscribe(tick: () => void) {
+      startedAt ??= performance.now();
+      const interval = window.setInterval(tick, 1000);
+      return () => window.clearInterval(interval);
+    },
+    getSnapshot() {
+      if (startedAt === undefined) return null;
+      return renderedAt + Math.floor((performance.now() - startedAt) / 1000);
+    },
+  };
 }
 
 export function CatalogClock({ renderedAt, children }: { renderedAt: number; children: ReactNode }) {
-  const browserSecond = useSyncExternalStore(subscribe, currentSecond, () => null);
+  const { subscribe, getSnapshot } = useMemo(() => createClock(renderedAt), [renderedAt]);
+  const now = useSyncExternalStore(subscribe, getSnapshot, () => null);
   return (
     <CatalogTime.Provider value={{
-      now: browserSecond ?? renderedAt,
-      viewerTime: browserSecond !== null,
+      now: now ?? renderedAt,
+      viewerTime: now !== null,
     }}>
       {children}
     </CatalogTime.Provider>
