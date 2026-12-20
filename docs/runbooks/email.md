@@ -20,6 +20,11 @@ marker can send immediately. A lease with a marker requires authoritative
 acceptance evidence or a provider-guaranteed replay. A receipt records
 provider acceptance.
 
+Delivery database transactions have a five-second client deadline and a
+four-second PostgreSQL statement deadline. A blocked receipt write leaves
+the submission marker available for recovery after lease expiry. The scan
+can continue with other eligible notifications.
+
 Apply Alembic revision `0006` before starting the new worker. During rolling
 replacement, previous workers with a wildcard queue subscription continue to
 claim ordinary jobs. Only workers explicitly subscribed to `email` can claim
@@ -63,6 +68,11 @@ stores only the subject.
 scan. Check database connectivity and look for open transactions holding a
 lock on the email queue. Confirm that pending notifications drain after access
 recovers or the lock clears.
+`email_delivery_database_stalled` identifies a timeout or operational database
+error while claiming, marking a submission, accessing the local sink or
+recording an outcome. Check connectivity and open transactions holding
+notification or local sink locks. Once access recovers, verify that the
+original submission resolves to its provider receipt.
 These events use the worker's configured error reporting. Ensure the alert
 destination is monitored and reaches the team within five minutes.
 

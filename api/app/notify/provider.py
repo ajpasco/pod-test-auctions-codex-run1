@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.db.models import BaselineMessage
+from app.notify.queue import delivery_transaction
 from app.settings import Settings
 
 PROVIDER_DEADLINE = 10
@@ -57,7 +58,7 @@ class LocalSink:
     # Generated Story 0 sink IDs are positive. The negative ID is reserved for
     # this local notification and lets the same insert survive a replay.
     async def submit(self, message: Delivery) -> DeliveryResult:
-        async with self._engine.begin() as db:
+        async with delivery_transaction(self._engine) as db:
             await db.execute(
                 insert(BaselineMessage)
                 .values(id=-message.notification_id, subject=message.subject)
@@ -68,7 +69,7 @@ class LocalSink:
     async def lookup(self, message: Delivery) -> DeliveryResult:
         if message.submission_scope not in {None, self.submission_scope}:
             return DeliveryResult("unknown")
-        async with self._engine.connect() as db:
+        async with delivery_transaction(self._engine) as db:
             identifier = await db.scalar(
                 select(BaselineMessage.id).where(BaselineMessage.id == -message.notification_id)
             )

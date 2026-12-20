@@ -1,3 +1,6 @@
+from asyncio import timeout
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -13,6 +16,15 @@ from app.db.domain import notifications
 LEASE = text("interval '30 seconds'")
 RETRY_DELAY = text("interval '1 minute'")
 columns = notifications.c
+
+
+@asynccontextmanager
+async def delivery_transaction(engine: AsyncEngine) -> AsyncIterator[AsyncConnection]:
+    # Let PostgreSQL cancel a blocked statement before the client deadline
+    # for the whole transaction, including checkout and commit.
+    async with timeout(5), engine.begin() as db:
+        await db.execute(text("SET LOCAL statement_timeout = '4s'"))
+        yield db
 
 
 def notification_insert(
@@ -90,7 +102,7 @@ async def claim_delivery(engine: AsyncEngine, *, notification_id: int | None = N
     )
     if notification_id is not None:
         select_due = select_due.where(columns.id == notification_id)
-    async with engine.begin() as db:
+    async with delivery_transaction(engine) as db:
         result = await db.execute(
             update(notifications)
             .where(columns.id == select_due.scalar_subquery())
@@ -135,7 +147,7 @@ def owned_by(claim: Claim) -> ColumnElement[bool]:
 
 
 async def mark_submitted(engine: AsyncEngine, claim: Claim, scope: str) -> datetime | None:
-    async with engine.begin() as db:
+    async with delivery_transaction(engine) as db:
         submitted_at: datetime | None = await db.scalar(
             update(notifications)
             .where(owned_by(claim), columns.lease_expires_at > func.clock_timestamp())
@@ -156,7 +168,7 @@ async def finish_delivery(
     *,
     receipt: str | None = None,
 ) -> bool:
-    async with engine.begin() as db:
+    async with delivery_transaction(engine) as db:
         identifier = await db.scalar(
             update(notifications)
             .where(owned_by(claim))
