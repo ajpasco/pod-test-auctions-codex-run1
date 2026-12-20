@@ -936,3 +936,78 @@ def test_worker_resumes_email_scans_after_transient_defer_errors() -> None:
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_email_scan_stall_alerts_once_per_outage_and_keeps_retrying(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from types import SimpleNamespace
+
+    import sentry_sdk
+    from procrastinate import exceptions
+    from psycopg import OperationalError
+    from sentry_sdk.transport import Transport
+
+    from app.jobs import delivery as delivery_jobs
+    from app.telemetry import configure_telemetry
+
+    elapsed = 0
+    attempts = 0
+    alerts = []
+    recovered_at = []
+    private_error = "database connection for delivery@lotline.invalid failed"
+
+    class CaptureTransport(Transport):
+        def capture_envelope(self, envelope):
+            alerts.append((elapsed, envelope.get_event()))
+
+    async def defer_async(*, timestamp: int) -> None:
+        nonlocal attempts
+        assert timestamp == elapsed
+        attempts += 1
+        if elapsed == 10:
+            raise exceptions.AlreadyEnqueued()
+        if elapsed in {140, 280}:
+            recovered_at.append(elapsed)
+            return
+        raise exceptions.ConnectorException() from OperationalError(private_error)
+
+    async def advance(seconds: int) -> None:
+        nonlocal elapsed
+        if elapsed == 280:
+            raise asyncio.CancelledError
+        elapsed += seconds
+
+    monkeypatch.setattr(
+        delivery_jobs, "time", SimpleNamespace(time=lambda: elapsed, monotonic=lambda: elapsed)
+    )
+    monkeypatch.setattr(delivery_jobs, "asyncio", SimpleNamespace(sleep=advance))
+    monkeypatch.setattr(sentry_sdk.client, "make_transport", CaptureTransport)
+    queue = SimpleNamespace(
+        tasks={delivery_jobs.SCAN_TASK: SimpleNamespace(defer_async=defer_async)}
+    )
+    global_scope = sentry_sdk.get_global_scope()
+    previous = sentry_sdk.get_client()
+    try:
+        configure_telemetry("https://public@alerts.lotline.invalid/1", "test")
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(delivery_jobs.schedule_email_scans(queue))
+    finally:
+        sentry_sdk.get_client().close()
+        global_scope.set_client(previous)
+
+    assert recovered_at == [140, 280]
+    assert attempts == 57
+    assert len(alerts) == 2
+    for (alert_at, event), outage_start, recovery in zip(
+        alerts, (15, 145), recovered_at, strict=True
+    ):
+        assert outage_start + 60 <= alert_at <= outage_start + 240
+        assert alert_at < recovery
+        assert event is not None
+        assert event["message"] == "email_scan_scheduling_stalled"
+        assert event["fingerprint"] == ["email_scan_scheduling_stalled"]
+        assert event["level"] == "error"
+        assert private_error not in str(event)
+    assert caplog.text.count("email_scan_scheduling_stalled") == 2
+    assert "delivery@lotline.invalid" not in caplog.text
