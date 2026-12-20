@@ -12,33 +12,62 @@ function createClock() {
 
   return {
     subscribe(tick: () => void) {
-      const lifetime = new AbortController();
+      let request: AbortController | undefined;
       let interval: number | undefined;
       function setReading(next: typeof reading) {
         reading = next;
         tick();
       }
-      function sample() {
-        void catalogClockOffset(lifetime.signal).then((serverOffset) => {
-          if (lifetime.signal.aborted) return;
-          const update = () => setReading(serverOffset + performance.now());
-          update();
+      function stop() {
+        request?.abort();
+        window.clearInterval(interval);
+      }
+      function sample(pending: "retrying" | null = null) {
+        stop();
+        const controller = new AbortController();
+        request = controller;
+        const wallStart = Date.now();
+        const monotonicStart = performance.now();
+        setReading(pending);
+        void catalogClockOffset(controller.signal).then((serverOffset) => {
+          if (controller.signal.aborted) return;
+          const update = () => {
+            const monotonicNow = performance.now();
+            // On some systems the monotonic clock pauses during sleep.
+            if (Date.now() - wallStart - (monotonicNow - monotonicStart) > 500) {
+              sample(pending);
+              return;
+            }
+            setReading(serverOffset + monotonicNow);
+          };
           interval = window.setInterval(update, 1000);
+          update();
         }, () => {
-          if (!lifetime.signal.aborted) setReading("failed");
+          if (!controller.signal.aborted) setReading("failed");
         });
       }
+      function visibilityChanged() {
+        if (document.hidden) {
+          stop();
+          setReading(null);
+        } else {
+          sample();
+        }
+      }
+      function pageShown(event: PageTransitionEvent) {
+        if (event.persisted && !document.hidden) sample();
+      }
       retry = () => {
-        if (reading !== "failed") return;
-        setReading("retrying");
-        sample();
+        if (reading === "failed") sample("retrying");
       };
-      setReading(null);
-      sample();
+      document.addEventListener("visibilitychange", visibilityChanged);
+      window.addEventListener("pageshow", pageShown);
+      visibilityChanged();
       return () => {
         retry = undefined;
-        lifetime.abort();
-        window.clearInterval(interval);
+        document.removeEventListener("visibilitychange", visibilityChanged);
+        window.removeEventListener("pageshow", pageShown);
+        stop();
       };
     },
     getSnapshot() {
@@ -84,9 +113,10 @@ export function LotCountdown({ end, featured = false }: { end: string; featured?
     </time>
   );
   if (!featured) return deadline;
+  const label = seconds === null ? "Deadline" : seconds > 0 ? "Ends in" : "Status";
   return (
     <span>
-      <small className="muted">{seconds === null ? "Deadline" : "Ends in"}</small>
+      <small className="muted">{label}</small>
       <strong>{deadline}</strong>
     </span>
   );

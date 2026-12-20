@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { browseListings } from "../../lib/api";
 import { webSettings } from "../../lib/env";
 import { CatalogClock } from "./CatalogClock";
@@ -21,6 +21,8 @@ async function loadPage(page: number) {
 
 export async function Catalog({ page, children }: { page: number; children?: ReactNode }) {
   const data = await loadPage(page);
+  const featured = page === 1 ? data?.featured ?? [] : [];
+  const Clock = data?.items.length || featured.length ? CatalogClock : Fragment;
   return (
     <main>
       <section className="page catalog-page" aria-label="Browse">
@@ -33,8 +35,8 @@ export async function Catalog({ page, children }: { page: number; children?: Rea
           </div>
         </header>
         {data ? (
-          <CatalogClock>
-            {page === 1 && <FeaturedLots lots={data.featured ?? []} />}
+          <Clock>
+            {featured.length > 0 && <FeaturedLots lots={featured} />}
             <div className="catalog-heading">
               <h1>{page > 1 ? `Live auctions · Page ${page}` : "Live auctions"}</h1>
               <span className="muted">Ending soonest</span>
@@ -50,7 +52,7 @@ export async function Catalog({ page, children }: { page: number; children?: Rea
                 {data.has_more && <Link className="button" rel="next" href={pageUrl(page + 1)} prefetch={false}>Next page</Link>}
               </nav>
             )}
-          </CatalogClock>
+          </Clock>
         ) : <CatalogRetry />}
       </section>
       {children}
