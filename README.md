@@ -129,6 +129,8 @@ with `npm --prefix web exec -- playwright install --with-deps chromium`.
 `checks/test` reads the founder's `Full tests on:` choice from
 `docs/spec.md` on every run. With `this computer` selected, GitHub skips
 the browser suite and local runs still execute it.
+After building the web app, the browser suite resets and seeds the disposable
+test database so live auction fixtures start with fresh deadlines.
 
 `checks/lint` uses Ruff, ESLint, dependency audits, redacted Gitleaks and both
 stack rule checks. Gitleaks uses Docker when the CLI is unavailable.

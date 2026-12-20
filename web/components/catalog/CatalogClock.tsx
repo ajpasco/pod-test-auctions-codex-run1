@@ -1,30 +1,28 @@
 "use client";
 
-import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
 import { catalogClockOffset } from "../../lib/api";
 import { formatCountdown, formatDate } from "../../lib/format";
 
-const CatalogTime = createContext({ now: 0, viewerTime: false });
+const CatalogTime = createContext<number | null | undefined>(undefined);
 
-function createClock(renderedAt: number) {
+function createClock() {
   let now: number | null = null;
 
   return {
     subscribe(tick: () => void) {
       let active = true;
-      let offset = (now ?? renderedAt) - performance.now();
-      function update() {
-        now = offset + performance.now();
-        tick();
-      }
-      update();
-      const interval = window.setInterval(update, 1000);
+      let interval: number | undefined;
       void catalogClockOffset().then((serverOffset) => {
         if (!active) return;
-        offset = serverOffset;
+        function update() {
+          now = serverOffset + performance.now();
+          tick();
+        }
         update();
+        interval = window.setInterval(update, 1000);
       }, () => {
-        // Keep advancing from the render time if the clock sample is unavailable.
+        // Keep showing the deadline until a server clock sample is available.
       });
       return () => {
         active = false;
@@ -37,30 +35,30 @@ function createClock(renderedAt: number) {
   };
 }
 
-export function CatalogClock({ renderedAt, children }: { renderedAt: number; children: ReactNode }) {
-  const { subscribe, getSnapshot } = useMemo(() => createClock(renderedAt), [renderedAt]);
-  const now = useSyncExternalStore(subscribe, getSnapshot, () => null);
-  return (
-    <CatalogTime.Provider value={{
-      now: now ?? renderedAt,
-      viewerTime: now !== null,
-    }}>
-      {children}
-    </CatalogTime.Provider>
-  );
+export function CatalogClock({ children }: { children: ReactNode }) {
+  const [{ subscribe, getSnapshot }] = useState(createClock);
+  const now = useSyncExternalStore(subscribe, getSnapshot, () => undefined);
+  return <CatalogTime.Provider value={now}>{children}</CatalogTime.Provider>;
 }
 
 export function LotCountdown({ end, featured = false }: { end: string; featured?: boolean }) {
-  const { now, viewerTime } = useContext(CatalogTime);
-  const seconds = (Date.parse(end) - now) / 1000;
-  const soon = seconds > 0 && seconds < 15 * 60;
-  const date = formatDate(end, viewerTime ? undefined : "UTC");
+  const now = useContext(CatalogTime);
+  const seconds = now == null ? null : (Date.parse(end) - now) / 1000;
+  const soon = seconds !== null && seconds > 0 && seconds < 15 * 60;
+  const date = formatDate(end, now === undefined ? "UTC" : undefined);
   const classes = featured ? "feature-countdown" : "countdown";
-  return (
+  const deadline = (
     <time className={soon ? `${classes} soon` : classes} dateTime={end} title={date}>
       {soon && <span className="sr-only">Ending soon, </span>}
-      {seconds > 0 ? formatCountdown(seconds) : "Ended"}
-      <span className="sr-only"> · {date}</span>
+      {seconds === null ? date : seconds > 0 ? formatCountdown(seconds) : "Ended"}
+      {seconds !== null && <span className="sr-only"> · {date}</span>}
     </time>
+  );
+  if (!featured) return deadline;
+  return (
+    <span>
+      <small className="muted">{seconds === null ? "Deadline" : "Ends in"}</small>
+      <strong>{deadline}</strong>
+    </span>
   );
 }

@@ -28,7 +28,7 @@ export function FeaturedLots({ lots }: { lots: PublicLotCard[] }) {
         <h2 aria-live="polite">{lot.title}</h2>
         <div className="feature-stats">
           <span><small className="muted">{lot.bid_count ? "Current bid" : "Starting price"}</small><strong>{formatUsd(lot.price_cents)}</strong></span>
-          <span><small className="muted">Ends in</small><strong><LotCountdown end={lot.effective_end_at} featured /></strong></span>
+          <LotCountdown end={lot.effective_end_at} featured />
         </div>
         <div className="actions">
           <Link className="button primary" href={`/lots/${lot.auction_id}`} prefetch={false}>View auction</Link>

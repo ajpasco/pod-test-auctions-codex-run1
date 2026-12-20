@@ -13,16 +13,14 @@ function pageUrl(page: number) {
 
 async function loadPage(page: number) {
   try {
-    const data = await browseListings(webSettings().apiUrl, page);
-    return { data, renderedAt: Date.now() };
+    return await browseListings(webSettings().apiUrl, page);
   } catch {
     return null;
   }
 }
 
 export async function Catalog({ page, children }: { page: number; children?: ReactNode }) {
-  const catalog = await loadPage(page);
-  const data = catalog?.data;
+  const data = await loadPage(page);
   return (
     <main>
       <section className="page catalog-page" aria-label="Browse">
@@ -32,8 +30,8 @@ export async function Catalog({ page, children }: { page: number; children?: Rea
             <Link href="/browse" aria-current={page === 1 ? "page" : undefined}>Browse</Link>
           </nav>
         </header>
-        {catalog && data ? (
-          <CatalogClock renderedAt={catalog.renderedAt}>
+        {data ? (
+          <CatalogClock>
             {page === 1 && <FeaturedLots lots={data.featured ?? []} />}
             <div className="catalog-heading">
               <h1>{page > 1 ? `Live auctions · Page ${page}` : "Live auctions"}</h1>
