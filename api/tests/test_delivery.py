@@ -508,3 +508,145 @@ def test_dead_scan_releases_its_lock_and_recovers_pending_mail() -> None:
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("outcome", ["accepted", "definitive-rejection"])
+def test_operator_resolves_only_the_reviewed_delivery_attempt(outcome: str) -> None:
+    from app.notify.queue import resolve_delivery
+
+    settings = load_settings("worker")
+
+    async def scenario() -> None:
+        engine = make_engine(settings.database_connect_args)
+        try:
+            identifier = await enqueue(engine)
+            failed_provider = ProviderProbe(engine, identifier, "timeout")
+            assert await deliver_one(engine, failed_provider, notification_id=identifier)
+            await expire_lease(engine, identifier)
+            active = await claim_delivery(engine, notification_id=identifier)
+            assert active is not None
+            receipt = uuid4()
+            evidence = receipt if outcome == "accepted" else "definitive-rejection"
+            target = {
+                "notification_id": identifier,
+                "delivery_id": active.delivery_id,
+                "attempt": active.attempt,
+            }
+            assert not await resolve_delivery(engine, **target, outcome=evidence)
+            await expire_lease(engine, identifier)
+            assert not await resolve_delivery(
+                engine, **{**target, "attempt": active.attempt - 1}, outcome=evidence
+            )
+            assert not await resolve_delivery(
+                engine, **{**target, "delivery_id": uuid4()}, outcome=evidence
+            )
+            if outcome == "accepted":
+                assert await deliver_one(engine, failed_provider, notification_id=identifier)
+                unresolved = await state(engine, identifier)
+                assert unresolved is not None
+                assert unresolved.status == "reconcile"
+                assert not await resolve_delivery(engine, **target, outcome=evidence)
+                target["attempt"] = unresolved.attempts
+            assert await resolve_delivery(engine, **target, outcome=evidence)
+            assert not await resolve_delivery(engine, **target, outcome=evidence)
+
+            row = await state(engine, identifier)
+            assert row is not None
+            assert row.delivery_id == active.delivery_id
+            assert row.attempts == target["attempt"]
+            provider = ProviderProbe(engine, identifier, "healthy")
+            if outcome == "accepted":
+                assert row.status == "sent"
+                assert row.sent_at is not None
+                assert row.provider_receipt == str(receipt)
+                assert row.submitted_at == active.submitted_at
+                assert row.lease_expires_at is None
+                assert not await deliver_one(engine, provider, notification_id=identifier)
+                assert provider.submissions == 0
+            else:
+                assert row.status == "pending"
+                assert row.submitted_at is None
+                assert row.provider_receipt is None
+                assert await deliver_one(engine, provider, notification_id=identifier)
+                assert not await deliver_one(engine, provider, notification_id=identifier)
+                assert provider.accepted == {str(active.delivery_id): provider.receipt}
+                assert provider.lookups == 0
+                assert provider.submissions == 1
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_hosted_timeout_releases_scan_to_handle_next_email(monkeypatch: pytest.MonkeyPatch) -> None:
+    from threading import Event
+
+    from app.notify.provider import Resend
+
+    settings = load_settings("worker")
+    started, release = Event(), Event()
+    receipt = str(uuid4())
+
+    async def scenario() -> None:
+        engine = make_engine(settings.database_connect_args)
+        try:
+            stalled = await enqueue(engine)
+            following = await enqueue(engine)
+
+            def submit(self, message):
+                if message.notification_id == stalled:
+                    started.set()
+                    release.wait(3)
+                    return DeliveryResult("accepted", str(uuid4()))
+                return DeliveryResult("accepted", receipt)
+
+            monkeypatch.setattr(Resend, "_submit", submit)
+            monkeypatch.setattr("app.notify.provider.PROVIDER_DEADLINE", 0.1, raising=False)
+            provider = Resend("sender@lotline.invalid", "synthetic-mail-credential")
+            async with asyncio.timeout(2):
+                assert await deliver_one(engine, provider, notification_id=stalled)
+                assert started.is_set()
+                assert await deliver_one(engine, provider, notification_id=following)
+            row = await state(engine, stalled)
+            assert row is not None
+            assert row.status == "reconcile"
+            assert row.submitted_at is not None
+            assert row.provider_receipt is None
+            row = await state(engine, following)
+            assert row is not None
+            assert row.status == "sent"
+            assert row.provider_receipt == receipt
+        finally:
+            release.set()
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("operation", ["submit", "lookup"])
+def test_postmark_deadline_returns_an_unknown_outcome(
+    operation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from threading import Event
+
+    message = Delivery(1, uuid4(), "delivery@lotline.invalid", SUBJECT, "Synthetic data.")
+    provider = Postmark("sender@lotline.invalid", "unused-test-value")
+    started, release = Event(), Event()
+
+    def request(path, payload=None):
+        started.set()
+        release.wait(3)
+        return 200, {"ErrorCode": 0, "MessageID": str(uuid4())}
+
+    monkeypatch.setattr(provider, "_request", request)
+    monkeypatch.setattr("app.notify.provider.PROVIDER_DEADLINE", 0.1, raising=False)
+
+    async def scenario() -> None:
+        try:
+            async with asyncio.timeout(2):
+                assert await getattr(provider, operation)(message) == DeliveryResult("unknown")
+            assert started.is_set()
+        finally:
+            release.set()
+
+    asyncio.run(scenario())
