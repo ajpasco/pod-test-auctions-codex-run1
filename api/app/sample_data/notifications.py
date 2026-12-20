@@ -5,9 +5,9 @@ from app.sample_data.common import BUYER, SELLER, SOLD, put
 
 
 def seed(db: Connection) -> None:
-    for identifier, recipient, kind, subject in (
-        (SOLD, BUYER, "won", "You won the sample lot"),
-        (SOLD + 1, SELLER, "sold", "Your sample lot sold"),
+    for identifier, recipient, label, kind, subject in (
+        (SOLD, BUYER, "bidder", "won", "You won the sample lot"),
+        (SOLD + 1, SELLER, "seller", "sold", "Your sample lot sold"),
     ):
         put(
             db,
@@ -18,5 +18,10 @@ def seed(db: Connection) -> None:
             user_id=recipient,
             kind=kind,
             subject=subject,
-            payload={"order_id": SOLD, "auction_id": SOLD},
+            payload={
+                "order_id": SOLD,
+                "auction_id": SOLD,
+                "recipient": f"demo-{label}@lotline.invalid",
+                "body": subject,
+            },
         )

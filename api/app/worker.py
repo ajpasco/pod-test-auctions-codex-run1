@@ -10,9 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.auctions.tasks import close_due_auctions as close_due_auctions
 from app.auctions.tasks import prepare_photo
 from app.db.engine import make_engine
+from app.jobs.delivery import register_delivery_jobs
 from app.log.tasks import publish_fingerprint
 from app.maintenance_tasks import nightly_backup
-from app.notify.tasks import deliver_notification, queue_ending_soon_reminders
+from app.notify.provider import select_provider
+from app.notify.tasks import queue_ending_soon_reminders
 from app.payments.tasks import (
     expire_order,
     prepare_final_checkout,
@@ -42,7 +44,6 @@ async def heartbeat(engine: AsyncEngine) -> None:
 
 def register_tasks(queue: App) -> None:
     queue.task(name="prepare_photo")(prepare_photo)
-    queue.task(name="deliver_notification")(deliver_notification)
     queue.task(name="queue_ending_soon_reminders")(queue_ending_soon_reminders)
     queue.task(name="publish_fingerprint")(publish_fingerprint)
     queue.task(name="process_payment_event")(process_payment_event)
@@ -62,6 +63,7 @@ async def run() -> None:
         )
     )
     register_tasks(queue)
+    register_delivery_jobs(queue, engine, select_provider(settings, engine))
     try:
         async with queue.open_async(), asyncio.TaskGroup() as tasks:
             next_heartbeat = tasks.create_task(heartbeat(engine))

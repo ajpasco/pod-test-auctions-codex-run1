@@ -5,7 +5,16 @@ import sentry_sdk
 from sentry_sdk.types import Event, Hint
 
 LOGGER = logging.getLogger("uvicorn.error")
-EVENT_NAMES = frozenset({"request_failed", "worker_failed", "worker_stale", "controlled_error"})
+EVENT_NAMES = frozenset(
+    {
+        "request_failed",
+        "worker_failed",
+        "worker_stale",
+        "controlled_error",
+        "email_delivery_rejected",
+        "email_reconciliation_required",
+    }
+)
 
 
 def scrub_event(event: Event, _hint: Hint) -> Event:

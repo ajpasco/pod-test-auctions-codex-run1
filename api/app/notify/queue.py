@@ -1,0 +1,169 @@
+from dataclasses import dataclass
+from typing import Literal
+from uuid import UUID, uuid4
+
+from sqlalchemy import and_, func, or_, select, text, update
+from sqlalchemy.dialects.postgresql import Insert, insert
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.sql.elements import ColumnElement
+
+from app.db.domain import notifications
+
+LEASE = text("interval '30 seconds'")
+RETRY_DELAY = text("interval '1 minute'")
+columns = notifications.c
+
+
+def notification_insert(
+    *,
+    event_id: str,
+    recipient_key: str,
+    kind: str,
+    subject: str,
+    recipient: str,
+    body: str,
+    user_id: int | None = None,
+) -> Insert:
+    return (
+        insert(notifications)
+        .values(
+            event_id=event_id,
+            recipient_key=recipient_key,
+            user_id=user_id,
+            kind=kind,
+            subject=subject,
+            payload={"recipient": recipient, "body": body},
+        )
+        .on_conflict_do_nothing(constraint="uq_notifications_delivery")
+    )
+
+
+async def enqueue_notification(
+    db: AsyncConnection,
+    *,
+    event_id: str,
+    recipient_key: str,
+    kind: str,
+    subject: str,
+    recipient: str,
+    body: str,
+    user_id: int | None = None,
+) -> int | None:
+    """Write to the caller's transaction. Return None for a previously queued event."""
+    identifier: int | None = await db.scalar(
+        notification_insert(
+            event_id=event_id,
+            recipient_key=recipient_key,
+            kind=kind,
+            subject=subject,
+            recipient=recipient,
+            body=body,
+            user_id=user_id,
+        ).returning(columns.id)
+    )
+    return identifier
+
+
+@dataclass(frozen=True)
+class Claim:
+    notification_id: int
+    delivery_id: UUID
+    attempt: int
+    needs_lookup: bool
+    subject: str
+    payload: object
+
+
+async def claim_delivery(engine: AsyncEngine, *, notification_id: int | None = None) -> Claim | None:
+    due = or_(
+        columns.lease_expires_at.is_(None),
+        columns.lease_expires_at <= func.clock_timestamp(),
+    )
+    select_due = (
+        select(columns.id)
+        .where(columns.status.in_(("pending", "claimed", "reconcile")), due)
+        .order_by(columns.id)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+    if notification_id is not None:
+        select_due = select_due.where(columns.id == notification_id)
+    async with engine.begin() as db:
+        result = await db.execute(
+            update(notifications)
+            .where(columns.id == select_due.scalar_subquery())
+            .values(
+                status="claimed",
+                attempts=columns.attempts + 1,
+                delivery_id=func.coalesce(columns.delivery_id, uuid4()),
+                claimed_at=func.clock_timestamp(),
+                lease_expires_at=func.clock_timestamp() + LEASE,
+            )
+            .returning(
+                columns.id,
+                columns.delivery_id,
+                columns.attempts,
+                columns.submitted_at,
+                columns.subject,
+                columns.payload,
+            )
+        )
+        row = result.one_or_none()
+        if row is None:
+            return None
+        return Claim(
+            row.id,
+            row.delivery_id,
+            row.attempts,
+            row.submitted_at is not None,
+            row.subject,
+            row.payload,
+        )
+
+
+def owned_by(claim: Claim) -> ColumnElement[bool]:
+    return and_(
+        columns.id == claim.notification_id,
+        columns.delivery_id == claim.delivery_id,
+        columns.attempts == claim.attempt,
+        columns.status == "claimed",
+    )
+
+
+async def mark_submitted(engine: AsyncEngine, claim: Claim) -> bool:
+    async with engine.begin() as db:
+        identifier = await db.scalar(
+            update(notifications)
+            .where(owned_by(claim), columns.lease_expires_at > func.clock_timestamp())
+            .values(
+                submitted_at=func.clock_timestamp(),
+                lease_expires_at=func.clock_timestamp() + LEASE,
+            )
+            .returning(columns.id)
+        )
+        return identifier is not None
+
+
+async def finish_delivery(
+    engine: AsyncEngine,
+    claim: Claim,
+    status: Literal["pending", "reconcile", "sent"],
+    *,
+    receipt: str | None = None,
+) -> bool:
+    async with engine.begin() as db:
+        identifier = await db.scalar(
+            update(notifications)
+            .where(owned_by(claim))
+            .values(
+                status=status,
+                submitted_at=None if status == "pending" else columns.submitted_at,
+                provider_receipt=receipt,
+                sent_at=func.clock_timestamp() if status == "sent" else None,
+                lease_expires_at=(
+                    None if status == "sent" else func.clock_timestamp() + RETRY_DELAY
+                ),
+            )
+            .returning(columns.id)
+        )
+        return identifier is not None

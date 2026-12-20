@@ -42,7 +42,9 @@ sample session and filters records by that session's account. Use
 `bin/seed` also loads local marketplace fixtures. To load only one feature
 and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
-`payments`, `notifications`, `ratings`, `admin` and `verification`.
+`payments`, `notifications`, `delivery`, `ratings`, `admin` and `verification`.
+With the local worker running, `bin/seed --feature delivery` queues a sample
+email. Use `bin/sent-messages` to see its subject once the worker accepts it.
 The sample accounts are `demo-bidder@lotline.invalid`,
 `demo-seller@lotline.invalid` and `demo-admin@lotline.invalid`. They share the
 public developer fixture password `Lotline sample account 2026`.
