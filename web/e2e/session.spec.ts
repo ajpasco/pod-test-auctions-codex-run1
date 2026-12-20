@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { browserTestSettings } from "../lib/env";
 
 const bidder = "demo-bidder@lotline.invalid";
 const password = "Lotline sample account 2026";
@@ -64,4 +65,27 @@ test("the fifth incorrect password shows the per-email sign-in pause", async ({ 
   await expect(page.getByText("Too many attempts. Try again in 15 minutes.")).toBeVisible();
   await expect(page.getByLabel("Email")).toHaveValue(address);
   await expect(page.getByLabel("Password")).toHaveValue(password);
+});
+
+test("the new live lot keeps its starting price separate from its first bid minimum", async ({ page }) => {
+  await page.goto("/browse");
+  await page.getByRole("link", { name: "Hasselblad 500C/M with 80 mm Planar" }).click();
+  const auctionId = new URL(page.url()).pathname.split("/").at(-1);
+  const { apiPort } = browserTestSettings();
+  const response = await page.request.get(`http://127.0.0.1:${apiPort}/auctions/${auctionId}`);
+  await expect(response).toBeOK();
+  const lot = await response.json();
+  expect(lot).toMatchObject({ status: "live", price_cents: 27_500, bid_count: 0 });
+  expect([null, 28_000]).toContain(lot.minimum_cents);
+});
+
+test("sign-in only links to working verification and password recovery pages", async ({ page }) => {
+  await page.goto("/sign-in");
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  for (const path of ["/verify", "/reset"]) {
+    if (await page.locator(`a[href="${path}"]`).count()) {
+      const response = await page.request.get(path);
+      await expect.soft(response, `Sign-in links to ${path}`).toBeOK();
+    }
+  }
 });
