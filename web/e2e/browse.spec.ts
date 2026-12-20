@@ -210,3 +210,49 @@ test("Browse has one visible navigation link with a phone-sized touch target", a
   expect(target?.width).toBeGreaterThanOrEqual(44);
   expect(target?.height).toBeGreaterThanOrEqual(44);
 });
+
+test("countdowns wait for a fresh sample after the browser clock skips a sleep interval", async ({ page }) => {
+  const { promise: freshSample, resolve: allowFreshSample } = Promise.withResolvers<void>();
+  let wakeTime: number | undefined;
+  await page.route("**/browse/clock", async (route) => {
+    if (wakeTime === undefined) {
+      await route.continue();
+    } else {
+      await freshSample;
+      await route.fulfill({ json: { now: wakeTime } });
+    }
+  });
+
+  const featured = page.getByRole("region", { name: "Featured auctions" });
+  const countdown = featured.locator("time");
+  try {
+    await page.goto("/browse");
+    await featured.getByRole("button", { name: "Next featured lot" }).click();
+    await expect(featured.getByText("Ends in", { exact: true })).toBeVisible();
+    await expect(countdown).not.toHaveText(/^Ended\b/);
+
+    // Advance only the wall clock, as on systems where performance.now() pauses during sleep.
+    wakeTime = Date.parse((await countdown.getAttribute("datetime"))!) + 60_000;
+    await page.clock.setFixedTime(wakeTime);
+    await expect(featured.getByText("Deadline", { exact: true })).toBeVisible();
+    await expect(countdown).not.toHaveClass(/\bsoon\b/);
+  } finally {
+    allowFreshSample();
+  }
+  await expect(countdown).toHaveText(/^Ended\s*·/);
+  await expect(featured.getByRole("heading")).toHaveText("Rolex Submariner 5513");
+});
+
+test("an empty catalog needs no clock read or countdown retry", async ({ page }) => {
+  let reads = 0;
+  await page.route("**/browse/clock", async (route) => {
+    reads += 1;
+    await route.fulfill({ status: 503 });
+  });
+  await page.goto("/browse?page=999");
+  await expect(page.getByText("No auctions match. Try fewer words or another category.")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("button", { name: "Retry countdowns" })).toHaveCount(0);
+  expect(reads).toBe(0);
+  await expect(page.getByRole("link", { name: "Previous page" })).toBeVisible();
+});
