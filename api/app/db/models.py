@@ -19,7 +19,7 @@ class BaselineRecord(Base):
     __tablename__ = "baseline_records"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    account_id: Mapped[int] = mapped_column(ForeignKey("baseline_accounts.id"))
+    account_id: Mapped[int] = mapped_column(ForeignKey("baseline_accounts.id"), index=True)
     label: Mapped[str] = mapped_column(Text)
     amount_cents: Mapped[int] = mapped_column(BigInteger)
     sequence: Mapped[int] = mapped_column(BigInteger, unique=True)

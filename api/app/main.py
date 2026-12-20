@@ -14,6 +14,7 @@ from app.baseline_routes import router
 from app.db.engine import make_engine
 from app.dependencies import Database
 from app.errors import ApiError, Problem
+from app.routers import accounts, admin, auctions, evidence, listings, payments, ratings, watches
 from app.security import HEADERS
 from app.settings import load_settings
 from app.telemetry import configure_telemetry, log_event, log_request, report_error
@@ -35,6 +36,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Lotline", version="0.1.0", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(router)
+for feature in (accounts, listings, auctions, evidence, watches, payments, ratings, admin):
+    app.include_router(feature.router)
 
 
 @app.middleware("http")
@@ -62,11 +65,16 @@ async def domain_error(_request: Request, error: ApiError) -> JSONResponse:
 
 @app.exception_handler(RequestValidationError)
 async def invalid_input(_request: Request, error: RequestValidationError) -> JSONResponse:
-    field = error.errors()[0]["loc"][-1] if error.errors() else None
-    return JSONResponse(
-        {"code": "invalid_input", "field": field if field in ("account", "record_id") else None},
-        status_code=422,
+    errors = error.errors()
+    location: tuple[str | int, ...] = errors[0]["loc"] if errors else ()
+    field = (
+        location[1]
+        if len(location) > 1
+        and location[0] in ("body", "path", "query", "header", "cookie")
+        and isinstance(location[1], str)
+        else None
     )
+    return JSONResponse(Problem(code="invalid_input", field=field).model_dump(), status_code=422)
 
 
 @app.get("/healthz", responses={503: {"model": Problem}})
