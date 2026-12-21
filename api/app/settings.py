@@ -66,6 +66,8 @@ class Settings:
     resend_api_key: str | None = field(default=None, repr=False)
     seal_key: Fernet | None = field(default=None, repr=False)
 
+    admin_email: str | None = field(default=None, repr=False)
+
     @property
     def local(self) -> bool:
         return self.environment in LOCAL
@@ -202,6 +204,7 @@ def load_settings(process: Process) -> Settings:
         values.get("MAIL_FROM"),
         values.get("RESEND_API_KEY"),
         seal_key,
+        values.get("ADMIN_EMAIL") or (os.environ.get("ADMIN_EMAIL") if not hosted else None),
     )
 
 

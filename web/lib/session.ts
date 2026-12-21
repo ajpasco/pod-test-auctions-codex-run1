@@ -1,21 +1,19 @@
 import { cookies, headers } from "next/headers";
 import { readAccount, sessionCookieName, sessionTokenPattern } from "./api";
 import { webSettings } from "./env";
+import { isLotId } from "./lot-id";
 
-const lotId = /^[1-9][0-9]{0,18}$/;
+export { isLotId } from "./lot-id";
 
-export function isLotId(id: string): boolean {
-  return lotId.test(id) && BigInt(id) <= 9_223_372_036_854_775_807n;
-}
-
-export function signInForLot(id: string): string {
-  return `/sign-in?lot=${encodeURIComponent(id)}&intent=bid`;
+export function signInForLot(id: string, intent: "bid" | "watch" = "bid"): string {
+  return `/sign-in?lot=${encodeURIComponent(id)}&intent=${intent}`;
 }
 
 export function signInDestination(lot?: string | string[], intent?: string | string[]): string {
-  if (intent === "bid" && typeof lot === "string" && isLotId(lot)) {
-    return `/lots/${lot}?intent=bid`;
+  if ((intent === "bid" || intent === "watch") && typeof lot === "string" && isLotId(lot)) {
+    return `/lots/${lot}${intent === "bid" ? "?intent=bid" : ""}`;
   }
+  if (intent === "confirm-email") return "/confirm-email";
   return "/browse";
 }
 

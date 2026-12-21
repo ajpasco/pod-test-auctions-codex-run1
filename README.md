@@ -48,7 +48,12 @@ filters records by that session's account. Use
 only one feature and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
 `payments`, `notifications`, `delivery`, `ratings`, `admin`, `sessions`,
-`verification`, `catalog` and `invites`.
+`verification`, `catalog`, `search` and `invites`.
+
+To try catalog search, enter **Portland Oregon** to find the Porsche by its public
+location. Search **sample live catalog** and choose **Highest price** to browse
+a sorted result set across two pages. **Clear filters** returns to Live with
+Ending soonest sorting. On a phone, tap the search icon to expand the filters.
 With the local worker running, `bin/seed --feature delivery` queues a sample
 email. Use `bin/sent-messages` to see its subject once the worker accepts it.
 The sample accounts are `demo-bidder@lotline.invalid`,
@@ -68,8 +73,22 @@ the seller. Change a choice, save, then return to settings to see it persisted.
 
 To try invitations, sign in with the sample admin from Browse and choose
 **Invite a user**. Send to a sample address such as `jordan@example.com`.
+
 With the local worker running, `bin/sent-messages` shows the invitation email
 subject. The 20-invite allowance resets at midnight UTC.
+
+To walk registration in a fresh local database, start the web and API with
+the worker stopped. Run `bin/seed --feature accounts` and open
+`/join?token=lotline-sample-invite` using the web origin. Register
+`demo-invite@lotline.invalid`, then read the sample's queued confirmation URL:
+
+```sh
+APP_ENV=development DATABASE_URL="$(bin/db development url)" \
+  bin/toolchain --uv-only uv run --directory api --locked python -m app.sample_data.registration
+```
+
+Open that URL and confirm to land signed in on Browse. For a fresh hosted
+environment, use the [first-admin runbook](docs/runbooks/first-admin.md).
 
 The Hasselblad lot is live for three days from its first seed. When it expires,
 run `bin/setup` and `bin/seed --feature sessions` in a fresh checkout, then
@@ -94,8 +113,8 @@ it to exercise baseline migrations before creating marketplace records.
 Docker binds the local databases to loopback and assigns free ports by default.
 Development web and API use `POD_PORT` (default 3000) and the next port.
 Playwright uses offsets +4 and +5 for the web and API servers, +6 for the
-session isolation server, +7 for the error logging server and +8 and +9 for
-the catalog retry servers.
+session isolation server and +7 for the error logging server on IPv4.
+The catalog retry test uses +6 and +7 on IPv6 loopback.
 When `POD_PORT` is set, development and test PostgreSQL use offsets +2 and +3.
 `POD_DATABASE` overrides the test database name inside its own project. Docker
 assigns free loopback ports to both disposable databases in the fresh-clone setup

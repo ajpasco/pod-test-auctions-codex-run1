@@ -7,7 +7,13 @@ INSTRUCTIONS = "Use this single-use link in the next 7 days to create your accou
 
 def invite_message(origin: str, token: str, recipient: str) -> tuple[str, str]:
     link = urljoin(origin, "/join?" + urlencode({"token": token}))
-    text = f"{SUBJECT}\n\n{INSTRUCTIONS}\n\nAccept invite: {link}"
+    return action_message(SUBJECT, INSTRUCTIONS, "Accept invite", link, recipient)
+
+
+def action_message(
+    subject: str, instructions: str, action: str, link: str, recipient: str
+) -> tuple[str, str]:
+    text = f"{subject}\n\n{instructions}\n\n{action}: {link}"
     # Inline the approved palette and typography for clients that strip stylesheets.
     html = f"""<!doctype html>
 <html lang="en">
@@ -20,10 +26,10 @@ def invite_message(origin: str, token: str, recipient: str) -> tuple[str, str]:
         aria-hidden="true" style="display:inline-block;width:12px;height:12px;background:#F44223;
         margin-right:8px;transform:skew(-12deg)"></span>Lotline</p>
       <p style="margin:0 0 16px;color:#69696E;font-size:14px;overflow-wrap:anywhere">To {escape(recipient)}</p>
-      <h1 style="margin:0 0 12px;font-size:32px;line-height:1.12;letter-spacing:-.045em">{SUBJECT}</h1>
-      <p style="margin:0 0 16px">{INSTRUCTIONS}</p>
+      <h1 style="margin:0 0 12px;font-size:32px;line-height:1.12;letter-spacing:-.045em">{escape(subject)}</h1>
+      <p style="margin:0 0 16px">{escape(instructions)}</p>
       <a href="{escape(link, quote=True)}" style="display:inline-block;padding:9px 16px;border:1px solid #F44223;
-        border-radius:999px;background:#F44223;color:#171719;font-weight:700;text-decoration:none">Accept invite</a>
+        border-radius:999px;background:#F44223;color:#171719;font-weight:700;text-decoration:none">{escape(action)}</a>
     </article>
   </div>
 </body>

@@ -64,7 +64,13 @@ def notification_insert(
             subject=subject,
             payload=payload,
         )
-        .on_conflict_do_nothing(constraint="uq_notifications_delivery")
+        .on_conflict_do_nothing(
+            index_elements=[
+                notifications.c.event_id,
+                notifications.c.recipient_key,
+                notifications.c.kind,
+            ]
+        )
     )
 
 
