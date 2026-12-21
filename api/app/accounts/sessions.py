@@ -29,6 +29,7 @@ _account_details = (
     users.c.id,
     users.c.email,
     users.c.display_name,
+    users.c.is_admin,
     users.c.email_confirmed_at.is_not(None).label("email_confirmed"),
     users.c.suspended_at.is_not(None).label("suspended"),
 )

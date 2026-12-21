@@ -71,7 +71,9 @@ async def run() -> None:
         )
     )
     register_tasks(queue)
-    register_delivery_jobs(queue, engine, select_provider(settings, engine))
+    register_delivery_jobs(
+        queue, engine, select_provider(settings, engine), seal_key=settings.seal_key
+    )
     try:
         async with queue.open_async(), asyncio.TaskGroup() as tasks:
             next_heartbeat = tasks.create_task(heartbeat(engine))

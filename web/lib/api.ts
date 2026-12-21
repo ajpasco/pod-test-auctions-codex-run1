@@ -108,6 +108,15 @@ export async function signIn(credentials: Credentials) {
   });
 }
 
+export async function createInvite(payload: components["schemas"]["InviteInput"]) {
+  const result = await request("/api/admin/invites", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", [csrfHeader]: "1" },
+    body: JSON.stringify(payload),
+  });
+  return await result.json() as components["schemas"]["AdminInvite"];
+}
+
 export async function signOut() {
   await request("/api/auth/sign-out", { method: "POST", headers: { [csrfHeader]: "1" } });
 }
@@ -137,7 +146,7 @@ export async function readPublicLot(origin: URL, id: string) {
 
 export function isSessionRoute(method: string, path: string): boolean {
   return (method === "GET" && path === "account")
-    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out"));
+    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites"));
 }
 
 export async function forwardSession(
@@ -153,7 +162,7 @@ export async function forwardSession(
     headers.set("cookie", `${sessionCookieName}=${token}`);
   }
 
-  const isSignIn = path === "auth/sign-in";
+  const hasJsonBody = path === "auth/sign-in" || path === "admin/invites";
   if (request.method === "POST") {
     const origin = request.headers.get("origin");
     const fetchSite = request.headers.get("sec-fetch-site");
@@ -162,7 +171,7 @@ export async function forwardSession(
     }
     headers.set("origin", origin);
     headers.set(csrfHeader, "1");
-    if (isSignIn) {
+    if (hasJsonBody) {
       if (request.headers.get("content-type")?.split(";")[0] !== "application/json") {
         return Response.json({ code: "invalid_input" }, { status: 415 });
       }
@@ -171,7 +180,7 @@ export async function forwardSession(
   }
   const response = await proxyResponse(new URL(path, apiOrigin), {
     method: request.method,
-    body: isSignIn ? await request.text() : undefined,
+    body: hasJsonBody ? await request.text() : undefined,
     headers,
   });
   const setCookie = response.headers.get("set-cookie");
