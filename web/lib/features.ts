@@ -31,7 +31,7 @@ export const featureMenu: readonly FeatureLink[] = [
   { href: "/my-listings/[id]/preview", label: "Preview listing", group: "seller", operation: "getMyListing", enabled: false },
   { href: "/my-listings/[id]/cancel", label: "Cancel listing", group: "seller", operation: "cancelListing", enabled: false },
   { href: "/admin", label: "Admin", group: "admin", operation: "getAdminActions", enabled: false },
-  { href: "/admin/invite", label: "Send invitation", group: "admin", operation: "createInvite", enabled: false },
+  { href: "/admin/invite", label: "Send invitation", group: "admin", operation: "createInvite", enabled: true },
   { href: "/admin/invites", label: "Invitations", group: "admin", operation: "getInvites", enabled: false },
   { href: "/admin/listings", label: "Listings", group: "admin", operation: "getModerationListings", enabled: false },
   { href: "/admin/accounts", label: "Accounts", group: "admin", operation: "getModerationAccounts", enabled: false },
