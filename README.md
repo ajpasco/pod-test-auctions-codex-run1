@@ -59,6 +59,17 @@ email. Use `bin/sent-messages` to see its subject once the worker accepts it.
 The sample accounts are `demo-bidder@lotline.invalid`,
 `demo-seller@lotline.invalid` and `demo-admin@lotline.invalid`. They share the
 public developer fixture password `Lotline sample account 2026`.
+To try Sell, sign in as `demo-draft-seller@lotline.invalid` with the same
+password. Open **Sell** to edit the saved draft and preview its two sample
+photos. Keep the local worker running to check new JPEG, PNG or HEIC uploads.
+To restore the initial sample in a fresh local database, run `bin/seed --feature drafts`.
+
+Hosted drafts use the existing `R2_BUCKET` credentials. Keep the bucket
+private and allow browser `PUT` requests from `APP_HOST` with the
+`Content-Type` header through R2 CORS. Set a one-day object lifecycle for the
+`draft-originals/` prefix to clear abandoned uploads. Apply migration `0007`
+before starting the new API and worker.
+
 To try sign-in from a live lot, open `/browse` and find
 **Hasselblad 500C/M with 80 mm Planar** on the first page of a freshly seeded catalog.
 Open the lot and choose **Sign in to bid**. Use the sample bidder and password

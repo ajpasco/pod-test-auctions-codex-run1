@@ -1,0 +1,37 @@
+.draft-fields {
+  display: grid;
+  gap: 16px;
+}
+
+.draft-photos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.draft-photos:empty {
+  display: none;
+}
+
+.draft-photos li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 740px) {
+  .draft-form {
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 8px;
+    max-height: max(160px, calc(var(--seller-viewport, 100dvh) - 160px));
+  }
+
+  .draft-fields {
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 4px;
+    scroll-padding-block: 8px;
+  }
+}

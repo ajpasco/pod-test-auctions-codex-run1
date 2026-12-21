@@ -260,7 +260,92 @@ export async function readPublicLot(origin: URL, id: string) {
   }
 }
 
+export type SellerDraft = components["schemas"]["DraftSnapshot"];
+export type DraftDetails = components["schemas"]["DraftDetails"];
+export type DraftPhoto = components["schemas"]["DraftPhoto"];
+
+const draftPath = "/api/seller/draft";
+const draftSellerHeader = "x-draft-seller";
+const photoRoute = /^seller\/draft\/photos\/[0-9a-f-]{36}$/u;
+
+export function draftPhotoUrl(id: string, variant?: "preview" | "thumbnail") {
+  return `${draftPath}/photos/${id}${variant ? `/${variant}` : ""}`;
+}
+
+export async function readSellerDraft(seller: number, signal: AbortSignal): Promise<SellerDraft> {
+  const result = await request(draftPath, { headers: { [draftSellerHeader]: String(seller) } },
+    AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
+  return result.json();
+}
+
+export async function saveSellerDraft(seller: number, details: DraftDetails): Promise<SellerDraft> {
+  const result = await request(draftPath, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", [csrfHeader]: "1", [draftSellerHeader]: String(seller) },
+    body: JSON.stringify(details),
+  });
+  return result.json();
+}
+
+export async function uploadDraftPhoto(seller: number, id: string, file: File, type: string): Promise<DraftPhoto> {
+  const signal = AbortSignal.timeout(10_000);
+  const headers = { [csrfHeader]: "1", [draftSellerHeader]: String(seller) };
+  const result = await request(`${draftPhotoUrl(id)}/prepare`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ content_type: type, size: file.size }),
+  }, signal);
+  const reservation: components["schemas"]["UploadReservation"] = await result.json();
+  if (reservation.status === "local") {
+    const uploaded = await request(draftPhotoUrl(id), {
+      method: "POST",
+      headers: { ...headers, "Content-Type": type },
+      body: file,
+    }, signal);
+    return uploaded.json();
+  }
+  if (reservation.upload_url) {
+    // R2 receives only the image and its signed content type. Session data stays on Lotline.
+    const uploaded = await fetch(reservation.upload_url, {
+      method: "PUT", body: file, headers: { "Content-Type": type }, credentials: "omit",
+      redirect: "error", referrerPolicy: "no-referrer", signal,
+    });
+    if (!uploaded.ok) throw new Error(retryMessage);
+    return completeDraftPhoto(seller, id, signal);
+  }
+  if (reservation.status === "uploading") throw new Error(retryMessage);
+  return { id, status: reservation.status };
+}
+
+export async function completeDraftPhoto(seller: number, id: string, signal?: AbortSignal): Promise<DraftPhoto> {
+  const result = await request(`${draftPhotoUrl(id)}/complete`, {
+    method: "POST",
+    headers: { [csrfHeader]: "1", [draftSellerHeader]: String(seller) },
+  }, signal);
+  return result.json();
+}
+
+export async function readDraftPhoto(id: string, signal: AbortSignal): Promise<DraftPhoto> {
+  const result = await request(draftPhotoUrl(id), {}, signal);
+  return result.json();
+}
+
+export async function removeDraftPhoto(seller: number, id: string) {
+  await request(draftPhotoUrl(id), {
+    method: "DELETE",
+    headers: { [csrfHeader]: "1", [draftSellerHeader]: String(seller) },
+  });
+}
+
 export function isSessionRoute(method: string, path: string): boolean {
+  if (path === "seller/draft") return method === "GET" || method === "POST";
+  if (photoRoute.test(path)) return ["GET", "POST", "DELETE"].includes(method);
+  if (method === "POST" && /\/(?:prepare|complete)$/u.test(path)) {
+    return photoRoute.test(path.slice(0, path.lastIndexOf("/")));
+  }
+  if (method === "GET" && /\/(?:preview|thumbnail)$/u.test(path)) {
+    return photoRoute.test(path.slice(0, path.lastIndexOf("/")));
+  }
   return (method === "GET" && (path === "account" || path === "account/settings"))
     || (method === "PATCH" && path === "account/settings")
     || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites" || registrationPaths.includes(path)));
@@ -279,7 +364,9 @@ export async function forwardSession(
     headers.set("cookie", `${sessionCookieName}=${token}`);
   }
 
-  const hasJsonBody = path === "auth/sign-in" || path === "admin/invites" || registrationPaths.includes(path) || request.method === "PATCH";
+  const photoUpload = request.method === "POST" && photoRoute.test(path);
+  const draftJson = request.method === "POST" && (path === "seller/draft" || (path.endsWith("/prepare") && path.startsWith("seller/draft/")));
+  const hasJsonBody = draftJson || path === "auth/sign-in" || path === "admin/invites" || registrationPaths.includes(path) || request.method === "PATCH";
   if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     const fetchSite = request.headers.get("sec-fetch-site");
@@ -295,6 +382,12 @@ export async function forwardSession(
       headers.set("content-type", "application/json");
     }
   }
+  if (path.startsWith("seller/draft")) {
+    const seller = request.headers.get(draftSellerHeader);
+    if (request.method !== "GET" && !seller) return Response.json({ code: "invalid_input" }, { status: 422 });
+    if (seller) headers.set(draftSellerHeader, seller);
+    if (photoUpload) headers.set("content-type", request.headers.get("content-type") ?? "");
+  }
   if (request.method === "PATCH") {
     const expectedAccount = request.headers.get(settingsAccountHeader);
     if (!expectedAccount) return Response.json({ code: "invalid_input" }, { status: 422 });
@@ -302,11 +395,14 @@ export async function forwardSession(
   }
   const url = new URL(path, apiOrigin);
   if (path === "account/settings") url.search = request.nextUrl.search;
-  const response = await proxyResponse(url, {
-    method: request.method,
-    body: hasJsonBody ? await request.text() : undefined,
-    headers,
-  }, path === "account/settings" && request.method === "GET" ? [settingsAccountHeader] : []);
+  const options: RequestInit & { duplex?: "half" } = { method: request.method, headers };
+  if (photoUpload) {
+    options.body = request.body;
+    options.duplex = "half";
+  } else if (hasJsonBody) {
+    options.body = await request.text();
+  }
+  const response = await proxyResponse(url, options, path === "account/settings" && request.method === "GET" ? [settingsAccountHeader] : []);
   const setCookie = response.headers.get("set-cookie");
   if (cookieName !== sessionCookieName && setCookie?.startsWith(`${sessionCookieName}=`)) {
     response.headers.set("set-cookie", cookieName + setCookie.slice(sessionCookieName.length));

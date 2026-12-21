@@ -14,6 +14,10 @@ export default defineConfig({
       url: `${api}/healthz`,
     },
     {
+      command: "uv run --directory ../api --locked python -m app.worker",
+      url: `${api}/healthz/worker`,
+    },
+    {
       command: `npm run start -- --hostname 127.0.0.1 --port ${port}`,
       url: `${web}/healthz`,
       env: { API_INTERNAL_URL: api },

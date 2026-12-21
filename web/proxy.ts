@@ -10,7 +10,8 @@ export function proxy(request: NextRequest) {
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${devScript}`,
     `style-src 'self' 'nonce-${nonce}'`,
-    "connect-src 'self'",
+    settings.hosted
+      ? "connect-src 'self' https://*.r2.cloudflarestorage.com" : "connect-src 'self'",
     "font-src 'self'",
     "img-src 'self' data:",
     "object-src 'none'",

@@ -55,6 +55,14 @@ WORKER_KEYS = (
 
 
 @dataclass(frozen=True)
+class PhotoStorage:
+    bucket: str
+    endpoint: str
+    access_key: str = field(repr=False)
+    secret_key: str = field(repr=False)
+
+
+@dataclass(frozen=True)
 class Settings:
     environment: str
     database_url: str = field(repr=False)
@@ -67,6 +75,8 @@ class Settings:
     seal_key: Fernet | None = field(default=None, repr=False)
 
     admin_email: str | None = field(default=None, repr=False)
+
+    photo_storage: PhotoStorage | None = field(default=None, repr=False)
 
     @property
     def local(self) -> bool:
@@ -194,6 +204,14 @@ def load_settings(process: Process) -> Settings:
             seal_key = Fernet(urlsafe_b64encode(sha256(secret).digest()))
         else:
             seal_key = local_seal_key(mode)
+    photo_storage = None
+    if "R2_BUCKET" in values:
+        photo_storage = PhotoStorage(
+            values["R2_BUCKET"],
+            f"https://{values['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
+            values["R2_ACCESS_KEY_ID"],
+            values["R2_SECRET_ACCESS_KEY"],
+        )
     return Settings(
         mode,
         database_url,
@@ -205,6 +223,7 @@ def load_settings(process: Process) -> Settings:
         values.get("RESEND_API_KEY"),
         seal_key,
         values.get("ADMIN_EMAIL") or (os.environ.get("ADMIN_EMAIL") if not hosted else None),
+        photo_storage,
     )
 
 

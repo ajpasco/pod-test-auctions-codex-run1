@@ -34,7 +34,7 @@ export function AccountBar({
       {admin ? <NavigationLink href="/admin">Admin</NavigationLink> : (
         <>
           <NavigationLink href="/browse" aria-current={catalogPage === 1 ? "page" : undefined}>Browse</NavigationLink>
-          {confirmation && (sellLink ?? <Link href="/sell">Sell</Link>)}
+          {(confirmation || catalogAccount) && (sellLink ?? <Link href="/sell">Sell</Link>)}
           {!confirmation && verificationEnabled && <NavigationLink href="/verify">Verify a bid</NavigationLink>}
           {initials === undefined && signedIn && (
             // eslint-disable-next-line @next/next/no-html-link-for-pages -- Load private settings through a fresh document request.

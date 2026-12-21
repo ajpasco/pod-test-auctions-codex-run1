@@ -17,6 +17,7 @@ from app.jobs.delivery import (
     register_delivery_jobs,
     schedule_email_scans,
 )
+from app.jobs.photos import register_photo_jobs
 from app.log.tasks import publish_fingerprint
 from app.maintenance_tasks import nightly_backup
 from app.notify.provider import select_provider
@@ -71,6 +72,7 @@ async def run() -> None:
         )
     )
     register_tasks(queue)
+    register_photo_jobs(queue, engine, settings.photo_storage)
     register_delivery_jobs(
         queue, engine, select_provider(settings, engine), seal_key=settings.seal_key
     )
