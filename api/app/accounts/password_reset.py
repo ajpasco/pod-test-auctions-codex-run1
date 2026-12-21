@@ -9,7 +9,7 @@ from anyio import to_thread
 from cryptography.fernet import Fernet, InvalidToken
 from psycopg.errors import LockNotAvailable
 from pwdlib import PasswordHash
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import ColumnElement, delete, func, or_, select, text, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
@@ -47,6 +47,7 @@ async def request_reset(db: AsyncSession, email: str, origin: str, settings: Set
     key = fingerprint(email)
     # Serialize admission across API processes, including address deduplication.
     # Only reset intake uses this lock and its dedicated connection pool.
+    await db.execute(text("SET LOCAL statement_timeout = '4s'"))
     await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"{KIND}:intake", 0))))
     now = cast(datetime, await db.scalar(select(func.clock_timestamp())))
     address = (rate_limits.c.kind == KIND, rate_limits.c.key == key)
@@ -99,7 +100,7 @@ async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
         # Reserve half the scan for each group, borrowing unused slots from the other.
         prefer_retry = slot % 2 == 1
         unreadable = False
-        retry = False
+        retry_at: datetime | ColumnElement[datetime] | None = None
         async with delivery_transaction(engine) as db:
             request = (
                 await db.execute(
@@ -129,28 +130,29 @@ async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
                     email, origin = destination.decode().split("\n", 1)
                 except InvalidToken:
                     unreadable = request.retry_at is None
-                    retry = is_fernet_envelope(sealed)
+                    if is_fernet_envelope(sealed):
+                        retry_at = func.clock_timestamp() + RETRY_DELAY
                 except ValueError:
                     unreadable = request.retry_at is None
                 else:
                     # Roll back the failed issuance while keeping the request row locked.
                     try:
                         async with db.begin_nested():
-                            await issue_reset(
+                            retry_at = await issue_reset(
                                 db, request.created_at, email, origin, settings.seal_key
                             )
                     except OperationalError as error:
                         if not isinstance(error.orig, LockNotAvailable):
                             raise
-                        retry = True
+                        retry_at = func.clock_timestamp() + RETRY_DELAY
 
-            if retry:
+            if retry_at is not None:
                 await db.execute(
                     update(requests)
                     .where(requests.c.id == request.id)
                     .values(
                         retry_at=func.least(
-                            func.clock_timestamp() + RETRY_DELAY,
+                            retry_at,
                             request.created_at + LIFETIME,
                         )
                     )
@@ -178,7 +180,7 @@ async def issue_reset(
     email: str,
     origin: str,
     seal_key: Fernet,
-) -> None:
+) -> datetime | None:
     account = (
         await db.execute(
             select(users.c.id, users.c.email)
@@ -187,21 +189,19 @@ async def issue_reset(
         )
     ).one_or_none()
     if account is None:
-        return
+        return None
 
-    # Check issuance time after locking the account. This also coalesces
-    # requests accumulated across several intake windows during worker downtime.
-    recent = await db.scalar(
-        select(auth_tokens.c.token_hash)
-        .where(
+    # Keep accepted requests until the account is eligible for another link.
+    # Check under the account lock so concurrent workers share the same cooldown.
+    retry_at = await db.scalar(
+        select(func.max(auth_tokens.c.created_at) + COOLDOWN).where(
             auth_tokens.c.user_id == account.id,
             auth_tokens.c.kind == KIND,
             auth_tokens.c.created_at > func.clock_timestamp() - COOLDOWN,
         )
-        .limit(1)
     )
-    if recent is not None:
-        return
+    if retry_at is not None:
+        return cast(datetime, retry_at)
 
     token = token_urlsafe(32)
     await db.execute(
@@ -225,6 +225,7 @@ async def issue_reset(
         user_id=account.id,
         seal_key=seal_key,
     )
+    return None
 
 
 async def available_reset(db: AsyncSession, token: str, *, lock: bool = False) -> int:

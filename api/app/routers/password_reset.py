@@ -1,13 +1,16 @@
+from asyncio import timeout
 from collections import OrderedDict
 from time import monotonic
 from typing import cast
 
-from anyio import Lock, move_on_after
+from anyio import Lock
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
+from sqlalchemy.exc import OperationalError
 
 from app.accounts import password_reset
 from app.dependencies import Database, RuntimeSettings, database_session, sign_in_slots
+from app.errors import ApiError, Problem
 from app.routers.registration import PROBLEMS, RegistrationToken, validate_request
 
 router = APIRouter(tags=["accounts"])
@@ -16,6 +19,7 @@ router = APIRouter(tags=["accounts"])
 RESET_BURST = 12
 CLIENT_BURST = 3
 CLIENT_REFILL_SECONDS = 12
+INTAKE_TIMEOUT = 5
 
 
 class ResetIntake:
@@ -59,7 +63,10 @@ class PasswordReset(RegistrationToken):
 
 
 @router.post(
-    "/auth/password-reset", operation_id="requestPasswordReset", status_code=204, responses=PROBLEMS
+    "/auth/password-reset",
+    operation_id="requestPasswordReset",
+    status_code=204,
+    responses={**PROBLEMS, 503: {"model": Problem}},
 )
 async def request_password_reset(
     payload: ResetRequest, request: Request, settings: RuntimeSettings
@@ -70,21 +77,19 @@ async def request_password_reset(
     if not intake.admit(request.client.host if request.client else ""):
         return
 
-    # Wait outside the database pool and drop excess work without a lookup.
-    with move_on_after(1) as timeout:
-        await intake.slot.acquire()
-    if timeout.cancelled_caught:
-        return
     original_engine = request.state.engine
     try:
-        request.state.engine = request.state.reset_engine
-        async with database_session(request) as db:
-            await password_reset.request_reset(
-                db, email, settings.app_host or request.headers["origin"], settings
-            )
+        # Bound slot wait, checkout and the transaction with a single deadline.
+        async with timeout(INTAKE_TIMEOUT), intake.slot:
+            request.state.engine = request.state.reset_engine
+            async with database_session(request) as db:
+                await password_reset.request_reset(
+                    db, email, settings.app_host or request.headers["origin"], settings
+                )
+    except OperationalError, TimeoutError:
+        raise ApiError(503, "database_unavailable") from None
     finally:
         request.state.engine = original_engine
-        intake.slot.release()
 
 
 @router.post(
