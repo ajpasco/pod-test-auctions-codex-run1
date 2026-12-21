@@ -28,27 +28,27 @@ MAX_PENDING_RESETS = 120
 _hasher = PasswordHash.recommended()
 
 
-def reset_email(value: str) -> str:
+async def request_reset(db: AsyncSession, value: str, origin: str, settings: Settings) -> None:
     if not value.strip():
         raise ApiError(422, "email_required", "email")
     try:
-        return normalized_email(value)
+        email = normalized_email(value)
     except ApiError:
         raise ApiError(422, "email_invalid", "email") from None
 
-
-async def request_reset(db: AsyncSession, email: str, origin: str, settings: Settings) -> None:
     if settings.seal_key is None:
         raise RuntimeError("Password reset sealing must be configured")
     key = fingerprint(email)
-    # Serialize admission across API processes, including address deduplication.
-    # Only reset intake uses this lock and its dedicated connection pool.
-    await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"{KIND}:intake", 0))))
+    # Serialize admission by address. The worker never takes this lock or
+    # touches admission state while issuing a token.
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"{KIND}:{key}", 0))))
     now = cast(datetime, await db.scalar(select(func.clock_timestamp())))
     address = (rate_limits.c.kind == KIND, rate_limits.c.key == key)
     if await db.scalar(select(rate_limits.c.key).where(*address, rate_limits.c.blocked_until > now)):
         return
 
+    # Serialize the capacity check with admission across all API processes.
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"{KIND}:intake", 0))))
     pending = await db.scalar(select(func.count()).select_from(password_reset_requests))
     if pending is not None and pending >= MAX_PENDING_RESETS:
         return

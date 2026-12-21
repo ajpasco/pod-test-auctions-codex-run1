@@ -246,12 +246,10 @@ def test_reset_intake_limits_database_access_before_checkout(
     opened = 0
 
     @asynccontextmanager
-    async def count_sessions(request, *, engine):
+    async def count_sessions(request):
         nonlocal opened
-        assert engine is request.state.reset_engine
-        assert engine is not request.state.engine
         opened += 1
-        async with original(request, engine=engine) as session:
+        async with original(request) as session:
             yield session
 
     monkeypatch.setattr(reset_router, "database_session", count_sessions)

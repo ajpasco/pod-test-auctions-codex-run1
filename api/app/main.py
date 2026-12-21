@@ -42,19 +42,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[dict[str, object]]:
     settings = load_settings("api")
     configure_telemetry(settings.sentry_dsn, settings.environment)
     engine = make_engine(settings.database_connect_args)
-    reset_engine = make_engine(settings.database_connect_args, pool_size=1, max_overflow=0)
     app.state.settings = settings
     app.state.engine = engine
     app.state.worker_stale = False
     try:
-        yield {
-            "engine": engine,
-            "sign_in_slots": CapacityLimiter(4),
-            "reset_engine": reset_engine,
-            "reset_intake": password_reset.ResetIntake(),
-        }
+        yield {"engine": engine, "sign_in_slots": CapacityLimiter(4)}
     finally:
-        await reset_engine.dispose()
         await engine.dispose()
 
 

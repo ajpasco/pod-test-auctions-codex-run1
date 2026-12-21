@@ -180,13 +180,6 @@ using `BACKUP_DB_ROOT_CERT`. Leave `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` uns
   dedicated R2 credentials and a Cloudflare API token that can read the bucket's
   public domain settings. See [backup and restore](docs/runbooks/backup.md).
 
-Apply a per-client rate limit at the public ingress for
-`POST /api/auth/password-reset` (start with five requests per minute per
-client IP, using the ingress's trusted client address). Keep the corresponding
-API endpoint reachable only through the web service, or apply the same policy
-to `POST /auth/password-reset` at its ingress. Budget one additional
-database connection per API replica for reset intake.
-
 ## Checks
 
 ```sh

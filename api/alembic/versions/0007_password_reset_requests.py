@@ -22,17 +22,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("LOCK TABLE password_reset_requests IN ACCESS EXCLUSIVE MODE")
-    op.execute(
-        """
-        DO $$
-        BEGIN
-            IF EXISTS (SELECT 1 FROM password_reset_requests) THEN
-                RAISE EXCEPTION 'Cannot downgrade with pending password reset requests'
-                    USING ERRCODE = 'object_not_in_prerequisite_state';
-            END IF;
-        END
-        $$;
-        """
-    )
     op.drop_table("password_reset_requests")
