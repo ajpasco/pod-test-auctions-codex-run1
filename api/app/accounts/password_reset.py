@@ -1,23 +1,29 @@
-from datetime import timedelta
+import asyncio
+from datetime import datetime, timedelta
 from secrets import token_urlsafe
+from typing import cast
 from uuid import uuid4
 
 from anyio import to_thread
+from cryptography.fernet import Fernet
 from pwdlib import PasswordHash
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from app.accounts.registration import normalized_email, validate_password
 from app.accounts.sessions import fingerprint
 from app.accounts.tokens import OPAQUE_TOKEN
-from app.db.domain import auth_tokens, sessions, users
+from app.db.domain import auth_tokens, password_reset_requests, rate_limits, sessions, users
 from app.errors import ApiError
-from app.notify.queue import enqueue_notification
+from app.notify.queue import delivery_transaction, enqueue_notification
 from app.notify.templates.reset_password import SUBJECT, reset_message
 from app.settings import Settings
+from app.telemetry import log_event, report_error
 
 KIND = "reset_password"
 LIFETIME = timedelta(hours=1)
+COOLDOWN = timedelta(minutes=5)
 _hasher = PasswordHash.recommended()
 
 
@@ -29,18 +35,97 @@ async def request_reset(db: AsyncSession, value: str, origin: str, settings: Set
     except ApiError:
         raise ApiError(422, "email_invalid", "email") from None
 
+    if settings.seal_key is None:
+        raise RuntimeError("Password reset sealing must be configured")
+    key = fingerprint(email)
+    # Serialize admission by address. The worker never takes this lock or
+    # touches admission state while issuing a token.
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"{KIND}:{key}", 0))))
+    now = cast(datetime, await db.scalar(select(func.clock_timestamp())))
+    address = (rate_limits.c.kind == KIND, rate_limits.c.key == key)
+    if await db.scalar(select(rate_limits.c.key).where(*address, rate_limits.c.blocked_until > now)):
+        return
+    await db.execute(
+        rate_limits.insert().values(
+            kind=KIND, key=key, window_start=now, count=1, blocked_until=now + COOLDOWN
+        )
+    )
+    await db.execute(
+        password_reset_requests.insert().values(
+            sealed_destination=settings.seal_key.encrypt(f"{email}\n{origin}".encode()).decode(),
+            created_at=now,
+        )
+    )
+    await db.commit()
+
+
+async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
+    if settings.seal_key is None:
+        raise RuntimeError("Password reset sealing must be configured")
+    requests = password_reset_requests
+    for _ in range(20):
+        async with delivery_transaction(engine) as db:
+            request = (
+                await db.execute(
+                    select(
+                        requests,
+                        (requests.c.created_at <= func.clock_timestamp() - LIFETIME).label("stale"),
+                    )
+                    .order_by(requests.c.id)
+                    .limit(1)
+                    .with_for_update(skip_locked=True, of=requests)
+                )
+            ).one_or_none()
+            if request is None:
+                return
+            if not request.stale:
+                destination = settings.seal_key.decrypt(request.sealed_destination.encode()).decode()
+                email, origin = destination.split("\n", 1)
+                await issue_reset(db, request.created_at, email, origin, settings.seal_key)
+            await db.execute(delete(requests).where(requests.c.id == request.id))
+
+
+async def scan_password_resets(engine: AsyncEngine, settings: Settings) -> None:
+    while True:
+        try:
+            await issue_pending_resets(engine, settings)
+        except OperationalError, TimeoutError:
+            log_event("password_reset_scan_stalled")
+            report_error("password_reset_scan_stalled")
+        await asyncio.sleep(5)
+
+
+async def issue_reset(
+    db: AsyncConnection,
+    created_at: datetime,
+    email: str,
+    origin: str,
+    seal_key: Fernet,
+) -> None:
     account = (
         await db.execute(
             select(users.c.id, users.c.email)
-            .where(func.lower(users.c.email) == email)
+            .where(func.lower(users.c.email) == email, users.c.created_at <= created_at)
             .with_for_update()
         )
     ).one_or_none()
     if account is None:
         return
 
-    if settings.seal_key is None:
-        raise RuntimeError("Password reset sealing must be configured")
+    # Check issuance time after locking the account. This also coalesces
+    # requests accumulated across several intake windows during worker downtime.
+    recent = await db.scalar(
+        select(auth_tokens.c.token_hash)
+        .where(
+            auth_tokens.c.user_id == account.id,
+            auth_tokens.c.kind == KIND,
+            auth_tokens.c.created_at > func.clock_timestamp() - COOLDOWN,
+        )
+        .limit(1)
+    )
+    if recent is not None:
+        return
+
     token = token_urlsafe(32)
     await db.execute(
         auth_tokens.insert().values(
@@ -52,7 +137,7 @@ async def request_reset(db: AsyncSession, value: str, origin: str, settings: Set
     )
     body, html = reset_message(origin, token, account.email)
     await enqueue_notification(
-        await db.connection(),
+        db,
         event_id=f"password-reset:{uuid4()}",
         recipient_key=fingerprint(email),
         kind=KIND,
@@ -61,9 +146,8 @@ async def request_reset(db: AsyncSession, value: str, origin: str, settings: Set
         body=body,
         html=html,
         user_id=account.id,
-        seal_key=settings.seal_key,
+        seal_key=seal_key,
     )
-    await db.commit()
 
 
 async def available_reset(db: AsyncSession, token: str, *, lock: bool = False) -> int:

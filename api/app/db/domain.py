@@ -95,6 +95,14 @@ auth_tokens = Table(
     ),
 )
 
+password_reset_requests = Table(
+    "password_reset_requests",
+    metadata,
+    identity(),
+    Column("sealed_destination", Text, nullable=False),
+    created_at(),
+)
+
 rate_limits = Table(
     "rate_limits",
     metadata,

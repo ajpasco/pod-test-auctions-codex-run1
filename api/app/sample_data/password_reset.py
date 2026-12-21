@@ -1,9 +1,15 @@
-"""Seed the disposable reset account and inspect its queued link locally."""
+"""Seed the disposable reset account and deliver its reset mail to the local sink."""
+
+import asyncio
+import json
 
 from sqlalchemy import Connection, select
 
+from app.accounts.password_reset import issue_pending_resets
 from app.db.domain import notifications, users
-from app.db.engine import make_sync_engine
+from app.db.engine import make_engine
+from app.notify.delivery import deliver_one
+from app.notify.provider import Delivery, DeliveryResult, LocalSink
 from app.sample_data.accounts import DEMO_ARGON2_DIGEST
 from app.sample_data.common import DEMO, database_time, put
 from app.settings import load_settings, require_developer_environment
@@ -23,27 +29,49 @@ def seed(db: Connection) -> None:
     )
 
 
-def main() -> None:
-    require_developer_environment()
-    settings = load_settings("api")
-    engine = make_sync_engine(settings.database_connect_args)
+class SampleResetSink(LocalSink):
+    message: Delivery | None = None
+
+    async def submit(self, message: Delivery) -> DeliveryResult:
+        result = await super().submit(message)
+        if result.status == "accepted":
+            self.message = message
+        return result
+
+
+async def deliver_sample_reset() -> Delivery:
+    settings = load_settings("worker")
+    engine = make_engine(settings.database_connect_args)
     try:
-        with engine.connect() as db:
-            sealed = db.scalar(
-                select(notifications.c.payload["sealed_body"].astext)
+        await issue_pending_resets(engine, settings)
+        async with engine.connect() as db:
+            notification_id = await db.scalar(
+                select(notifications.c.id)
                 .where(
                     notifications.c.kind == "reset_password",
                     notifications.c.payload["recipient"].astext == EMAIL,
+                    notifications.c.status == "pending",
                 )
                 .order_by(notifications.c.id.desc())
                 .limit(1)
             )
+        sink = SampleResetSink(engine)
+        if notification_id is not None:
+            await deliver_one(
+                engine, sink, notification_id=notification_id, seal_key=settings.seal_key
+            )
+        if sink.message is None:
+            raise SystemExit("No sample reset email was delivered to the local sink")
+        return sink.message
     finally:
-        engine.dispose()
-    if not sealed or settings.seal_key is None:
-        raise SystemExit("The sample reset link is unavailable in the pending queue")
-    body = settings.seal_key.decrypt(sealed.encode()).decode()
-    print(next(word for word in body.split() if word.startswith("http")))
+        await engine.dispose()
+
+
+def main() -> None:
+    require_developer_environment()
+    message = asyncio.run(deliver_sample_reset())
+    link = next(word for word in message.body.split() if word.startswith("http"))
+    print(json.dumps({"recipient": message.recipient, "link": link}))
 
 
 if __name__ == "__main__":
