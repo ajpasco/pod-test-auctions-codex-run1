@@ -48,7 +48,7 @@ filters records by that session's account. Use
 only one feature and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
 `payments`, `notifications`, `delivery`, `ratings`, `admin`, `sessions`,
-`verification`, `catalog`, `search` and `invites`.
+`verification`, `catalog`, `search`, `invites` and `password-reset`.
 
 To try catalog search, enter **Portland Oregon** to find the Porsche by its public
 location. Search **sample live catalog** and choose **Highest price** to browse
@@ -89,6 +89,18 @@ APP_ENV=development DATABASE_URL="$(bin/db development url)" \
 
 Open that URL and confirm to land signed in on Browse. For a fresh hosted
 environment, use the [first-admin runbook](docs/runbooks/first-admin.md).
+
+To walk password reset locally, start the web and API with the worker stopped.
+Run `bin/seed --feature password-reset`, choose **Forgot password?** on
+**Sign in**, and request a link for `demo-reset@lotline.invalid`. Read the
+queued sample link:
+
+```sh
+APP_ENV=development DATABASE_URL="$(bin/db development url)" \
+  bin/toolchain --uv-only uv run --directory api --locked python -m app.sample_data.password_reset
+```
+
+Open the link, save a new password and sign in with it.
 
 The Hasselblad lot is live for three days from its first seed. When it expires,
 run `bin/setup` and `bin/seed --feature sessions` in a fresh checkout, then

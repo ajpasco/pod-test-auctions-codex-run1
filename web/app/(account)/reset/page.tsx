@@ -1,1 +1,5 @@
-export { default } from "../../../components/FeatureUnavailable";
+import { ResetForm } from "../../../components/auth/ResetForm";
+
+export default function ResetPage() {
+  return <ResetForm />;
+}
