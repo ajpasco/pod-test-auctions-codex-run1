@@ -109,10 +109,17 @@ function LotContent({ lot, account, intent, id, overlay, header }: {
           </div>
         )}
         {account === "failed" && <LotRetry account />}
-        {live && account && account !== "failed" && (!account.email_confirmed || intent === "bid") && (
-          <p className="note" role="status">
-            {account.email_confirmed ? "You signed in to bid on this lot." : "Confirm your email before bidding or selling"}
-          </p>
+        {live && account && account !== "failed" && !account.email_confirmed && (
+          <>
+            <p className="note" role="status">Confirm your email before bidding or selling</p>
+            <div className="actions">
+              <Link className="button primary" href="/confirm-email">View confirmation instructions</Link>
+              <Link className="button" href="/sell">Sell an item</Link>
+            </div>
+          </>
+        )}
+        {live && account && account !== "failed" && account.email_confirmed && intent === "bid" && (
+          <p className="note" role="status">You signed in to bid on this lot.</p>
         )}
       </div>
       <div className="lot-description">
