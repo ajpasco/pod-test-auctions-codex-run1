@@ -8,6 +8,13 @@ import { browserTestSettings } from "../lib/env";
 test("an invitee can correct a mismatch and reach the confirmation gate", async ({ page }) => {
   await page.goto("/join?token=lotline-sample-invite");
   await expect(page.getByRole("heading", { name: "Join Lotline" })).toBeVisible();
+  for (const hint of ["2–30 letters, numbers or spaces.", "Use an email address up to 254 characters.", "12–128 characters."]) {
+    const hints = page.getByText(hint, { exact: true });
+    await expect(hints.first()).toBeVisible();
+    for (const fieldHint of await hints.all()) {
+      await expect.soft(fieldHint).toHaveCSS("font-weight", "650", { timeout: 1500 });
+    }
+  }
   await page.getByLabel("Display name").fill("Sample New Member");
   await page.getByLabel("Email", { exact: true }).fill("wrong@lotline.invalid");
   await page.getByLabel("Password", { exact: true }).fill("A sample password");
@@ -150,6 +157,21 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
     await page.getByRole("button", { name: "Confirm email" }).click();
     await expect(page).toHaveURL(/\/browse$/);
     await expect(page.getByRole("link", { name: "Account settings" }).first()).toBeVisible();
+    const header = page.locator("header");
+    const profile = header.getByRole("link", { name: "Account settings" });
+    const menu = header.getByText("Menu", { exact: true });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect.soft(profile).toHaveText("SN", { timeout: 1500 });
+    await expect(menu).toBeHidden();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(profile).toBeVisible();
+    await expect.soft(menu).toBeVisible({ timeout: 1500 });
+    if (await menu.isVisible()) {
+      await menu.click();
+      await expect(header.getByRole("navigation", { name: "Mobile marketplace" })
+        .getByRole("link", { name: "Browse", exact: true })).toBeVisible();
+    }
+    await expect(header.getByRole("button", { name: "Sign out" })).toHaveCount(0);
     const account = await page.request.get("/api/account");
     expect(await account.json()).toMatchObject({
       email: "demo-invite@lotline.invalid",
