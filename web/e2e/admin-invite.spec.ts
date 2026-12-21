@@ -134,3 +134,22 @@ test("editing only the address case preserves the submission ID", async ({ page 
   expect(submissions[0]).toMatch(/^[\da-f-]{36}$/);
   expect(submissions[1]).toBe(submissions[0]);
 });
+
+test("the invitation header links back to admin on desktop and mobile", async ({ page }) => {
+  await signIn(page, "admin");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/admin/invite");
+    const header = page.locator("header");
+    const profile = header.getByRole("link", { name: "Account settings" });
+    await expect(profile).toBeVisible();
+    await expect(profile).toHaveAttribute("href", "/admin");
+    if (width === 390) {
+      await header.getByText("Menu", { exact: true }).click();
+      await expect(header.getByRole("link", { name: "Admin", exact: true })).toBeVisible();
+    }
+    await header.getByRole("link", { name: "Lotline" }).click();
+    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page.getByRole("heading", { name: "Marketplace admin" })).toBeVisible();
+  }
+});
