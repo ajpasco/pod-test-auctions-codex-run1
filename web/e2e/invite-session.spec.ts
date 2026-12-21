@@ -10,6 +10,7 @@ async function signIn(page: Page, role: "admin" | "bidder") {
 
 test("invitation history and drafts require the current administrator", async ({ page, context }) => {
   const screenshots = "../.pod/screenshots/BUG-146";
+  const accessAlert = page.getByRole("main").getByRole("alert");
   await signIn(page, "admin");
 
   let releaseScripts!: () => void;
@@ -82,14 +83,14 @@ test("invitation history and drafts require the current administrator", async ({
     await expect.soft(page.getByLabel("Email")).toHaveCount(0, { timeout: 2_000 });
     await page.screenshot({ path: `${screenshots}/pending-account-check.png` });
     finishCheck();
-    await expect.soft(page.getByRole("alert")).toHaveText("That didn’t go through. Try again.", { timeout: 2_000 });
+    await expect.soft(accessAlert).toHaveText("That didn’t go through. Try again.", { timeout: 2_000 });
     await expect.soft(page.getByLabel("Email")).toHaveCount(0, { timeout: 2_000 });
   } finally {
     finishCheck();
     await page.unrouteAll({ behavior: "wait" });
   }
   await page.getByRole("button", { name: "Retry", exact: true }).click({ timeout: 2_000 });
-  await expect(page.getByRole("alert")).toHaveText("You don’t have access to this invitation page.");
+  await expect(accessAlert).toHaveText("You don’t have access to this invitation page.");
   await expect(page.getByLabel("Email")).toHaveCount(0);
   await page.screenshot({ path: `${screenshots}/account-denied.png` });
 });
