@@ -314,3 +314,76 @@ test("a fresh Watchlist entry supersedes an unwatch confirmed on this device", a
     }
   }
 });
+
+test("detail can reverse a watch confirmed after the overlay opens", async ({ page }) => {
+  await signIn(page, "seller");
+  const title = "1989 Porsche 911 Turbo";
+  const card = page.locator(".catalog-card").filter({ has: page.getByRole("link", { name: title }) });
+  const dialog = page.getByRole("dialog", { name: title });
+  let confirm!: () => void;
+  const delayed = new Promise<void>((resolve) => { confirm = resolve; });
+  await page.route("**/api/account/watchlist/*", async (route) => {
+    await delayed;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await card.getByRole("button", { name: `Watch ${title}` }).click();
+    await card.getByRole("link", { name: title }).click();
+    await expect(dialog.getByRole("button", { name: `Watch ${title}`, exact: true })).toBeDisabled();
+
+    let refresh!: () => void;
+    const held = new Promise<void>((resolve) => { refresh = resolve; });
+    await page.route((url) => url.searchParams.has("_rsc"), async (route) => {
+      await held;
+      await route.continue();
+    });
+    try {
+      confirm();
+      const reverse = dialog.getByRole("button", { name: `Unwatch ${title}`, exact: true });
+      await expect(reverse).toHaveAttribute("aria-pressed", "true");
+      const removed = page.waitForResponse((response) =>
+        response.url().includes("/api/account/watchlist/") && response.request().method() === "DELETE");
+      await reverse.click();
+      expect((await removed).ok()).toBe(true);
+      await expect(dialog.getByRole("button", { name: `Watch ${title}`, exact: true })).toBeEnabled();
+    } finally {
+      refresh();
+    }
+  } finally {
+    confirm();
+    await page.unrouteAll({ behavior: "wait" });
+    await page.goto("/watchlist");
+    await expect(page.getByRole("heading", { name: /^(Empty watchlist|Watchlist)$/ })).toBeVisible();
+    if (await page.getByRole("link", { name: title, exact: true }).count()) {
+      await page.getByRole("button", { name: `Unwatch ${title}`, exact: true }).click();
+    }
+    await expect(page.getByRole("heading", { name: "Empty watchlist" })).toBeVisible();
+  }
+});
+
+test("Browse and standalone detail allow retry after session verification fails", async ({ page }) => {
+  await signIn(page, "seller");
+  const title = "1989 Porsche 911 Turbo";
+  const card = page.locator(".catalog-card").filter({ has: page.getByRole("link", { name: title }) });
+  const href = (await card.getByRole("link", { name: title }).getAttribute("href"))!;
+  for (const path of ["/browse", href]) {
+    await page.route("**/api/account", (route) => route.fulfill({ status: 503 }), { times: 1 });
+    await page.goto(path);
+    await expect(page.locator("main").getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+    await expect(page.getByRole("button", { name: `Watch ${title}`, exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Retry account" }).click();
+    await expect(page.getByRole("button", { name: `Watch ${title}`, exact: true }).first()).toBeEnabled();
+  }
+});
+
+test("detail verifies a new session even when Browse was opened signed out", async ({ page, context }) => {
+  await page.goto("/browse");
+  const title = "1989 Porsche 911 Turbo";
+  const card = page.locator(".catalog-card").filter({ has: page.getByRole("link", { name: title }) });
+  await expect(card).toBeVisible();
+  const other = await context.newPage();
+  await signIn(other, "seller");
+  await card.getByRole("link", { name: title }).click();
+  const dialog = page.getByRole("dialog", { name: title });
+  await expect(dialog.getByRole("button", { name: `Watch ${title}`, exact: true })).toBeEnabled();
+});

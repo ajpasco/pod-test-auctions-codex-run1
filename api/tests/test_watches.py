@@ -81,3 +81,22 @@ def test_duplicate_writes_are_idempotent_and_latest_confirmed_state_is_persisted
             }
         finally:
             client.delete(path, headers=headers)
+
+
+def test_watchlist_returns_service_unavailable_when_session_lookup_fails() -> None:
+    from unittest.mock import patch
+
+    from sqlalchemy.exc import OperationalError, TimeoutError
+
+    path = f"/account/watchlist/{LIVE}"
+    with TestClient(app, base_url=ORIGIN) as client:
+        headers = sign_in(client, "bidder", BUYER)
+        for failure in (OperationalError(None, None, RuntimeError()), TimeoutError()):
+            with patch("app.dependencies.active_account", side_effect=failure):
+                responses = (
+                    client.get("/account/watchlist"),
+                    client.put(path, headers=headers),
+                    client.delete(path, headers=headers),
+                )
+                assert [result.status_code for result in responses] == [503, 503, 503]
+                assert all(result.json()["code"] == "database_unavailable" for result in responses)
