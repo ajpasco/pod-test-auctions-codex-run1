@@ -12,11 +12,11 @@ CatalogView = Literal["live", "ending_soon", "scheduled", "closed"]
 CatalogSort = Literal["ending_soon", "newest", "most_bids", "price_low", "price_high"]
 
 SORT_ORDER = {
-    "ending_soon": auctions.c.effective_end_at.asc(),
-    "newest": auctions.c.created_at.desc(),
-    "most_bids": auctions.c.bid_count.desc(),
-    "price_low": auctions.c.current_price_cents.asc(),
-    "price_high": auctions.c.current_price_cents.desc(),
+    "ending_soon": (auctions.c.effective_end_at, False),
+    "newest": (auctions.c.created_at, True),
+    "most_bids": (auctions.c.bid_count, True),
+    "price_low": (auctions.c.current_price_cents, False),
+    "price_high": (auctions.c.current_price_cents, True),
 }
 
 
@@ -61,8 +61,14 @@ class CatalogSearch:
     min_price_cents: int | None = None
     max_price_cents: int | None = None
 
-    def is_default(self) -> bool:
-        return self == CatalogSearch()
+    def is_unfiltered_live(self) -> bool:
+        return (
+            self.view == "live"
+            and not self.query
+            and self.category is None
+            and self.min_price_cents is None
+            and self.max_price_cents is None
+        )
 
     def conditions(self) -> list[ColumnElement[bool]]:
         now = func.now()

@@ -2,17 +2,18 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, useTransition, type ComponentProps, type FormEvent } from "react";
+import { useId, useRef, useState, useTransition, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { AccountBar } from "../auth/AccountBar";
 import { catalogHref, categories, readFilters, sorts, validateFilters, views, type FilterErrors, type Filters } from "./search";
 import styles from "./CatalogControls.module.css";
 
 type FieldName = keyof FilterErrors;
 
-function SearchField({ name, label, value, error }: {
+function SearchField({ name, label, value, onChange, error }: {
   name: FieldName;
   label: string;
   value: string;
+  onChange?: (value: string) => void;
   error?: string;
 }) {
   const id = useId();
@@ -26,7 +27,9 @@ function SearchField({ name, label, value, error }: {
         type={textSearch ? "search" : "text"}
         inputMode={textSearch ? "search" : "decimal"}
         placeholder={textSearch ? "Search auctions" : undefined}
-        defaultValue={value}
+        defaultValue={onChange ? undefined : value}
+        value={onChange ? value : undefined}
+        onChange={onChange && ((event) => onChange(event.currentTarget.value))}
         aria-invalid={Boolean(error)}
         aria-describedby={`${id}-message`}
       />
@@ -37,21 +40,29 @@ function SearchField({ name, label, value, error }: {
   );
 }
 
-export function CatalogControls({ account, filters, applied, initialErrors }: {
+export function CatalogControls({ account, filters, applied, initialErrors, heading, beforeHeading }: {
   account: ComponentProps<typeof AccountBar>;
   filters: Filters;
   applied: Filters;
   initialErrors: FilterErrors;
+  heading?: string;
+  beforeHeading?: ReactNode;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState(initialErrors);
-  const [open, setOpen] = useState(Object.keys(initialErrors).length > 0);
+  const [query, setQuery] = useState(filters.query);
+  const [open, setOpen] = useState<boolean | null>(null);
+  const invalid = Object.keys(initialErrors).length > 0;
+  const mobileOpen = open ?? invalid;
+  const desktopOpen = open ?? (invalid || Boolean(filters.query || filters.category || filters.minPrice || filters.maxPrice));
   const [pending, startTransition] = useTransition();
   const formId = useId();
+  const headerSearchId = useId();
   const categoryId = useId();
   const sortId = useId();
   const form = useRef<HTMLFormElement>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
+  const mobileToggle = useRef<HTMLButtonElement>(null);
+  const desktopToggle = useRef<HTMLButtonElement>(null);
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -62,7 +73,10 @@ export function CatalogControls({ account, filters, applied, initialErrors }: {
     setErrors(fieldErrors);
     const firstError = Object.keys(fieldErrors)[0];
     if (firstError) {
-      (event.currentTarget.elements.namedItem(firstError) as HTMLInputElement | null)?.focus();
+      setOpen(true);
+      requestAnimationFrame(() => {
+        (form.current?.elements.namedItem(firstError) as HTMLInputElement | null)?.focus();
+      });
       return;
     }
     startTransition(() => router.push(catalogHref(next), { scroll: false }));
@@ -71,29 +85,50 @@ export function CatalogControls({ account, filters, applied, initialErrors }: {
   return (
     <>
       <AccountBar {...account} catalogTools={
-        <button className={`icon-button ${styles.toggle}`} type="button" ref={toggle}
-          aria-label="Search and filters" aria-expanded={open} aria-controls={formId}
-          onClick={() => {
-            setOpen(!open);
-            if (!open) requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("input[type=search]")?.focus());
-          }}
-        >
-          <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" />
-          </svg>
-        </button>
+        <>
+          <form className={`catalog-search field ${styles.headerSearch}`} role="search"
+            aria-busy={pending}
+            onSubmit={(event) => {
+              event.preventDefault();
+              form.current?.requestSubmit();
+            }}>
+            <label htmlFor={headerSearchId}>Search auctions (optional)</label>
+            <input id={headerSearchId} type="search" placeholder="Search auctions" title="Up to 100 characters"
+              value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+          </form>
+          <button className={`icon-button ${styles.mobileToggle}`} type="button" ref={mobileToggle}
+            aria-label="Search and filters" aria-expanded={mobileOpen} aria-controls={formId}
+            onClick={() => {
+              setOpen(!mobileOpen);
+              if (!mobileOpen) requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("input[type=search]")?.focus());
+            }}
+          >
+            <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" />
+            </svg>
+          </button>
+        </>
       } />
-      <form className={`toolbar ${styles.form}`} data-open={open} id={formId} ref={form}
+      {beforeHeading}
+      <div className="catalog-heading">
+        {heading && <h2>{heading}</h2>}
+        <button className={styles.desktopToggle} type="button" ref={desktopToggle}
+          aria-expanded={desktopOpen} aria-controls={formId}
+          onClick={() => setOpen(!desktopOpen)}>Filters</button>
+      </div>
+      <form className={`toolbar ${styles.form}`} data-desktop-open={desktopOpen} data-mobile-open={mobileOpen}
+        id={formId} ref={form}
         action="/browse" onSubmit={apply} aria-busy={pending}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && open && toggle.current?.getClientRects().length) {
+          if (event.key === "Escape") {
             setOpen(false);
-            toggle.current.focus();
+            const toggle = mobileToggle.current?.getClientRects().length ? mobileToggle : desktopToggle;
+            toggle.current?.focus();
           }
         }}
       >
         <input type="hidden" name="view" value={filters.view} />
-        <SearchField name="query" label="Search lots (optional)" value={filters.query} error={errors.query} />
+        <SearchField name="query" label="Search lots (optional)" value={query} onChange={setQuery} error={errors.query} />
         <div className={`field ${styles.field}`}>
           <label htmlFor={categoryId}>Category (optional)</label>
           <select id={categoryId} name="category" defaultValue={filters.category}>
@@ -113,6 +148,7 @@ export function CatalogControls({ account, filters, applied, initialErrors }: {
           <button className="primary" type="submit" disabled={pending}>{pending ? "Applying…" : "Apply filters"}</button>
           <Link className="button" href="/browse" onClick={() => {
             form.current?.reset();
+            setQuery("");
             setErrors({});
             setOpen(false);
           }}>Clear filters</Link>

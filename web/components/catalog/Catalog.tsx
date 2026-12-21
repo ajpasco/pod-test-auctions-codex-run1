@@ -37,38 +37,40 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
   return (
     <main>
       <section className="page catalog-page" aria-label="Browse">
-        <CatalogControls
-          key={catalogHref(filters, page)}
-          account={{
-            signedIn: account !== null,
-            canInvite: account !== "unavailable" && account?.is_admin,
-            catalogPage: page,
-          }}
-          filters={filters}
-          applied={applied}
-          initialErrors={errors}
-        />
         <h1 className="sr-only">Browse</h1>
-        {data && account === "unavailable" && <CatalogRetry accountOnly />}
-        {data ? (
-          <Clock>
-            {featured.length > 0 && <FeaturedLots lots={featured} />}
-            <div className="catalog-heading">
-              <h2>{page > 1 ? `${heading} · Page ${page}` : heading}</h2>
-            </div>
-            {data.items.length === 0 ? (
-              <p>No auctions match. Try fewer words or another category.</p>
-            ) : (
-              <div className="grid">{data.items.map((lot) => <LotCard key={lot.auction_id} lot={lot} />)}</div>
-            )}
-            {(page > 1 || data.has_more) && (
-              <nav className="actions pagination" aria-label="Catalog pages">
-                {page > 1 && <Link className="button" rel="prev" href={catalogHref(applied, page - 1)} prefetch={false}>Previous page</Link>}
-                {data.has_more && <Link className="button" rel="next" href={catalogHref(applied, page + 1)} prefetch={false}>Next page</Link>}
-              </nav>
-            )}
-          </Clock>
-        ) : <CatalogRetry />}
+        <Clock>
+          <CatalogControls
+            key={catalogHref(filters, page)}
+            account={{
+              signedIn: account !== null,
+              canInvite: account !== "unavailable" && account?.is_admin,
+              catalogPage: page,
+            }}
+            filters={filters}
+            applied={applied}
+            initialErrors={errors}
+            heading={data ? (page > 1 ? `${heading} · Page ${page}` : heading) : undefined}
+            beforeHeading={<>
+              {data && account === "unavailable" && <CatalogRetry accountOnly />}
+              {featured.length > 0 && <FeaturedLots lots={featured} />}
+            </>}
+          />
+          {data ? (
+            <>
+              {data.items.length === 0 ? (
+                <p>No auctions match. Try fewer words or another category.</p>
+              ) : (
+                <div className="grid">{data.items.map((lot) => <LotCard key={lot.auction_id} lot={lot} />)}</div>
+              )}
+              {(page > 1 || data.has_more) && (
+                <nav className="actions pagination" aria-label="Catalog pages">
+                  {page > 1 && <Link className="button" rel="prev" href={catalogHref(applied, page - 1)} prefetch={false}>Previous page</Link>}
+                  {data.has_more && <Link className="button" rel="next" href={catalogHref(applied, page + 1)} prefetch={false}>Next page</Link>}
+                </nav>
+              )}
+            </>
+          ) : <CatalogRetry />}
+        </Clock>
       </section>
       {children}
     </main>

@@ -1,5 +1,13 @@
-.toggle {
+.mobileToggle {
   display: none;
+}
+
+.desktopToggle {
+  margin-inline-start: auto;
+}
+
+.headerSearch {
+  font-size: var(--small);
 }
 
 .form:global(.toolbar) {
@@ -26,13 +34,20 @@
   }
 }
 
+@media (min-width: 741px) {
+  .form:global(.toolbar)[data-desktop-open="false"] {
+    display: none;
+  }
+}
+
 @media (max-width: 740px) {
-  .toggle {
+  .mobileToggle {
     display: inline-flex;
     flex: none;
   }
 
-  .form:global(.toolbar)[data-open="false"] {
+  .desktopToggle,
+  .form:global(.toolbar)[data-mobile-open="false"] {
     display: none;
   }
 

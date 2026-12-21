@@ -1,4 +1,4 @@
-from sqlalchemy import literal, select
+from sqlalchemy import asc, desc, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auctions.search import SORT_ORDER, CatalogSearch
@@ -37,31 +37,31 @@ async def read_catalog(
         .select_from(auctions.join(listings, auctions.c.listing_id == listings.c.id))
         .where(*search.conditions())
     )
+    sort_column, descending = SORT_ORDER[search.sort]
+    order = desc if descending else asc
     page_rows = (
         matching.add_columns(literal(False).label("featured"))
-        .order_by(SORT_ORDER[search.sort], auctions.c.id)
+        .order_by(order(sort_column), auctions.c.id)
         .offset((page - 1) * PAGE_SIZE)
         .limit(PAGE_SIZE + 1)
     )
-    if page != 1 or not search.is_default():
+    if page != 1 or not search.is_unfiltered_live():
         rows = (await session.execute(page_rows)).mappings().all()
         return [dict(row) for row in rows[:PAGE_SIZE]], [], len(rows) > PAGE_SIZE
 
     featured_rows = (
-        matching.add_columns(literal(True).label("featured"))
+        matching.add_columns(literal(True).label("featured"), sort_column.label("sort_value"))
         .where(cover_photo.is_not(None))
         .order_by(auctions.c.current_price_cents.desc(), auctions.c.id)
         .limit(FEATURED_SIZE)
         .subquery()
     )
     # A single statement uses one MVCC snapshot for the grid and carousel.
-    statement = select(page_rows.subquery()).union_all(select(featured_rows)).subquery()
-    query = select(statement)
+    grid = page_rows.add_columns(sort_column.label("sort_value")).subquery()
+    statement = select(grid).union_all(select(featured_rows)).subquery()
+    query = select(statement).order_by(order(statement.c.sort_value), statement.c.auction_id)
     rows = (await session.execute(query)).mappings().all()
-    items = sorted(
-        (row for row in rows if not row["featured"]),
-        key=lambda row: (row["effective_end_at"], row["auction_id"]),
-    )
+    items = [row for row in rows if not row["featured"]]
     featured = sorted(
         (row for row in rows if row["featured"]),
         key=lambda row: (-row["price_cents"], row["auction_id"]),
