@@ -112,3 +112,48 @@ def test_actions_sharing_a_timestamp_have_stable_order(client: TestClient, db: C
         assert result[0]["created_at"] == result[1]["created_at"]
         assert [entry["id"] for entry in result[:2]] == sorted(ids, reverse=True)
         assert len({entry["id"] for entry in result}) == len(result)
+
+
+def test_cursor_keeps_timestamp_ties_across_pages_after_insert(
+    client: TestClient, db: Connection
+) -> None:
+    def append(count: int) -> list[int]:
+        ids = list(
+            db.execute(
+                text(
+                    "INSERT INTO admin_actions (admin_id, action, target_kind, target_id, "
+                    "reason, outcome, created_at) "
+                    "SELECT 1000003, 'suspend_account', 'account', 1000002, "
+                    "'Cursor review', 'suspended', '2100-01-01T00:00:00Z' "
+                    "FROM generate_series(1, :count) RETURNING id"
+                ),
+                {"count": count},
+            ).scalars()
+        )
+        db.commit()
+        return ids
+
+    def read(**params: str) -> tuple[list[int], dict[str, str | None]]:
+        response = client.get(PATH, headers=headers, params=params)
+        assert response.status_code == 200
+        payload = response.json()
+        return [row["id"] for row in payload["items"]], payload
+
+    ids = sorted(append(52), reverse=True)
+    headers = sign_in(client, "admin")
+    first, first_page = read()
+    assert first == ids[:50]
+    assert first_page["newer_than"] is None
+    older_than = first_page["older_than"]
+    assert older_than
+
+    inserted = append(1)[0]
+    second, second_page = read(older_than=older_than)
+    assert second[:2] == ids[50:]
+    assert not set(first).intersection(second)
+    assert inserted not in second
+    newer_than = second_page["newer_than"]
+    assert newer_than
+    previous, previous_page = read(newer_than=newer_than)
+    assert previous == first
+    assert previous_page["newer_than"]
