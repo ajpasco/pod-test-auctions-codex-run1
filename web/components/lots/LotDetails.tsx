@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 import { readPublicLot } from "../../lib/api";
 import { webSettings } from "../../lib/env";
 import { formatUsd } from "../../lib/format";
@@ -35,9 +36,9 @@ export async function LotDetails({ params, searchParams, overlay = false }: LotP
   ]);
   if (!lot && !overlay) notFound();
 
-  const header = <AccountBar signedIn={account !== null} />;
+  const header = <AccountBar signedIn={account === "failed" ? null : account !== null} />;
   const content = lot === "failed" ? <LotRetry /> : lot === null ? <LotUnavailable overlay /> : (
-    <LotContent key={id} lot={lot} id={id} account={account} intent={intent} overlay={overlay} />
+    <LotContent key={id} lot={lot} id={id} account={account} intent={intent} overlay={overlay} header={header} />
   );
   if (overlay) {
     return (
@@ -56,12 +57,13 @@ export async function LotDetails({ params, searchParams, overlay = false }: LotP
   );
 }
 
-function LotContent({ lot, account, intent, id, overlay }: {
+function LotContent({ lot, account, intent, id, overlay, header }: {
   lot: NonNullable<Awaited<ReturnType<typeof readPublicLot>>>;
   account: Awaited<ReturnType<typeof currentAccount>> | "failed";
   intent: string | string[] | undefined;
   id: string;
   overlay: boolean;
+  header: ReactNode;
 }) {
   const status = lot.status;
   const live = status === "live" && Date.parse(lot.effective_end_at) > Date.parse(lot.observed_at);
@@ -75,7 +77,7 @@ function LotContent({ lot, account, intent, id, overlay }: {
     : null;
   return (
     <div className={`lot listing-preview ${styles.detail}`}>
-      <LotGallery photos={lot.photo_urls} title={lot.title} header={<AccountBar signedIn={account !== null} />} />
+      <LotGallery photos={lot.photo_urls} title={lot.title} header={header} />
       <div className="lot-bidding">
         <p className="caps">
           <strong className={live ? "good" : status === "cancelled" ? "warn" : undefined}>

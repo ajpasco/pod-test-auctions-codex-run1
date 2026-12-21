@@ -5,7 +5,7 @@ import { SignOutButton } from "./SignOutButton";
 const verificationEnabled = featureMenu.some(({ href, enabled }) => href === "/verify" && enabled);
 
 export function AccountBar({ signedIn, catalogPage, adminInitials, canInvite = false, onInvite }: {
-  signedIn: boolean;
+  signedIn: boolean | null;
   catalogPage?: number;
   adminInitials?: string;
   canInvite?: boolean;
@@ -18,15 +18,17 @@ export function AccountBar({ signedIn, catalogPage, adminInitials, canInvite = f
         <>
           <Link href="/browse" aria-current={catalogPage === 1 ? "page" : undefined}>Browse</Link>
           {verificationEnabled && <Link href="/verify">Verify a bid</Link>}
-          {/* Load private settings through a fresh document request. */}
-          {signedIn && <a href="/settings">Account settings</a>}
+          {signedIn && (
+            // eslint-disable-next-line @next/next/no-html-link-for-pages -- Load private settings through a fresh document request.
+            <a href="/settings">Account settings</a>
+          )}
         </>
       )}
       {canInvite && <Link href="/admin/invite" onNavigate={onInvite && ((event) => {
         event.preventDefault();
         onInvite();
       })}>Invite a user</Link>}
-      {!signedIn && <Link href="/sign-in">Sign in</Link>}
+      {signedIn === false && <Link href="/sign-in">Sign in</Link>}
     </>
   );
 

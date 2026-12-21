@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import WebSocket
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app.auctions.public import public_lot
 from app.dependencies import Database
@@ -63,7 +64,7 @@ async def auction(auction_id: int, db: Database) -> PublicAuction:
     if 0 < auction_id <= 2**63 - 1:
         try:
             lot = await public_lot(db, auction_id)
-        except OperationalError:
+        except OperationalError, PoolTimeout:
             raise ApiError(503, "database_unavailable") from None
         if lot is not None:
             return PublicAuction.model_validate(lot)

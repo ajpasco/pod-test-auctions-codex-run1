@@ -63,7 +63,10 @@ export function EmailPreferences({ account, initials, initial, expectedAccount, 
         <div className="panel">
           <h1 tabIndex={-1} ref={confirmation}>Preferences saved</h1>
           <p className="note good" role="status">Your email preferences were updated.</p>
-          <div className="actions"><a className="button" href="/settings">Back to settings</a></div>
+          <div className="actions">
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Reload the saved preferences from the server. */}
+            <a className="button" href="/settings">Back to settings</a>
+          </div>
         </div>
       </>
     );
