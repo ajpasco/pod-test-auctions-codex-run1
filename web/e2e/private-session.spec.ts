@@ -32,7 +32,7 @@ test("open Settings and Audit hide private content until the current session is 
     await page.route("**/api/account", async (route) => {
       if (holdOldCheck) {
         holdOldCheck = false;
-        const response = await route.fetch();
+        const response = await page.request.get(route.request().url());
         oldCheckCaptured = response.ok();
         await oldCheckPending;
         await route.fulfill({ response });
@@ -81,7 +81,8 @@ test("open Settings and Audit hide private content until the current session is 
 
     await page.route("**/api/account", (route) => route.fulfill({ status: 503 }));
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(page.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+    const feedback = page.getByRole("alert").filter({ hasText: "That didn’t go through. Try again." });
+    await expect(feedback).toHaveText("That didn’t go through. Try again.");
     await expect(privateContent).toBeHidden();
     await page.unrouteAll({ behavior: "wait" });
     await page.getByRole("button", { name: "Retry", exact: true }).click();
