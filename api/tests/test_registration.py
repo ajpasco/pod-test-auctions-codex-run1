@@ -116,6 +116,8 @@ def test_registration_and_email_confirmation(db: Connection) -> None:
         for path, body in actions.items():
             eligible = client.post(path, json=body, headers=HEADERS)
             assert eligible.status_code not in (401, 403)
+            assert eligible.status_code == 501
+            assert eligible.json()["code"] == "feature_unavailable"
         client.cookies.clear()
         assert client.post(CONFIRM, json={"token": token}, headers=HEADERS).status_code == 404
         assert client.get("/account").status_code == 401
