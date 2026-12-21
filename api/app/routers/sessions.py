@@ -1,7 +1,5 @@
 import re
-from typing import cast
 
-from anyio import CapacityLimiter
 from fastapi import APIRouter, Request, Response
 from pydantic import AnyHttpUrl, ValidationError
 
@@ -13,6 +11,7 @@ from app.dependencies import (
     RuntimeSettings,
     database_session,
     session_token,
+    sign_in_slots,
 )
 from app.errors import ApiError, Problem
 from app.routers.accounts import PrivateAccount, SignIn, normalized_email
@@ -63,8 +62,7 @@ async def create_session(
         raise ApiError(415, "invalid_input")
 
     # Keep queued sign-ins out of the shared database pool.
-    slots = cast(CapacityLimiter, request.app.state.sign_in_slots)
-    async with slots, database_session(request) as db:
+    async with sign_in_slots(request), database_session(request) as db:
         account, token = await sign_in(db, email, payload.password, session_token(request))
     set_session_cookie(response, token)
     return PrivateAccount.model_validate(dict(account))

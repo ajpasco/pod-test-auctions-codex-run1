@@ -79,7 +79,7 @@ the worker stopped. Run `bin/seed --feature accounts` and open
 
 ```sh
 APP_ENV=development DATABASE_URL="$(bin/db development url)" \
-  uv run --directory api --locked python -m app.sample_data.registration
+  bin/toolchain --uv-only uv run --directory api --locked python -m app.sample_data.registration
 ```
 
 Open that URL and confirm to land signed in on Browse. For a fresh hosted

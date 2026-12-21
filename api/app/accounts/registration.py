@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import cast
 
 from anyio import to_thread
+from cryptography.fernet import Fernet
 from pwdlib import PasswordHash
 from sqlalchemy import RowMapping, func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -114,11 +115,22 @@ async def register(
     user_id = account["id"]
     if settings.seal_key is None:
         raise RuntimeError("Confirmation sealing must be configured")
+    await queue_confirmation(
+        db, user_id, email, origin, settings.seal_key, f"confirm-email:{user_id}"
+    )
+    token = await create_marketplace_session(db, user_id, previous)
+    await db.commit()
+    return account, token
+
+
+async def queue_confirmation(
+    db: AsyncSession, user_id: int, email: str, origin: str, seal_key: Fernet, event_id: str
+) -> None:
     confirmation = await issue_confirmation(db, user_id)
     body, html = confirmation_message(origin, confirmation, email)
     await enqueue_notification(
         await db.connection(),
-        event_id=f"confirm-email:{user_id}",
+        event_id=event_id,
         recipient_key=fingerprint(email),
         kind="confirm_email",
         subject=SUBJECT,
@@ -126,11 +138,8 @@ async def register(
         body=body,
         html=html,
         user_id=user_id,
-        seal_key=settings.seal_key,
+        seal_key=seal_key,
     )
-    token = await create_marketplace_session(db, user_id, previous)
-    await db.commit()
-    return account, token
 
 
 async def confirm_email(

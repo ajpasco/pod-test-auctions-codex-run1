@@ -1,11 +1,14 @@
-from typing import cast
-
-from anyio import CapacityLimiter
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
 from app.accounts import registration
-from app.dependencies import Database, RuntimeSettings, database_session, session_token
+from app.dependencies import (
+    Database,
+    RuntimeSettings,
+    database_session,
+    session_token,
+    sign_in_slots,
+)
 from app.errors import ApiError, Problem
 from app.routers.accounts import PrivateAccount
 from app.routers.sessions import check_csrf, set_session_cookie
@@ -49,8 +52,7 @@ async def register(
     payload: Register, request: Request, response: Response, settings: RuntimeSettings
 ) -> PrivateAccount:
     validate_request(request, settings)
-    slots = cast(CapacityLimiter, request.app.state.sign_in_slots)
-    async with slots, database_session(request) as db:
+    async with sign_in_slots(request), database_session(request) as db:
         account, token = await registration.register(
             db,
             payload.invite_token,

@@ -168,17 +168,24 @@ export async function signOut() {
   await request("/api/auth/sign-out", { method: "POST", headers: { [csrfHeader]: "1" } });
 }
 
-export async function readAccount(origin: URL, session: string): Promise<Account | null> {
+async function requestAccount(path: string | URL, options: RequestInit, signal?: AbortSignal): Promise<Account | null> {
   try {
-    const result = await request(new URL("account", origin), {
-      headers: { Cookie: `${sessionCookieName}=${session}` },
-      redirect: "error",
-    });
+    const result = await request(path, { ...options, redirect: "error" }, signal);
     return await result.json() as Account;
   } catch (error) {
     if (error instanceof ApiRequestError && error.status === 401) return null;
     throw error;
   }
+}
+
+export function readAccount(origin: URL, session: string) {
+  return requestAccount(new URL("account", origin), {
+    headers: { Cookie: `${sessionCookieName}=${session}` },
+  });
+}
+
+export function readBrowserAccount(signal: AbortSignal) {
+  return requestAccount("/api/account", {}, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
 }
 
 export async function readPublicLot(origin: URL, id: string) {
