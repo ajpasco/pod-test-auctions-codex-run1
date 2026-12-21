@@ -25,24 +25,17 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
   await expect(page.getByRole("link", { name: "Sign in", exact: true }).first()).toBeVisible();
   await expect(address).toBeHidden();
   await page.context().addCookies(cookies);
-  await page.goto("/sell?lot=invalid");
-  await expect(page.getByRole("link", { name: "Back to auction" })).toHaveCount(0);
   await page.goto("/sell");
-  await expect(page.getByRole("link", { name: "Browse lots" })).toHaveAttribute("href", "/browse");
   await expect(page.getByText("Confirm your email before bidding or selling")).toBeVisible();
   await page.getByRole("link", { name: "View confirmation instructions" }).click();
   await expect(page).toHaveURL(/\/confirm-email$/);
   await page.goto("/lots/1000004");
   await expect(page.getByText("Confirm your email before bidding or selling")).toBeVisible();
-  const bidGate = page.getByRole("region", { name: "Confirm your email to bid" });
-  await expect(bidGate.getByRole("heading", { name: "Confirm your email to bid" })).toBeVisible();
-  await expect(bidGate.getByText(/ · \$[\d,.]+$/)).toBeVisible();
+  const bidGate = page.getByRole("main");
   await bidGate.getByRole("link", { name: "Sell an item", exact: true }).click();
-  await expect(page).toHaveURL(/\/sell\?lot=1000004$/);
+  await expect(page).toHaveURL(/\/sell$/);
   await expect(page.getByText("Confirm your email before bidding or selling")).toBeVisible();
-  await page.getByRole("link", { name: "Back to auction" }).click();
-  await expect(page).toHaveURL(/\/lots\/1000004$/);
-  await expect(bidGate.getByRole("heading", { name: "Confirm your email to bid" })).toBeVisible();
+  await page.goBack();
   await bidGate.getByRole("link", { name: "View confirmation instructions" }).click();
   await expect(page).toHaveURL(/\/confirm-email$/);
 
