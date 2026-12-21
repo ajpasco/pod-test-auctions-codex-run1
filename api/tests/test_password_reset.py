@@ -290,6 +290,90 @@ def test_downgrade_refuses_pending_password_resets(scratch_database: psycopg.Con
     assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0006",)
 
 
+@pytest.mark.parametrize("expired", [False, True], ids=["key-restored", "request-expired"])
+def test_reset_quarantine_retries_until_request_expires(
+    db: Connection, monkeypatch: pytest.MonkeyPatch, expired: bool
+) -> None:
+    from dataclasses import replace
+
+    from cryptography.fernet import Fernet
+
+    from app import settings
+    from app.accounts import password_reset
+
+    monkeypatch.setattr(password_reset, "MAX_PENDING_RESETS", 1)
+    first = invitation(db)
+    later = invitation(db)
+    with TestClient(app) as client:
+        for form in (first, later):
+            assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        response = client.post(REQUEST, json={"email": first["email"]}, headers=HEADERS)
+        assert response.status_code == 204
+        wrong_key = replace(settings.load_settings("worker"), seal_key=Fernet(Fernet.generate_key()))
+        with monkeypatch.context() as worker:
+            worker.setattr(settings, "load_settings", lambda role: wrong_key)
+            issue_requests()
+        assert queued(db, first["email"]) == []
+        assert db.scalar(text("SELECT retry_at > now() FROM password_reset_requests")) is True
+
+        response = client.post(REQUEST, json={"email": later["email"]}, headers=HEADERS)
+        assert response.status_code == 204
+        issue_requests()
+        assert len(queued(db, later["email"])) == 1
+        assert queued(db, first["email"]) == []
+
+        if expired:
+            db.execute(
+                text("UPDATE password_reset_requests SET created_at = now() - interval '1 hour'")
+            )
+        else:
+            db.execute(text("UPDATE password_reset_requests SET retry_at = now()"))
+        db.commit()
+        issue_requests()
+        issue_requests()
+        assert db.scalar(text("SELECT count(*) FROM password_reset_requests")) == 0
+        if expired:
+            assert queued(db, first["email"]) == []
+        else:
+            [message] = queued(db, first["email"])
+            response = client.post(CHECK, json={"token": link_token(message)}, headers=HEADERS)
+            assert response.status_code == 204
+
+
+def test_reset_scan_reserves_first_attempts_when_retries_fill_a_batch(
+    scratch_database: psycopg.Connection, db: Connection
+) -> None:
+    from app.accounts.password_reset import SCAN_BATCH_SIZE
+    from app.settings import load_settings
+
+    key = load_settings("worker").seal_key
+    assert key is not None
+    sealed = key.encrypt(b"unknown@lotline.invalid\nhttps://testserver").decode()
+    scratch_database.execute(
+        "INSERT INTO password_reset_requests (sealed_destination, created_at, retry_at) "
+        "SELECT %s, now() - interval '2 minutes', now() - interval '1 minute' "
+        "FROM generate_series(1, %s)",
+        (sealed, SCAN_BATCH_SIZE),
+    )
+    form = invitation(db)
+    with TestClient(app) as client:
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        response = client.post(REQUEST, json={"email": form["email"]}, headers=HEADERS)
+        assert response.status_code == 204
+    scratch_database.execute(
+        "INSERT INTO password_reset_requests (sealed_destination) "
+        "SELECT %s FROM generate_series(1, %s)",
+        (sealed, SCAN_BATCH_SIZE - 1),
+    )
+
+    issue_requests()
+
+    assert len(queued(db, form["email"])) == 1
+    assert scratch_database.execute(
+        "SELECT retry_at IS NOT NULL, count(*) FROM password_reset_requests GROUP BY 1 ORDER BY 1"
+    ).fetchall() == [(False, SCAN_BATCH_SIZE // 2), (True, SCAN_BATCH_SIZE // 2)]
+
+
 def test_reset_intake_keeps_shared_capacity_available_for_other_clients(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
