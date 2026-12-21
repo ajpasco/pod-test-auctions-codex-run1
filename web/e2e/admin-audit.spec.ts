@@ -145,6 +145,10 @@ test("the invite confirmation opens the audit log on desktop and phone", async (
     await page.getByLabel("Email").fill(recipient);
     await page.getByRole("button", { name: "Send invitation" }).click();
     await expect(page.getByRole("heading", { name: "Invite sent" })).toBeVisible();
+    const header = page.locator("header");
+    if (width === 390) await header.locator("summary").click();
+    await expect(header.getByRole("link", { name: "Invite", exact: true })).toBeVisible();
+    if (width === 390) await header.locator("summary").click();
     const openAudit = page.getByRole("link", { name: "View admin log", exact: true });
     await expect(openAudit).toBeVisible();
     await openAudit.click();
@@ -155,4 +159,23 @@ test("the invite confirmation opens the audit log on desktop and phone", async (
     if (width === 390) await page.locator("header summary").click();
     await expect(page.locator("header").getByRole("link", { name: "Invite", exact: true })).toBeVisible();
   }
+});
+
+test("the audit distinguishes two invitations sent to the same address", async ({ page }) => {
+  await signIn(page, "admin");
+  await page.goto("/admin/invite");
+  const recipient = `repeat-audit-${crypto.randomUUID()}@example.com`;
+  for (let index = 0; index < 2; index++) {
+    await page.getByLabel("Email").fill(recipient);
+    await page.getByRole("button", { name: "Send invitation" }).click();
+    await expect(page.getByRole("heading", { name: "Invite sent" })).toBeVisible();
+    if (index === 0) await page.getByRole("button", { name: "Send another invitation" }).click();
+  }
+  await page.getByRole("link", { name: "View admin log" }).click();
+  const entries = page.getByRole("listitem").filter({ hasText: recipient });
+  await expect(entries).toHaveCount(2);
+  await expect(entries.nth(0)).toContainText(/Invitation #\d+/);
+  await expect(entries.nth(1)).toContainText(/Invitation #\d+/);
+  const ids = (await entries.allTextContents()).map((entry) => entry.match(/Invitation #(\d+)/)?.[1]);
+  expect(new Set(ids).size).toBe(2);
 });

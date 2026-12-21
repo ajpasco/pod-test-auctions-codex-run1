@@ -1,12 +1,19 @@
+import subprocess
+import sys
 from collections.abc import Iterator
+from urllib.parse import urlsplit
+from uuid import uuid4
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg import sql
 from sqlalchemy import Connection, text
 from sqlalchemy.exc import DBAPIError
 
 from app.db.engine import make_sync_engine
 from app.main import app
+from app.sample_data import seed_features
 from app.settings import load_settings
 
 PATH = "/admin/actions"
@@ -27,6 +34,32 @@ def db() -> Iterator[Connection]:
             yield connection
     finally:
         engine.dispose()
+
+
+@pytest.fixture
+def pagination_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[tuple[TestClient, Connection]]:
+    settings = load_settings("migration")
+    assert settings.environment == "test"
+    database = f"lotline_test_audit_{uuid4().hex}"
+    identifier = sql.Identifier(database)
+    url = urlsplit(settings.database_url)._replace(path=f"/{database}").geturl()
+    with psycopg.connect(**settings.database_connect_args, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(identifier))
+        try:
+            monkeypatch.setenv("DATABASE_URL", url)
+            subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
+            engine = make_sync_engine(load_settings("api").database_connect_args)
+            try:
+                with engine.begin() as connection:
+                    seed_features(connection, "admin")
+                with TestClient(app) as client, engine.connect() as connection:
+                    yield client, connection
+            finally:
+                engine.dispose()
+        finally:
+            admin.execute(sql.SQL("DROP DATABASE {}").format(identifier))
 
 
 def sign_in(client: TestClient, role: str) -> dict[str, str]:
@@ -115,8 +148,9 @@ def test_actions_sharing_a_timestamp_have_stable_order(client: TestClient, db: C
 
 
 def test_cursor_keeps_timestamp_ties_across_pages_after_insert(
-    client: TestClient, db: Connection
+    pagination_database: tuple[TestClient, Connection],
 ) -> None:
+    client, db = pagination_database
     timestamp = db.scalar(text("SELECT max(created_at) + interval '1 second' FROM admin_actions"))
 
     def append(count: int) -> list[int]:
