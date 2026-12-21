@@ -3,6 +3,10 @@
   gap: 16px;
 }
 
+#listing-photo-errors {
+  overflow-wrap: anywhere;
+}
+
 .draft-photos {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

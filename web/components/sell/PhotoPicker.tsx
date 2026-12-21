@@ -100,7 +100,6 @@ export function PhotoPicker({
     if (pendingAction.current) return;
     pendingAction.current = true;
     setBusy(true);
-    setPhotos(selected);
     setMessages(initial);
     let current = selected;
     function report(message: string) {
@@ -108,6 +107,14 @@ export function PhotoPicker({
     }
     try {
       for (const photo of queue) {
+        if (!current.some(({ id }) => id === photo.id)) {
+          if (current.length >= 8) {
+            report(photoLimitMessage);
+            break;
+          }
+          current = [...current, photo];
+          setPhotos(current);
+        }
         let result: DraftPhoto | undefined;
         try {
           result = photo.file
@@ -156,13 +163,11 @@ export function PhotoPicker({
     for (const file of files) {
       if (!isSupported(file)) {
         errors.add(formatMessage);
-      } else if (photos.length + additions.length >= 8) {
-        errors.add(photoLimitMessage);
       } else {
         additions.push({ id: crypto.randomUUID(), status: "pending", file });
       }
     }
-    void process([...photos, ...additions], additions, [...errors]);
+    void process(photos, additions, [...errors]);
   }
 
   function reselect(photo: PhotoSelection, file: File) {
