@@ -85,7 +85,7 @@ test("pagination and the responsive catalog keep lots accessible", async ({ page
 
 test("a failed catalog read displays a retry that recovers the same page", async ({ page, request }) => {
   const origin = "127.0.0.1";
-  const webPort = browserTestSettings().port + 2;
+  const webPort = browserTestSettings().port + 4;
   const apiPort = webPort + 1;
   let available = false;
   const reads: string[] = [];
