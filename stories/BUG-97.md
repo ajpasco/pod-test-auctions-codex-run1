@@ -17,3 +17,5 @@ Match the 16 pixel inset shown in the approved form at both widths.
 ## Notes
 
 See [STR-4 qa](../.pod/reports/STR-4-qa-20261221T151929Z.md).
+
+The [invitation privacy QA](../.pod/reports/BUG-146-qa-20261221T205759Z.md) also observed this difference during the access batch recheck.
