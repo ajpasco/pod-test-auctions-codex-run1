@@ -194,3 +194,57 @@ test("collapsed desktop search shows progress in the header until results arrive
   await expect(header.getByText("Searching…", { exact: true })).toBeHidden();
   await expect(search).toBeEditable();
 });
+
+test("closed cards distinguish final and starting prices on phones", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/browse?view=closed");
+  const cards = page.locator(".catalog-card");
+  const sold = cards.filter({ has: page.getByRole("heading", { name: "Sample Technics turntable" }) });
+  const unsold = cards.filter({ has: page.getByRole("heading", { name: "Sample walnut lounge chair" }) });
+  await expect(sold.getByText("$845.00 final price", { exact: true })).toBeInViewport();
+  await expect(unsold.getByText("$800.00 starting price", { exact: true })).toBeInViewport();
+});
+
+test("expanded filters preserve the submitted draft while results load", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto("/browse");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  const search = page.getByLabel("Search lots (optional)");
+  const category = page.getByLabel("Category (optional)");
+  const min = page.getByLabel("Min price (optional)");
+  const max = page.getByLabel("Max price (optional)");
+  const sort = page.getByLabel("Sort", { exact: true });
+  const apply = page.getByRole("button", { name: "Apply filters" });
+  const clear = page.getByRole("link", { name: "Clear filters" });
+  await search.fill("Porsche");
+  await category.selectOption("Cars");
+  await min.fill("100");
+  await max.fill("999999999.99");
+  await sort.selectOption("price_high");
+
+  let releaseSearch!: () => void;
+  const searchResponse = new Promise<void>((resolve) => { releaseSearch = resolve; });
+  await page.route((url) => url.pathname === "/browse" && url.searchParams.get("query") === "Porsche", async (route) => {
+    await searchResponse;
+    await route.continue();
+  });
+  try {
+    await apply.click();
+    await expect(page.getByRole("button", { name: "Applying…" })).toBeDisabled();
+    for (const field of [search, category, min, max, sort]) {
+      await expect(field).not.toBeEditable();
+    }
+    await expect(clear).toBeDisabled();
+  } finally {
+    releaseSearch();
+  }
+  await expect(page.locator(".catalog-card")).toHaveCount(1);
+  await expect(page.locator(".catalog-card")).toContainText("1989 Porsche 911 Turbo");
+  for (const [field, value] of [
+    [search, "Porsche"], [category, "Cars"], [min, "100"], [max, "999999999.99"], [sort, "price_high"],
+  ] as const) {
+    await expect(field).toBeEditable();
+    await expect(field).toHaveValue(value);
+  }
+  await expect(clear).toBeEnabled();
+});
