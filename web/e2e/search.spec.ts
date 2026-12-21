@@ -139,3 +139,57 @@ test("desktop Live has header search and collapsed filters beside the heading", 
   await expect(featured).toHaveCount(0);
   await expect(page.locator(".catalog-card")).toContainText("1989 Porsche 911 Turbo");
 });
+
+test("phone heading has a separate Filters control with keyboard dismissal", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/browse");
+  const heading = page.locator(".catalog-heading");
+  const filters = heading.getByRole("button", { name: "Filters", exact: true });
+  const shortcut = page.locator("header").getByRole("button", { name: "Search and filters" });
+  const search = page.getByLabel("Search lots (optional)");
+  await expect(heading.getByRole("heading", { name: "Live auctions" })).toBeVisible();
+  await expect(filters).toBeInViewport({ ratio: 1 });
+  expect((await filters.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await expect(shortcut).toBeVisible();
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await filters.click();
+  await expect(filters).toHaveAttribute("aria-expanded", "true");
+  await expect(shortcut).toHaveAttribute("aria-expanded", "true");
+  await search.press("Escape");
+  await expect(search).toBeHidden();
+  await expect(filters).toBeFocused();
+  await shortcut.click();
+  await expect(search).toBeFocused();
+  await search.press("Escape");
+  await expect(shortcut).toBeFocused();
+});
+
+test("collapsed desktop search shows progress in the header until results arrive", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto("/browse");
+  const header = page.locator("header");
+  const search = header.getByRole("searchbox");
+  const progress = header.getByRole("status");
+  const filters = page.getByRole("button", { name: "Filters", exact: true });
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+
+  let releaseSearch!: () => void;
+  const searchResponse = new Promise<void>((resolve) => { releaseSearch = resolve; });
+  await page.route((url) => url.pathname === "/browse" && url.searchParams.get("query") === "Porsche", async (route) => {
+    await searchResponse;
+    await route.continue();
+  });
+  await search.fill("Porsche");
+  try {
+    await search.press("Enter");
+    await expect(progress).toHaveText("Searching…");
+    await expect(progress).toBeVisible();
+    await expect(page.getByLabel("Search lots (optional)")).toBeHidden();
+    await expect(search).toHaveAttribute("readonly", "");
+  } finally {
+    releaseSearch();
+  }
+  await expect(page.locator(".catalog-card")).toContainText("1989 Porsche 911 Turbo");
+  await expect(header.getByText("Searching…", { exact: true })).toBeHidden();
+  await expect(search).toBeEditable();
+});
