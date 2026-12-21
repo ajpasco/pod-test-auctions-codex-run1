@@ -68,4 +68,29 @@ test("an open settings form cannot save into an account signed in from another t
   await expect(page.getByRole("form", { name: "Email preferences" }).getByRole("alert")).toHaveText("Your signed-in account changed. Reopen settings and try again.");
   await expect(outbid).toBeChecked({ checked: !before.outbid });
   expect(await (await other.request.get("/api/account/settings")).json()).toEqual(before);
+
+  await page.getByRole("link", { name: "Account settings" }).click();
+  await expect(page.getByText(/demo-admin@lotline\.invalid/)).toBeVisible();
+  await expect(outbid).toBeChecked({ checked: before.outbid });
+});
+
+test("the private settings proxy returns the account header required for a save", async ({ page, baseURL }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-seller@lotline.invalid");
+  await page.getByLabel("Password").fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/browse$/);
+
+  const loaded = await page.request.get("/api/account/settings");
+  await expect(loaded).toBeOK();
+  expect(loaded.headers()["cache-control"]).toBe("no-store");
+  const account = loaded.headers()["x-settings-account"];
+  expect(account).toBeTruthy();
+  const choices = await loaded.json();
+  const saved = await page.request.patch("/api/account/settings", {
+    headers: { Origin: baseURL!, "X-CSRF-Protection": "1", "X-Settings-Account": account },
+    data: choices,
+  });
+  await expect(saved).toBeOK();
+  expect(await saved.json()).toEqual(choices);
 });

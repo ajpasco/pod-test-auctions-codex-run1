@@ -100,6 +100,8 @@ def test_preferences_persist_and_control_all_optional_email_kinds(
         assert client.portal.call(eligibility, identifier, email, list(DEFAULTS)) == list(
             choices.values()
         )
+        assert client.patch("/account/settings", json=OPTED_OUT, headers=HEADERS).status_code == 200
+        assert client.portal.call(eligibility, identifier, email, ["lost"]) == [False]
 
 
 def test_other_account_cannot_be_targeted(accounts: list[tuple[int, str]]) -> None:
