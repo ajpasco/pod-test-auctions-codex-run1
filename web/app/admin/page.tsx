@@ -17,7 +17,8 @@ export default async function AdminPage() {
             <h1>Marketplace admin</h1>
             <div className="actions">
               <Link className="button primary" href="/admin/invite">Invite a user</Link>
-              <Link className="button" href="/admin/audit" prefetch={false}>Admin log</Link>
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Read the private audit log through a fresh document request. */}
+              <a className="button" href="/admin/audit">Admin log</a>
             </div>
           </div>
         )}

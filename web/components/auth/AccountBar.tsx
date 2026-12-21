@@ -13,30 +13,37 @@ export function AccountBar({ signedIn, catalogPage, adminInitials, canInvite = f
   onInvite?: () => void;
 }) {
   const admin = adminInitials !== undefined;
+  // Leaving the audit page through a document navigation lets Back recheck the session.
+  const NavigationLink = auditCurrent ? "a" : Link;
   const links = (
     <>
-      {admin ? <Link href="/admin">Admin</Link> : (
+      {admin ? <NavigationLink href="/admin">Admin</NavigationLink> : (
         <>
-          <Link href="/browse" aria-current={catalogPage === 1 ? "page" : undefined}>Browse</Link>
-          {verificationEnabled && <Link href="/verify">Verify a bid</Link>}
+          <NavigationLink href="/browse" aria-current={catalogPage === 1 ? "page" : undefined}>Browse</NavigationLink>
+          {verificationEnabled && <NavigationLink href="/verify">Verify a bid</NavigationLink>}
           {signedIn && (
             // eslint-disable-next-line @next/next/no-html-link-for-pages -- Load private settings through a fresh document request.
             <a href="/settings">Account settings</a>
           )}
         </>
       )}
-      {canInvite && <Link href="/admin/invite" onNavigate={onInvite && ((event) => {
-        event.preventDefault();
-        onInvite();
-      })}>Invite a user</Link>}
-      {admin && <Link href="/admin/audit" prefetch={false} aria-current={auditCurrent ? "page" : undefined}>Admin log</Link>}
-      {signedIn === false && <Link href="/sign-in">Sign in</Link>}
+      {canInvite && (onInvite ? (
+        <Link href="/admin/invite" onNavigate={(event) => {
+          event.preventDefault();
+          onInvite();
+        }}>Invite a user</Link>
+      ) : <NavigationLink href="/admin/invite">Invite a user</NavigationLink>)}
+      {admin && (
+        // eslint-disable-next-line @next/next/no-html-link-for-pages -- Load the private audit log through a fresh document request.
+        <a href="/admin/audit" aria-current={auditCurrent ? "page" : undefined}>Admin log</a>
+      )}
+      {signedIn === false && <NavigationLink href="/sign-in">Sign in</NavigationLink>}
     </>
   );
 
   return (
     <header className="bar">
-      <Link className="wordmark" href={admin ? "/admin" : "/browse"}>Lotline</Link>
+      <NavigationLink className="wordmark" href={admin ? "/admin" : "/browse"}>Lotline</NavigationLink>
       {catalogPage === undefined ? (
         <>
           <nav aria-label="Marketplace">{links}</nav>
@@ -49,7 +56,7 @@ export function AccountBar({ signedIn, catalogPage, adminInitials, canInvite = f
         <div><nav aria-label="Catalog navigation">{links}</nav></div>
       )}
       {admin ? (
-        <Link className="profile" href="/admin" aria-label="Account settings">{adminInitials}</Link>
+        <NavigationLink className="profile" href="/admin" aria-label="Account settings">{adminInitials}</NavigationLink>
       ) : signedIn && <SignOutButton />}
     </header>
   );

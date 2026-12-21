@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { PrivateDocument } from "../../../components/auth/PrivateDocument";
 import { AuditLog } from "../../../components/admin/AuditLog";
 import { AccountBar } from "../../../components/auth/AccountBar";
 import { ApiRequestError, readAccount, readAdminActions } from "../../../lib/api";
@@ -33,11 +34,11 @@ export default async function AdminAuditPage({ searchParams }: {
     .map((word) => Array.from(word)[0]).join("").toUpperCase();
 
   return (
-    <main>
+    <PrivateDocument>
       <section className="page" aria-label="Admin log">
         <AccountBar signedIn adminInitials={initials} canInvite={!!admin} auditCurrent />
         {audit.status === "fulfilled" ? <AuditLog {...audit.value} /> : <AuditRetry />}
       </section>
-    </main>
+    </PrivateDocument>
   );
 }

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import type { components } from "../../lib/api.generated";
 import { LocalTime } from "../LocalTime";
 
@@ -44,6 +43,7 @@ export function AuditLog({ items, newer_than: newer, older_than: older }: AuditP
                   <small>
                     <LocalTime instant={entry.created_at} /> · {entry.target_label
                       ?? `${targetLabels[entry.target_kind] ?? entry.target_kind} #${entry.target_id}`}
+                    {entry.target_label && entry.target_kind === "rating" && ` · Rating #${entry.target_id}`}
                   </small>
                   <small>
                     {entry.actor_name ?? `Admin #${entry.admin_id}`} · {outcomeLabels[entry.outcome] ?? entry.outcome}
@@ -57,8 +57,8 @@ export function AuditLog({ items, newer_than: newer, older_than: older }: AuditP
       )}
       {(newer || older) && (
         <nav className="actions pagination" aria-label="Admin log pages">
-          {newer && <Link className="button" rel="prev" href={`/admin/audit?newer_than=${newer}`} prefetch={false}>Previous page</Link>}
-          {older && <Link className="button" rel="next" href={`/admin/audit?older_than=${older}`} prefetch={false}>Next page</Link>}
+          {newer && <a className="button" rel="prev" href={`/admin/audit?newer_than=${newer}`}>Previous page</a>}
+          {older && <a className="button" rel="next" href={`/admin/audit?older_than=${older}`}>Next page</a>}
         </nav>
       )}
     </div>
