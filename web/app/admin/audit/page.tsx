@@ -7,24 +7,25 @@ import { currentSession } from "../../../lib/session";
 import { AuditRetry } from "./AuditRetry";
 
 export default async function AdminAuditPage({ searchParams }: {
-  searchParams: Promise<{ page?: string | string[] }>;
+  searchParams: Promise<{ older_than?: string | string[]; newer_than?: string | string[] }>;
 }) {
   const token = await currentSession();
   if (!token) notFound();
 
-  const { page: value } = await searchParams;
-  const parsed = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : 1;
-  const page = parsed >= 1 && parsed <= 2_147_483_647 ? parsed : 1;
+  const query = new URLSearchParams();
+  const { older_than: older, newer_than: newer } = await searchParams;
+  if (typeof older === "string") query.set("older_than", older);
+  if (typeof newer === "string") query.set("newer_than", newer);
   const { apiUrl } = webSettings();
 
   const [account, audit] = await Promise.allSettled([
     readAccount(apiUrl, token),
-    readAdminActions(apiUrl, token, page),
+    readAdminActions(apiUrl, token, query),
   ]);
   if (
     (account.status === "fulfilled" && !account.value?.is_admin)
     || (audit.status === "rejected" && audit.reason instanceof ApiRequestError
-      && (audit.reason.status === 401 || audit.reason.status === 403))
+      && [401, 403, 422].includes(audit.reason.status))
   ) notFound();
 
   const admin = account.status === "fulfilled" ? account.value : null;

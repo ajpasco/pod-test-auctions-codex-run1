@@ -846,12 +846,12 @@ export interface components {
         };
         /** AdminAuditPage */
         AdminAuditPage: {
-            /** Has More */
-            has_more: boolean;
             /** Items */
             items: components["schemas"]["AdminAuditItem"][];
-            /** Page */
-            page: number;
+            /** Newer Than */
+            newer_than: string | null;
+            /** Older Than */
+            older_than: string | null;
         };
         /** AdminInvite */
         AdminInvite: {
@@ -2075,7 +2075,8 @@ export interface operations {
     getAdminActions: {
         parameters: {
             query?: {
-                page?: number;
+                older_than?: number | null;
+                newer_than?: number | null;
             };
             header?: never;
             path?: never;

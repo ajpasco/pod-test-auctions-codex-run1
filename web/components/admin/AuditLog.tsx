@@ -28,11 +28,7 @@ const outcomeLabels: Readonly<Record<string, string>> = {
   removed: "Removed",
 };
 
-function pageUrl(page: number) {
-  return page === 1 ? "/admin/audit" : `/admin/audit?page=${page}`;
-}
-
-export function AuditLog({ items, page, has_more: hasMore }: AuditPage) {
+export function AuditLog({ items, newer_than: newer, older_than: older }: AuditPage) {
   return (
     <div className="panel">
       <h1>Admin log</h1>
@@ -59,10 +55,10 @@ export function AuditLog({ items, page, has_more: hasMore }: AuditPage) {
           ))}
         </ul>
       )}
-      {(page > 1 || hasMore) && (
+      {(newer || older) && (
         <nav className="actions pagination" aria-label="Admin log pages">
-          {page > 1 && <Link className="button" rel="prev" href={pageUrl(page - 1)} prefetch={false}>Previous page</Link>}
-          {hasMore && <Link className="button" rel="next" href={pageUrl(page + 1)} prefetch={false}>Next page</Link>}
+          {newer && <Link className="button" rel="prev" href={`/admin/audit?newer_than=${newer}`} prefetch={false}>Previous page</Link>}
+          {older && <Link className="button" rel="next" href={`/admin/audit?older_than=${older}`} prefetch={false}>Next page</Link>}
         </nav>
       )}
     </div>

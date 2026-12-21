@@ -29,7 +29,7 @@ FEATURES: dict[str, tuple[Callable[[Connection], None], tuple[str, ...]]] = {
     "notifications": (notifications.seed, ("payments",)),
     "delivery": (delivery.seed, ()),
     "ratings": (ratings.seed, ("payments",)),
-    "admin": (admin.seed, ("ratings",)),
+    "admin": (admin.seed, ("ratings", "invites")),
     "invites": (invites.seed, ("accounts",)),
     "verification": (evidence.seed, ("auctions",)),
 }
