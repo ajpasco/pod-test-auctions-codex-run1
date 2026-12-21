@@ -30,6 +30,7 @@ let observingSession = false;
 let verification: AbortController | undefined;
 let watchChannel: BroadcastChannel | undefined;
 let watchRevision = 0;
+let watchRefreshPending = false;
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -91,12 +92,15 @@ export function WatchSync({ accountId }: { accountId: number }) {
   useLayoutEffect(() => {
     if (!refreshing && refreshOwner === id) {
       refreshOwner = undefined;
+      watchRefreshPending = false;
       listeners.forEach((listener) => listener());
     }
   }, [id, refreshing]);
   useLayoutEffect(() => {
     watchRefreshers.set(id, () => startTransition(() => router.refresh()));
     if (!stopSync) stopSync = startWatchSync(() => router.refresh());
+    // Session verification can temporarily remove every WatchSync on the page.
+    if (watchRefreshPending && refreshOwner === undefined) refreshAfterWatchChange();
     return () => {
       watchRefreshers.delete(id);
       if (watchRefreshers.size) {
@@ -148,10 +152,12 @@ function startWatchSync(refresh: () => void) {
       }
     });
   }
-  if (typeof BroadcastChannel !== "undefined") {
+  // Writes and invalidations can outlive the route that displayed the heart.
+  if (!watchChannel && typeof BroadcastChannel !== "undefined") {
     watchChannel = new BroadcastChannel("lotline:watch-change");
     watchChannel.onmessage = () => {
       watchRevision += 1;
+      watchRefreshPending = true;
       refreshAfterWatchChange();
     };
   }
@@ -175,8 +181,6 @@ function startWatchSync(refresh: () => void) {
   return () => {
     refreshWatchViews = undefined;
     window.removeEventListener("focus", verifyOnFocus);
-    watchChannel?.close();
-    watchChannel = undefined;
     window.removeEventListener("pagehide", hideBeforeFreeze);
     window.removeEventListener("pageshow", verifyAfterRestore);
   };
@@ -203,15 +207,16 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
   const key = `${accountId}/${id}`;
   const state = useSyncExternalStore(subscribe, () => states.get(key), serverSnapshot);
   const viewer = useSyncExternalStore(subscribe, () => verifiedAccount, serverSnapshot);
-  const refreshing = useSyncExternalStore(subscribe, () => refreshOwner, serverSnapshot) !== undefined;
+  const refreshing = useSyncExternalStore(subscribe, () => watchRefreshPending, serverSnapshot);
   // Views displayed during a write can hold a server snapshot from before it committed.
   // Apply the confirmation to those views while fresh reads supply their own state.
   const watching = state && (state.pending || state.snapshots.has(snapshot)) ? state.watching : watched;
   const pending = state?.pending ?? false;
   const view = useId();
-  const [lastAttempt, setLastAttempt] = useState(key);
-  const lastFailure = useSyncExternalStore(subscribe, () => states.get(lastAttempt)?.failedBy, serverSnapshot);
-  const error = lastFailure === view || (showSharedError && state?.failedBy !== undefined);
+  const [attempts, setAttempts] = useState<readonly string[]>([]);
+  const failedHere = useSyncExternalStore(subscribe, () =>
+    attempts.some((attempt) => states.get(attempt)?.failedBy === view), serverSnapshot);
+  const error = failedHere || (showSharedError && state?.failedBy !== undefined);
 
   useLayoutEffect(() => {
     const active = states.get(key);
@@ -219,7 +224,7 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
   }, [key, snapshot, pending]);
 
   async function toggle(readOnly = false) {
-    if (verifiedAccount !== accountId || refreshOwner !== undefined || states.get(key)?.pending) return;
+    if (verifiedAccount !== accountId || watchRefreshPending || states.get(key)?.pending) return;
     const sessionRevision = browserSessionRevision();
     const revision = watchRevision;
     let writing: WatchState = { watching, pending: true, snapshots: new Set([snapshot]) };
@@ -230,7 +235,7 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
       return false;
     };
     publish(key, writing);
-    setLastAttempt(key);
+    setAttempts((previous) => previous.includes(key) ? previous : [...previous, key]);
     let saved: boolean | undefined;
     let failedBy: string | undefined;
     if (!readOnly) {
