@@ -1,3 +1,4 @@
+import Link from "next/link";
 import FeatureUnavailable from "../../../components/FeatureUnavailable";
 import { AccountBar } from "../../../components/auth/AccountBar";
 import { currentAccount } from "../../../lib/session";
@@ -10,8 +11,13 @@ export default async function SellPage() {
       <section className="page" aria-label="Sell">
         <AccountBar signedIn />
         <div className="panel">
-          <h1>Sell an item</h1>
-          <p className="note warn">Confirm your email before bidding or selling</p>
+          <h1>Confirm your email to sell</h1>
+          <p>Create a listing</p>
+          <p className="note">Confirm your email before bidding or selling.</p>
+          <div className="actions">
+            <Link className="button primary" href="/confirm-email">View confirmation instructions</Link>
+            <Link className="button" href="/browse">Browse lots</Link>
+          </div>
         </div>
       </section>
     </main>

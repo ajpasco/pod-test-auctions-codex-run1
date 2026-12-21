@@ -11,7 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.accounts.admin_audit import append_admin_action
 from app.accounts.registration import normalized_email, queue_confirmation
 from app.accounts.sessions import fingerprint
-from app.db.domain import admin_actions, auth_tokens, invites, notifications, users
+from app.accounts.tokens import has_active_confirmation
+from app.db.domain import admin_actions, invites, notifications, users
 from app.db.engine import make_engine
 from app.errors import ApiError
 from app.notify.queue import enqueue_notification
@@ -64,16 +65,7 @@ async def bootstrap(db: AsyncSession, settings: Settings, origin: str) -> str:
                     "The configured account must register from the first-admin invitation"
                 )
             if account.email_confirmed_at is None:
-                if await db.scalar(
-                    select(auth_tokens.c.user_id)
-                    .where(
-                        auth_tokens.c.user_id == account.id,
-                        auth_tokens.c.kind == "confirm_email",
-                        auth_tokens.c.used_at.is_(None),
-                        auth_tokens.c.expires_at > func.clock_timestamp(),
-                    )
-                    .limit(1)
-                ):
+                if await has_active_confirmation(db, account.id):
                     return "awaiting_confirmation"
                 await queue_confirmation(
                     db,

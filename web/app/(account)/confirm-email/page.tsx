@@ -1,5 +1,5 @@
 import { AccountBar } from "../../../components/auth/AccountBar";
-import { ConfirmEmailButton } from "./ConfirmEmailButton";
+import { ConfirmEmailButton, ConfirmationUnavailable } from "./ConfirmEmailButton";
 import { ConfirmationInstructions } from "./ConfirmationInstructions";
 
 export const metadata = { title: "Confirm your email", robots: { index: false, follow: false } };
@@ -19,7 +19,7 @@ export default async function ConfirmEmailPage({
         <div className="panel">
           <h1>Confirm your email</h1>
           {available ? <ConfirmEmailButton token={token} /> : (
-            <p className="note warn">This confirmation link is unavailable.</p>
+            <ConfirmationUnavailable />
           )}
         </div>
       </section>

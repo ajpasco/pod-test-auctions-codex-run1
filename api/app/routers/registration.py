@@ -3,6 +3,7 @@ from pydantic import BaseModel
 
 from app.accounts import registration
 from app.dependencies import (
+    CurrentAccount,
     Database,
     RuntimeSettings,
     database_session,
@@ -80,3 +81,18 @@ async def confirm_email(
     account, token = await registration.confirm_email(db, payload.token, session_token(request))
     set_session_cookie(response, token)
     return PrivateAccount.model_validate(dict(account))
+
+
+@router.post(
+    "/auth/confirm-email/reissue",
+    operation_id="reissueConfirmation",
+    status_code=204,
+    responses={401: {"model": Problem}, **PROBLEMS},
+)
+async def reissue_confirmation(
+    request: Request, account: CurrentAccount, db: Database, settings: RuntimeSettings
+) -> None:
+    validate_request(request, settings)
+    await registration.reissue_confirmation(
+        db, account["id"], settings.app_host or request.headers["origin"], settings
+    )

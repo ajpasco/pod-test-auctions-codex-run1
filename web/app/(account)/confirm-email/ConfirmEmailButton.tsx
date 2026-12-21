@@ -1,7 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { ApiRequestError, confirmEmail, retryMessage } from "../../../lib/api";
+
+export function ConfirmationUnavailable() {
+  return (
+    <>
+      <p className="note warn" role="alert">This confirmation link is unavailable.</p>
+      <div className="actions">
+        <Link className="button primary" href="/confirm-email">View confirmation instructions</Link>
+      </div>
+    </>
+  );
+}
 
 export function ConfirmEmailButton({ token }: { token: string }) {
   const [state, setState] = useState<"ready" | "pending" | "retry" | "unavailable">("ready");
@@ -23,7 +35,7 @@ export function ConfirmEmailButton({ token }: { token: string }) {
   }
 
   if (state === "unavailable") {
-    return <p className="note warn" role="alert">This confirmation link is unavailable.</p>;
+    return <ConfirmationUnavailable />;
   }
   return (
     <>

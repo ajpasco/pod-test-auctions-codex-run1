@@ -1,6 +1,7 @@
 import re
 from datetime import datetime
 from typing import cast
+from uuid import uuid4
 
 from anyio import to_thread
 from cryptography.fernet import Fernet
@@ -10,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounts.sessions import account_details, create_marketplace_session, fingerprint
-from app.accounts.tokens import consume_confirmation, issue_confirmation
+from app.accounts.tokens import consume_confirmation, has_active_confirmation, issue_confirmation
 from app.db.domain import invites, users
 from app.errors import ApiError
 from app.notify.queue import enqueue_notification
@@ -50,10 +51,11 @@ async def available_invite(db: AsyncSession, token: str, *, lock: bool = False) 
 def validate_fields(name: str, email: str, invited_email: str, password: str, repeat: str) -> str:
     if not name:
         raise ApiError(422, "name_required", "display_name")
-    if (
-        not 2 <= len(name) <= 30
-        or not any(char.isalnum() for char in name)
-        or not all(char.isalnum() or char == " " for char in name)
+    letters_and_digits = name.replace(" ", "")
+    if not (
+        2 <= len(name) <= 30
+        and letters_and_digits
+        and all(char.isalpha() or char.isdecimal() for char in letters_and_digits)
     ):
         raise ApiError(422, "name_invalid", "display_name")
     if not email.strip():
@@ -140,6 +142,27 @@ async def queue_confirmation(
         user_id=user_id,
         seal_key=seal_key,
     )
+
+
+async def reissue_confirmation(
+    db: AsyncSession, user_id: int, origin: str, settings: Settings
+) -> None:
+    result = await db.execute(
+        select(users.c.email, users.c.email_confirmed_at)
+        .where(users.c.id == user_id, users.c.suspended_at.is_(None))
+        .with_for_update()
+    )
+    account = result.one_or_none()
+    if account is None:
+        raise ApiError(401, "sign_in_required")
+    if account.email_confirmed_at is not None or await has_active_confirmation(db, user_id):
+        return
+    if settings.seal_key is None:
+        raise RuntimeError("Confirmation sealing must be configured")
+    await queue_confirmation(
+        db, user_id, account.email, origin, settings.seal_key, f"confirm-email:{user_id}:{uuid4()}"
+    )
+    await db.commit()
 
 
 async def confirm_email(

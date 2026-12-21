@@ -133,9 +133,9 @@ export async function signIn(credentials: Credentials) {
   });
 }
 
-const registrationPaths = ["auth/invite/check", "auth/register", "auth/confirm-email"];
+const registrationPaths = ["auth/invite/check", "auth/register", "auth/confirm-email", "auth/confirm-email/reissue"];
 
-function postRegistration(path: string, payload: components["schemas"]["Register"] | { token: string }, signal?: AbortSignal) {
+function postRegistration(path: string, payload: components["schemas"]["Register"] | { token?: string }, signal?: AbortSignal) {
   return request(`/api/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", [csrfHeader]: "1" },
@@ -153,6 +153,10 @@ export async function registerAccount(payload: components["schemas"]["Register"]
 
 export async function confirmEmail(token: string) {
   await postRegistration("auth/confirm-email", { token });
+}
+
+export async function reissueConfirmation() {
+  await postRegistration("auth/confirm-email/reissue", {});
 }
 
 export async function createInvite(payload: components["schemas"]["InviteInput"]) {

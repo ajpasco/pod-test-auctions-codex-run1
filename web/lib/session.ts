@@ -16,6 +16,7 @@ export function signInDestination(lot?: string | string[], intent?: string | str
   if (intent === "bid" && typeof lot === "string" && isLotId(lot)) {
     return `/lots/${lot}?intent=bid`;
   }
+  if (intent === "confirm-email") return "/confirm-email";
   return "/browse";
 }
 

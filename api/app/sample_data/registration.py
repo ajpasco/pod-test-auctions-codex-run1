@@ -15,10 +15,13 @@ def main() -> None:
     try:
         with engine.connect() as db:
             body = db.scalar(
-                select(notifications.c.payload["sealed_body"].astext).where(
+                select(notifications.c.payload["sealed_body"].astext)
+                .where(
                     notifications.c.kind == "confirm_email",
                     notifications.c.payload["recipient"].astext == SAMPLE_EMAIL,
                 )
+                .order_by(notifications.c.id.desc())
+                .limit(1)
             )
     finally:
         engine.dispose()

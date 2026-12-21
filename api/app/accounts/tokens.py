@@ -26,6 +26,22 @@ async def issue_confirmation(db: AsyncSession, user_id: int) -> str:
     return token
 
 
+async def has_active_confirmation(db: AsyncSession, user_id: int) -> bool:
+    return (
+        await db.scalar(
+            select(auth_tokens.c.user_id)
+            .where(
+                auth_tokens.c.user_id == user_id,
+                auth_tokens.c.kind == "confirm_email",
+                auth_tokens.c.used_at.is_(None),
+                auth_tokens.c.expires_at > func.clock_timestamp(),
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
 async def consume_confirmation(db: AsyncSession, token: str) -> int:
     if OPAQUE_TOKEN.fullmatch(token) is None:
         raise ApiError(404, "confirmation_unavailable")
