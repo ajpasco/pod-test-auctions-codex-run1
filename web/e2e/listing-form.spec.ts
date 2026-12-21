@@ -292,7 +292,7 @@ test("an unbroken 80-character title fits the 390 px preview", async ({ page }) 
 
 test("photo errors name retained selections and explain how to continue", async ({ page }) => {
   await page.goto("/sign-in");
-  await page.getByLabel("Email").fill("demo-seller@lotline.invalid");
+  await page.getByLabel("Email").fill("demo-draft-seller@lotline.invalid");
   await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/\/browse/);
@@ -301,7 +301,6 @@ test("photo errors name retained selections and explain how to continue", async 
   const title = page.getByLabel("Title", { exact: true });
   await expect(title).toBeVisible();
   expect((await title.boundingBox())!.x).toBe((await preview.boundingBox())!.x);
-  const retained = await page.getByRole("img", { name: /^Photo / }).count();
   await title.clear();
   await preview.click();
   await expect(page.getByRole("heading", { name: "Listing form error" })).toBeVisible();
@@ -312,10 +311,8 @@ test("photo errors name retained selections and explain how to continue", async 
   ]);
   await expect(page.getByRole("heading", { name: "Photo upload error" })).toBeVisible();
   await expect(page.getByText("Use JPEG, PNG or HEIC, up to 10 MB each", { exact: true })).toBeVisible();
-  const names = [...Array.from({ length: retained }, (_, index) => `Photo ${index + 1}`), "camera.PNG"];
-  const selection = names.length === 1 ? "this photo" : "these photos";
-  await expect(page.getByText(`Kept: ${names.join(", ")}. Replace the rejected file or continue with ${selection}.`)).toBeVisible();
-  await expect(page.getByRole("img", { name: /^Photo / })).toHaveCount(retained + 1);
+  await expect(page.getByText("Kept: Photo 1, Photo 2, camera.PNG. Replace the rejected file or continue with these photos.")).toBeVisible();
+  await expect(page.getByRole("img", { name: /^Photo / })).toHaveCount(3);
   await page.getByRole("button", { name: "Preview listing" }).click();
   await expect(page.getByRole("heading", { name: "Preview listing" })).toBeVisible();
 });
