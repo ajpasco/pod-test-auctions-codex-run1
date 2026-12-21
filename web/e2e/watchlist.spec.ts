@@ -894,3 +894,107 @@ for (const dropResponse of [false, true]) {
     }
   });
 }
+
+test("a failed retry cannot discard the original watch confirmation", async ({ page, context }) => {
+  await signIn(page, "seller");
+  const other = await context.newPage();
+  await other.goto("/browse");
+  const title = "1989 Porsche 911 Turbo";
+  const heart = (tab: typeof page) => tab.getByRole("region", { name: "Featured auctions" })
+    .getByRole("button", { name: new RegExp(`^(Unwatch|Watch) ${title}$`) });
+  await expect(heart(other)).toBeEnabled();
+
+  const release = Promise.withResolvers<void>();
+  let writes = 0;
+  await page.route("**/api/account/watchlist/*", async (route) => {
+    if (++writes === 1) {
+      await release.promise;
+      await route.continue();
+      return;
+    }
+    await route.fulfill({ status: 503, json: { code: "database_unavailable" } });
+  });
+
+  try {
+    await heart(page).click();
+    const retry = page.getByRole("region", { name: "Featured auctions" })
+      .getByRole("button", { name: "Retry watch status" });
+    await expect(retry).toBeEnabled({ timeout: 15_000 });
+    const rejected = page.waitForResponse((response) => response.status() === 503);
+    await retry.click();
+    await rejected;
+    await expect(retry).toBeEnabled();
+    release.resolve();
+    await expect(heart(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(heart(page)).toBeEnabled();
+    await expect(heart(other)).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    release.resolve();
+    await page.unrouteAll({ behavior: "wait" });
+    await other.goto("/watchlist");
+    const remove = other.getByRole("button", { name: `Unwatch ${title}` });
+    const empty = other.getByRole("heading", { name: "Empty watchlist" });
+    await expect(remove.or(empty)).toBeVisible();
+    if (await remove.count()) await remove.click();
+    await expect(empty).toBeVisible();
+  }
+});
+
+test("watch refresh can recover after navigation hides an unresolved write", async ({ page, context }) => {
+  test.setTimeout(45_000);
+  await signIn(page, "seller");
+  const other = await context.newPage();
+  await other.goto("/browse");
+  const hiddenTitle = "1989 Porsche 911 Turbo";
+  const write = Promise.withResolvers<void>();
+  await page.route("**/api/account/watchlist/*", async (route) => {
+    await write.promise;
+    await route.abort().catch(() => {});
+  });
+  const heldRefresh = Promise.withResolvers<void>();
+  try {
+    const hidden = page.getByRole("region", { name: "Featured auctions" })
+      .getByRole("button", { name: `Watch ${hiddenTitle}`, exact: true });
+    await hidden.click();
+    await expect(hidden).toBeDisabled();
+    for (const tab of [page, other]) {
+      await tab.getByRole("link", { name: "Next page" }).click();
+      await expect(tab.getByRole("heading", { name: "Live auctions · Page 2" })).toBeVisible();
+    }
+    await expect(hidden).toHaveCount(0);
+
+    await page.route((url) => url.searchParams.has("_rsc"), async (route) => {
+      await heldRefresh.promise;
+      await route.abort().catch(() => {});
+    }, { times: 1 });
+    const remote = other.locator(".catalog-card").first().getByRole("button", { name: /^Watch / });
+    const title = (await remote.getAttribute("aria-label"))!.slice("Watch ".length);
+    await remote.click();
+    await expect(other.getByRole("button", { name: `Unwatch ${title}` })).toBeEnabled();
+    const retry = page.getByRole("button", { name: "Retry watch refresh" });
+    await expect(retry).toBeEnabled({ timeout: 15_000 });
+    await retry.click();
+    const refreshed = page.getByRole("button", { name: `Unwatch ${title}` });
+    await expect(refreshed).toBeEnabled();
+    await expect(refreshed).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Retry watch refresh" })).toHaveCount(0);
+    await page.getByRole("link", { name: "Previous page" }).click();
+    await expect(hidden).toBeDisabled();
+    await expect(page.getByRole("region", { name: "Featured auctions" })
+      .getByRole("button", { name: "Retry watch status" })).toBeEnabled();
+  } finally {
+    write.resolve();
+    heldRefresh.resolve();
+    await page.unrouteAll({ behavior: "wait" });
+    await other.goto("/watchlist");
+    const saved = other.locator("main").getByRole("button", { name: /^Unwatch / });
+    const empty = other.getByRole("heading", { name: "Empty watchlist" });
+    await expect(saved.first().or(empty)).toBeVisible();
+    while (await saved.count()) {
+      const count = await saved.count();
+      await saved.first().click();
+      await expect(saved).toHaveCount(count - 1);
+    }
+    await expect(empty).toBeVisible();
+  }
+});
