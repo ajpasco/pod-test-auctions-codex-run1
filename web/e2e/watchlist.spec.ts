@@ -646,3 +646,108 @@ test("card watch feedback sits below the photo at desktop and phone widths", asy
     expect(feedback!.y).toBeGreaterThanOrEqual(media!.y + media!.height);
   }
 });
+
+test("a watch confirmed after opening Invite refreshes another Browse tab", async ({ page, context }) => {
+  await signIn(page, "admin");
+  const other = await context.newPage();
+  await other.goto("/browse");
+  const title = "1989 Porsche 911 Turbo";
+  const heart = (tab: typeof page) => tab.getByRole("region", { name: "Featured auctions" })
+    .getByRole("button", { name: new RegExp(`^(Unwatch|Watch) ${title}$`) });
+  await expect(heart(other)).toBeEnabled();
+  await expect(heart(other)).toHaveAttribute("aria-pressed", "false");
+
+  const delayed = Promise.withResolvers<void>();
+  await page.route("**/api/account/watchlist/*", async (route) => {
+    await delayed.promise;
+    await route.continue();
+  }, { times: 1 });
+  const saved = page.waitForResponse((response) =>
+    response.url().includes("/api/account/watchlist/") && response.request().method() === "PUT");
+
+  try {
+    await heart(page).click();
+    await page.getByRole("link", { name: "Invite a user", exact: true }).filter({ visible: true }).click();
+    await expect(page).toHaveURL(/\/admin\/invite$/);
+    delayed.resolve();
+    expect((await saved).ok()).toBe(true);
+    await expect(heart(other)).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    delayed.resolve();
+    await page.unrouteAll({ behavior: "wait" });
+    await other.reload();
+    await expect(heart(other)).toBeEnabled();
+    if (await heart(other).getAttribute("aria-pressed") === "true") {
+      await heart(other).click();
+      await expect(heart(other)).toHaveAttribute("aria-pressed", "false");
+    }
+  }
+});
+
+test("Watchlist focus verification preserves a pending cross-tab refresh", async ({ page, context }) => {
+  await signIn(page, "bidder");
+  await page.goto("/watchlist");
+  const other = await context.newPage();
+  const title = "Sample Leica camera";
+  await other.goto(`/browse?query=${encodeURIComponent(title)}`);
+  const otherHeart = other.getByRole("button", { name: new RegExp(`^(Unwatch|Watch) ${title}$`) });
+  const staleHeart = page.getByRole("button", { name: `Unwatch ${title}`, exact: true });
+  await expect(staleHeart).toBeEnabled();
+
+  const delayed = Promise.withResolvers<void>();
+  await page.route((url) => url.searchParams.has("_rsc"), async (route) => {
+    await delayed.promise;
+    await route.continue();
+  });
+
+  try {
+    await otherHeart.click();
+    await expect(staleHeart).toBeDisabled();
+    const session = page.waitForResponse("**/api/account");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    expect((await session).ok()).toBe(true);
+    await expect(staleHeart).toBeVisible();
+    await expect(staleHeart).toBeDisabled();
+    delayed.resolve();
+    await expect(staleHeart).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Unwatch / })).toBeEnabled();
+  } finally {
+    delayed.resolve();
+    await page.unrouteAll({ behavior: "wait" });
+    await other.reload();
+    await expect(otherHeart).toBeEnabled();
+    if (await otherHeart.getAttribute("aria-pressed") === "false") {
+      await otherHeart.click();
+      await expect(otherHeart).toHaveAttribute("aria-pressed", "true");
+    }
+  }
+});
+
+test("a second featured watch attempt does not erase the first lot’s failure", async ({ page }) => {
+  await signIn(page, "seller");
+  const featured = page.getByRole("region", { name: "Featured auctions" });
+  const title = "1989 Porsche 911 Turbo";
+  const first = featured.getByRole("button", { name: `Watch ${title}`, exact: true });
+  const delayed = Promise.withResolvers<void>();
+  await page.route("**/api/account/watchlist/*", async (route) => {
+    await delayed.promise;
+    await route.fulfill({ status: 503, json: { code: "database_unavailable" } });
+  }, { times: 1 });
+
+  try {
+    await first.click();
+    await expect(first).toBeDisabled();
+    await featured.getByRole("button", { name: "Next featured lot" }).click();
+    await featured.getByRole("button", { name: /^Watch / }).click();
+    await expect(featured.getByRole("button", { name: /^Unwatch / })).toBeEnabled();
+    await featured.getByRole("button", { name: /^Unwatch / }).click();
+    await expect(featured.getByRole("button", { name: /^Watch / })).toBeEnabled();
+
+    await featured.getByRole("button", { name: "Previous featured lot" }).click();
+    delayed.resolve();
+    await expect(first).toBeEnabled();
+    await expect(featured.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+  } finally {
+    delayed.resolve();
+  }
+});
