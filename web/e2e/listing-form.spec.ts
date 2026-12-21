@@ -289,3 +289,57 @@ test("an unbroken 80-character title fits the 390 px preview", async ({ page }) 
   });
   expect(width.text).toBeLessThanOrEqual(Math.min(width.column, width.viewport));
 });
+
+test("photo errors name retained selections and explain how to continue", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-draft-seller@lotline.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse/);
+  await page.goto("/sell");
+  const preview = page.getByRole("button", { name: "Preview listing" });
+  const title = page.getByLabel("Title", { exact: true });
+  await expect(title).toBeVisible();
+  expect((await title.boundingBox())!.x).toBe((await preview.boundingBox())!.x);
+  await title.clear();
+  await preview.click();
+  await expect(page.getByRole("heading", { name: "Listing form error" })).toBeVisible();
+  await fillStartNow(page, "Camera with finder");
+  await page.getByLabel("Photos").setInputFiles([
+    { name: "camera.PNG", mimeType: "", buffer: pixel },
+    { name: "corrupt.png", mimeType: "image/png", buffer: Buffer.from("bad image") },
+  ]);
+  await expect(page.getByRole("heading", { name: "Photo upload error" })).toBeVisible();
+  await expect(page.getByText("Use JPEG, PNG or HEIC, up to 10 MB each", { exact: true })).toBeVisible();
+  await expect(page.getByText("Kept: Photo 1, Photo 2, camera.PNG. Replace the rejected file or continue with these photos.")).toBeVisible();
+  await expect(page.getByRole("img", { name: /^Photo / })).toHaveCount(3);
+  await page.getByRole("button", { name: "Preview listing" }).click();
+  await expect(page.getByRole("heading", { name: "Preview listing" })).toBeVisible();
+});
+
+test("a missing hosted original can be reselected for the same slot after reload", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-seller@lotline.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse/);
+  await page.goto("/sell");
+  const id = "cd853945-eae8-4d4c-9f0a-a37e52e66254";
+  const draft = await (await page.request.get("/api/seller/draft")).json();
+  await page.route("**/api/seller/draft", (route) => route.fulfill({
+    json: { ...draft, photos: [...draft.photos, { id, status: "uploading" }] },
+  }));
+  await page.route(`**/photos/${id}/complete`, (route) => route.fulfill({
+    status: 409, json: { code: "upload_not_received" },
+  }));
+  await page.reload();
+  const number = draft.photos.length + 1;
+  await page.getByRole("button", { name: `Retry photo ${number}` }).click();
+  const reselect = page.getByLabel(`Reselect file for photo ${number}`);
+  await expect(reselect).toBeVisible();
+  const prepare = page.waitForRequest(`**/photos/${id}/prepare`);
+  await reselect.setInputFiles({ name: "camera.png", mimeType: "image/png", buffer: pixel });
+  expect((await prepare).postDataJSON()).toEqual({ content_type: "image/png", size: pixel.length });
+  await expect(page.getByRole("img", { name: `Photo ${number}`, exact: true })).toHaveJSProperty("naturalWidth", 1);
+  await expect(reselect).toHaveCount(0);
+});
