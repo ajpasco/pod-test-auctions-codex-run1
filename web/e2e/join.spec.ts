@@ -214,7 +214,24 @@ test("confirmation instructions recover from a failed catalog read", async ({ pa
   const apiPort = webPort + 1;
   const base = `http://[${host}]:${webPort}`;
   let available = false;
+  let useLongTitle = false;
+  const longTitle = "W".repeat(80);
+  const unconfirmedAccount = {
+    id: 123, email: "invitee@lotline.invalid", display_name: "Sample Invitee",
+    email_confirmed: false, is_admin: false, suspended: false,
+  };
   const api = createServer(({ url }, response) => {
+    if (url === "/account") {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(unconfirmedAccount));
+      return;
+    }
+    if (url === "/auctions/123") {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        title: longTitle, status: "live", price_cents: 287500,
+        observed_at: "2026-12-22T00:00:00Z", effective_end_at: "2026-12-23T00:00:00Z",
+      }));
+      return;
+    }
     if (url !== "/listings?page=1" || !available) {
       response.writeHead(503, { "Content-Type": "application/json" }).end('{"code":"database_unavailable"}');
       return;
@@ -223,6 +240,7 @@ test("confirmation instructions recover from a failed catalog read", async ({ pa
       items: [{
         auction_id: 123,
         title: "Leica M6 Classic",
+        ...(useLongTitle ? { title: longTitle } : {}),
         price_cents: 287500,
         bid_count: 12,
         effective_end_at: "2026-12-23T00:00:00Z",
@@ -255,6 +273,24 @@ test("confirmation instructions recover from a failed catalog read", async ({ pa
     await expect(page.getByRole("link", { name: "Open Leica M6 Classic" })).toHaveAttribute("href", "/lots/123?intent=bid");
     await expect(page.getByText("Open the link we sent to invitee@lotline.invalid.")).toBeVisible();
     await expect(page).toHaveURL(`${base}/confirm-email`);
+
+    useLongTitle = true;
+    await page.context().addCookies([{
+      name: "__Host-lotline_session_local_default", value: "a".repeat(43), url: base.replace("http:", "https:"),
+    }]);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(`${base}/confirm-email`);
+      const openLot = page.getByRole("link", { name: `Open ${longTitle}` });
+      await expect(openLot).toBeVisible();
+      expect.soft(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+      await openLot.click();
+      const gate = page.getByRole("region", { name: "Confirm your email to bid" });
+      const title = gate.getByText(longTitle, { exact: false });
+      await expect(title).toBeVisible();
+      expect.soft(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
   } finally {
     web.kill();
     await exited;
