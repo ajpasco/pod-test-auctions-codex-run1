@@ -288,3 +288,49 @@ def test_downgrade_refuses_pending_password_resets(scratch_database: psycopg.Con
     assert db.execute("SELECT * FROM password_reset_requests").fetchall() == []
     subprocess.run(settings_args, capture_output=True, text=True, check=True)
     assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0006",)
+
+
+def test_reset_intake_keeps_shared_capacity_available_for_other_clients(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.main import password_reset as reset_router
+
+    now = 0.0
+    monkeypatch.setattr(reset_router, "monotonic", lambda: now)
+    intake = reset_router.ResetIntake()
+
+    for _ in range(reset_router.RESET_BURST * 2):
+        intake.admit("192.0.2.1")
+
+    assert intake.credit == reset_router.RESET_BURST - reset_router.CLIENT_BURST
+    assert not intake.admit("192.0.2.1")
+    assert intake.admit("192.0.2.2")
+    now = float(reset_router.CLIENT_REFILL_SECONDS)
+    assert intake.admit("192.0.2.1")
+    assert not intake.admit("192.0.2.1")
+
+
+def test_reset_intake_uses_dedicated_pool_and_restores_request_engine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.main import password_reset as reset_router
+
+    original = reset_router.database_session
+    requests = []
+
+    @asynccontextmanager
+    async def check_pool(request):
+        requests.append(request)
+        assert request.state.engine is request.state.reset_engine
+        assert request.state.engine is not app.state.engine
+        async with original(request) as session:
+            assert session.bind is request.state.reset_engine
+            yield session
+
+    monkeypatch.setattr(reset_router, "database_session", check_pool)
+    with TestClient(app) as client:
+        response = client.post(REQUEST, json={"email": "pool@lotline.invalid"}, headers=HEADERS)
+        assert (response.status_code, response.content) == (204, b"")
+        [request] = requests
+        assert request.state.engine is app.state.engine
+        issue_requests()
