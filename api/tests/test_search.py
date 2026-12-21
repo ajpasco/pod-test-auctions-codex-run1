@@ -1,0 +1,98 @@
+from collections.abc import AsyncIterator
+
+import pytest
+from fastapi import Request
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.dependencies import database_session, session_for
+from app.main import app
+
+
+def test_search_sort_and_page() -> None:
+    with TestClient(app) as client:
+        for sort in ("ending_soon", "newest", "most_bids", "price_low", "price_high"):
+            filters = {"query": "sample live catalog", "sort": sort}
+            first = client.get("/listings", params=filters)
+            second = client.get("/listings", params={**filters, "page": 2})
+            assert first.status_code == second.status_code == 200
+            a, b = first.json(), second.json()
+            assert a["featured"] == b["featured"] == []
+            assert len(a["items"]) == 24 and a["has_more"]
+            assert len(b["items"]) == 4 and not b["has_more"]
+            items = a["items"] + b["items"]
+            assert {lot["auction_id"] for lot in items} == set(range(1_000_100, 1_000_128))
+            keys = {
+                "ending_soon": [lot["effective_end_at"] for lot in items],
+                "newest": [-int(1_000_108 <= lot["auction_id"] < 1_000_118) for lot in items],
+                "most_bids": [-lot["bid_count"] for lot in items],
+                "price_low": [lot["price_cents"] for lot in items],
+                "price_high": [-lot["price_cents"] for lot in items],
+            }
+            assert keys[sort] == sorted(keys[sort])
+            if sort != "newest":
+                assert list(zip(keys[sort], [lot["auction_id"] for lot in items], strict=True)) == (
+                    sorted(zip(keys[sort], [lot["auction_id"] for lot in items], strict=True))
+                )
+
+        for query in ("Porsche Turbo", "Cars 1000106", "Portland Oregon"):
+            result = client.get("/listings", params={"query": query})
+            assert result.status_code == 200
+            assert [lot["auction_id"] for lot in result.json()["items"]] == [1_000_106]
+        result = client.get(
+            "/listings",
+            params={"category": "Watches", "min_price_cents": 365_000, "max_price_cents": 365_000},
+        )
+        assert result.status_code == 200
+        assert [lot["title"] for lot in result.json()["items"]] == ["Omega Speedmaster Professional"]
+        for view, statuses in (("scheduled", {"scheduled"}), ("closed", {"sold", "unsold"})):
+            result = client.get("/listings", params={"view": view})
+            assert result.status_code == 200
+            assert {lot["status"] for lot in result.json()["items"]} == statuses
+            assert result.json()["featured"] == []
+
+
+@pytest.mark.parametrize(
+    ("params", "field"),
+    [
+        ({"query": "x" * 101}, "query"),
+        ({"min_price_cents": -1}, "min_price_cents"),
+        ({"max_price_cents": 100_000_000_000}, "max_price_cents"),
+        ({"min_price_cents": 300, "max_price_cents": 200}, "max_price_cents"),
+    ],
+)
+def test_invalid_search_fields(params: dict[str, str | int], field: str) -> None:
+    with TestClient(app) as client:
+        response = client.get("/listings", params=params)
+    assert response.status_code == 422
+    assert response.json()["field"] == field
+
+
+def test_ending_soon_includes_exactly_one_hour_and_excludes_ended_lots() -> None:
+    async def fixed_deadlines(request: Request) -> AsyncIterator[AsyncSession]:
+        async with database_session(request) as session:
+            await session.execute(
+                text(
+                    """
+                    UPDATE auctions SET effective_end_at = now() + CASE id
+                      WHEN 1000102 THEN interval '1 hour'
+                      WHEN 1000103 THEN interval '1 hour 1 microsecond'
+                      ELSE interval '0 seconds'
+                    END, ends_at = now() - interval '1 microsecond'
+                    WHERE id IN (1000102, 1000103, 1000104)
+                    """
+                )
+            )
+            yield session
+
+    app.dependency_overrides[session_for] = fixed_deadlines
+    try:
+        with TestClient(app) as client:
+            result = client.get("/listings", params={"view": "ending_soon"})
+    finally:
+        del app.dependency_overrides[session_for]
+    assert result.status_code == 200
+    ids = {lot["auction_id"] for lot in result.json()["items"]}
+    assert 1_000_102 in ids
+    assert ids.isdisjoint({1_000_103, 1_000_104})

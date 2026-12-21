@@ -1,0 +1,78 @@
+import { expect, test } from "@playwright/test";
+
+test("search, sort and page results, then clear back to Browse", async ({ page }) => {
+  await page.goto("/browse");
+  await page.getByLabel("Search lots (optional)").fill("sample live catalog");
+  await page.getByLabel("Sort", { exact: true }).selectOption("price_high");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  const cards = page.locator(".catalog-card");
+  await expect(cards.first()).toContainText("1989 Porsche 911 Turbo");
+  await expect(cards).toHaveCount(24);
+  await expect(page.getByRole("region", { name: "Featured auctions" })).toHaveCount(0);
+  const ids = () => cards.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+  const first = await ids();
+  await page.getByRole("link", { name: "Next page" }).click();
+  await expect(cards).toHaveCount(4);
+  expect((await ids()).filter((id) => first.includes(id))).toEqual([]);
+  await expect(page.getByLabel("Search lots (optional)")).toHaveValue("sample live catalog");
+  await page.getByRole("link", { name: "Clear filters" }).click();
+  await expect(page).toHaveURL(/\/browse$/);
+  await expect(page.getByRole("region", { name: "Featured auctions" })).toBeVisible();
+});
+
+test("validation preserves the current results, draft, and control alignment", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto("/browse?query=Porsche");
+  const search = page.getByLabel("Search lots (optional)");
+  const min = page.getByLabel("Min price (optional)");
+  const max = page.getByLabel("Max price (optional)");
+  const apply = page.getByRole("button", { name: "Apply filters" });
+  const before = await apply.boundingBox();
+  await search.fill("x".repeat(101));
+  await min.fill("1.234");
+  await apply.click();
+  await expect(page.getByText("Use 100 characters or fewer", { exact: true })).toBeVisible();
+  await expect(page.getByText("Enter a valid USD price", { exact: true })).toBeVisible();
+  await expect(search).toHaveValue("x".repeat(101));
+  await expect(min).toHaveValue("1.234");
+  await search.fill("Porsche");
+  await min.fill("3000");
+  await max.fill("2600");
+  await apply.click();
+  await expect(page.getByText("Enter a maximum at least as high as the minimum", { exact: true })).toBeVisible();
+  await expect(min).toHaveValue("3000");
+  await expect(max).toHaveValue("2600");
+  await expect(page).toHaveURL(/query=Porsche$/);
+  await expect(page.locator(".catalog-card")).toContainText("1989 Porsche 911 Turbo");
+  expect(await apply.boundingBox()).toEqual(before);
+  await search.fill("no such auction");
+  await min.fill("");
+  await max.fill("");
+  await apply.click();
+  await expect(page.getByText("No auctions match. Try fewer words or another category.")).toBeVisible();
+  expect(await apply.boundingBox()).toEqual(before);
+});
+
+test("collapsed phone filters keep all views and the first live names and prices visible", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/browse");
+  const views = page.getByRole("navigation", { name: "Auction views" });
+  for (const name of ["Live", "Ending soon", "Scheduled", "Closed"]) {
+    const link = views.getByRole("link", { name, exact: true });
+    await expect(link).toBeInViewport({ ratio: 1 });
+    expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  }
+  await expect(page.getByLabel("Search lots (optional)")).toBeHidden();
+  const first = page.locator(".catalog-card").first();
+  await expect(first.getByRole("heading")).toBeInViewport();
+  await expect(first.locator("strong")).toBeInViewport();
+  await views.getByRole("link", { name: "Ending soon" }).click();
+  await expect(page.getByRole("heading", { name: "Ending soon", exact: true })).toBeVisible();
+  await expect(first).toContainText("Leica M6 Classic");
+  await views.getByRole("link", { name: "Scheduled" }).click();
+  await expect(first).toContainText("Sample Porsche 911");
+  await views.getByRole("link", { name: "Closed" }).click();
+  await expect(page.getByRole("region", { name: "Featured auctions" })).toHaveCount(0);
+  await expect(first).toContainText("Sample Technics turntable");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
