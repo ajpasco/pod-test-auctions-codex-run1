@@ -418,3 +418,79 @@ def test_reset_intake_uses_dedicated_pool_and_restores_request_engine(
         [request] = requests
         assert request.state.engine is app.state.engine
         issue_requests()
+
+
+@pytest.mark.parametrize("previous", ["none", "rejected", "retry_safe", "accepted"])
+def test_expired_reset_email_is_never_submitted(db: Connection, previous: str) -> None:
+    from app.db.engine import make_engine
+    from app.notify.delivery import deliver_one
+    from app.notify.provider import Delivery, DeliveryResult
+    from app.settings import load_settings
+
+    form = invitation(db)
+    with TestClient(app) as client:
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        assert (
+            client.post(REQUEST, json={"email": form["email"]}, headers=HEADERS).status_code == 204
+        )
+    issue_requests()
+    identifier = db.scalar(
+        text(
+            "SELECT id FROM notifications WHERE kind = 'reset_password' "
+            "AND payload->>'recipient' = :email"
+        ),
+        form,
+    )
+    assert identifier is not None
+    db.execute(
+        text(
+            "UPDATE auth_tokens SET expires_at = clock_timestamp() "
+            "WHERE kind = 'reset_password' AND user_id = (SELECT id FROM users WHERE email = :email)"
+        ),
+        form,
+    )
+    if previous != "none":
+        db.execute(
+            text("UPDATE notifications SET submitted_at = clock_timestamp() WHERE id = :id"),
+            {"id": identifier},
+        )
+    db.commit()
+
+    class Provider:
+        submission_scope = "test"
+
+        async def lookup(self, message: Delivery) -> DeliveryResult:
+            if previous == "accepted":
+                return DeliveryResult("accepted", "test:receipt")
+            if previous == "rejected":
+                return DeliveryResult("rejected")
+            assert previous == "retry_safe"
+            return DeliveryResult("retry_safe")
+
+        async def submit(self, message: Delivery) -> DeliveryResult:
+            pytest.fail("An expired link was submitted to the provider")
+
+    async def run() -> None:
+        settings = load_settings("worker")
+        engine = make_engine(settings.database_connect_args)
+        try:
+            assert await deliver_one(
+                engine, Provider(), notification_id=identifier, seal_key=settings.seal_key
+            )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+    row = db.execute(
+        text(
+            "SELECT status, provider_receipt, payload ? 'sealed_body' AS sealed "
+            "FROM notifications WHERE id = :id"
+        ),
+        {"id": identifier},
+    ).one()
+    if previous == "accepted":
+        assert tuple(row) == ("sent", "test:receipt", False)
+    elif previous == "retry_safe":
+        assert tuple(row) == ("reconcile", None, True)
+    else:
+        assert tuple(row) == ("cancelled", None, False)
