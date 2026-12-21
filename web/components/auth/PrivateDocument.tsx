@@ -99,11 +99,16 @@ export function PrivateDocument({ children, accountId, adminPage, saveDenial }: 
     if (!previous || !page || (active !== document.body && !page.contains(active))) return;
 
     const control = page.querySelectorAll(`[data-private-content] ${previous.element.localName}`)[previous.index];
-    if (control instanceof HTMLElement && control.isEqualNode(previous.element)) {
-      const menu = control.closest("details");
-      if (menu && previous.element.closest("details")?.open) menu.open = true;
-      control.focus({ preventScroll: true });
-    }
+    if (!(control instanceof HTMLElement)) return;
+    // Compare identity without styles and other attributes that can change during focus or rendering.
+    const { element } = previous;
+    if (control.id !== element.id || control.textContent !== element.textContent ||
+      control.getAttribute("name") !== element.getAttribute("name") ||
+      control.getAttribute("href") !== element.getAttribute("href")) return;
+
+    const menu = control.closest("details");
+    if (menu && element.closest("details")?.open) menu.open = true;
+    control.focus({ preventScroll: true });
   }, [access]);
 
   const message = {
