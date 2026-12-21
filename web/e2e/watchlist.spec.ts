@@ -588,3 +588,61 @@ test("detail shows feedback when the card's pending write fails", async ({ page 
   await expect(dialog.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
   await expect(dialog.getByRole("button", { name: `Watch ${title}`, exact: true })).toBeEnabled();
 });
+
+test("an idle heart waits for a cross-tab refresh before reversing the saved state", async ({ page, context }) => {
+  await signIn(page, "seller");
+  const title = "1989 Porsche 911 Turbo";
+  const other = await context.newPage();
+  await other.goto("/browse");
+  const heart = (tab: typeof page) => tab.getByRole("region", { name: "Featured auctions" })
+    .getByRole("button", { name: new RegExp(`^(Unwatch|Watch) ${title}$`) });
+  await expect(heart(page)).toBeEnabled();
+  await expect(heart(other)).toBeEnabled();
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const refresh = page.waitForRequest((request) => new URL(request.url()).searchParams.has("_rsc"));
+  await page.route((url) => url.searchParams.has("_rsc"), async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    await heart(other).click();
+    await refresh;
+    await expect(heart(page)).toBeDisabled({ timeout: 2_000 });
+    release();
+    await expect(heart(page)).toHaveAttribute("aria-pressed", "true");
+    const removal = page.waitForResponse((response) =>
+      response.url().includes("/api/account/watchlist/") && response.request().method() === "DELETE");
+    await heart(page).click();
+    expect((await removal).ok()).toBe(true);
+    await expect(heart(other)).toHaveAttribute("aria-pressed", "false");
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+    await page.goto("/watchlist");
+    const saved = page.getByRole("button", { name: `Unwatch ${title}`, exact: true });
+    const empty = page.getByRole("heading", { name: "Empty watchlist" });
+    await expect(saved.or(empty)).toBeVisible();
+    if (await saved.count()) await saved.click();
+    await expect(empty).toBeVisible();
+  }
+});
+
+test("card watch feedback sits below the photo at desktop and phone widths", async ({ page }) => {
+  await signIn(page, "seller");
+  const title = "1989 Porsche 911 Turbo";
+  const card = page.locator(".catalog-card").filter({ has: page.getByRole("link", { name: title }) });
+  const alert = card.getByRole("alert");
+  await page.route("**/api/account/watchlist/*", (route) => route.fulfill({
+    status: 503, json: { code: "database_unavailable" },
+  }), { times: 1 });
+  await card.getByRole("button", { name: `Watch ${title}`, exact: true }).click();
+  await expect(alert).toHaveText("That didn’t go through. Try again.");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const media = await card.locator(".media").boundingBox();
+    const feedback = await alert.boundingBox();
+    expect(feedback!.y).toBeGreaterThanOrEqual(media!.y + media!.height);
+  }
+});
