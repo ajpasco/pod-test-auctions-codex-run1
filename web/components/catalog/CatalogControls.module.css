@@ -1,8 +1,10 @@
-.mobileToggle {
+.mobileToggle,
+.phoneFilterToggle {
   display: none;
 }
 
-.desktopToggle {
+.desktopToggle,
+.phoneFilterToggle {
   margin-inline-start: auto;
 }
 
@@ -44,6 +46,10 @@
   .mobileToggle {
     display: inline-flex;
     flex: none;
+  }
+
+  .phoneFilterToggle {
+    display: inline-flex;
   }
 
   .desktopToggle,

@@ -63,6 +63,12 @@ export function CatalogControls({ account, filters, applied, initialErrors, head
   const form = useRef<HTMLFormElement>(null);
   const mobileToggle = useRef<HTMLButtonElement>(null);
   const desktopToggle = useRef<HTMLButtonElement>(null);
+  const filterOpener = useRef<HTMLButtonElement>(null);
+
+  function toggleFilters(expanded: boolean, button: HTMLButtonElement) {
+    setOpen(!expanded);
+    if (!expanded) filterOpener.current = button;
+  }
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -87,19 +93,21 @@ export function CatalogControls({ account, filters, applied, initialErrors, head
       <AccountBar {...account} catalogTools={
         <>
           <form className={`catalog-search field ${styles.headerSearch}`} role="search"
-            aria-busy={pending}
             onSubmit={(event) => {
               event.preventDefault();
               form.current?.requestSubmit();
             }}>
             <label htmlFor={headerSearchId}>Search auctions (optional)</label>
             <input id={headerSearchId} type="search" placeholder="Search auctions" title="Up to 100 characters"
-              value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+              value={query} readOnly={pending} onChange={(event) => setQuery(event.currentTarget.value)} />
+            <small role="status" className={pending ? undefined : "sr-only"}>
+              {pending ? "Searching…" : ""}
+            </small>
           </form>
           <button className={`icon-button ${styles.mobileToggle}`} type="button" ref={mobileToggle}
             aria-label="Search and filters" aria-expanded={mobileOpen} aria-controls={formId}
-            onClick={() => {
-              setOpen(!mobileOpen);
+            onClick={(event) => {
+              toggleFilters(mobileOpen, event.currentTarget);
               if (!mobileOpen) requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("input[type=search]")?.focus());
             }}
           >
@@ -114,7 +122,10 @@ export function CatalogControls({ account, filters, applied, initialErrors, head
         {heading && <h2>{heading}</h2>}
         <button className={styles.desktopToggle} type="button" ref={desktopToggle}
           aria-expanded={desktopOpen} aria-controls={formId}
-          onClick={() => setOpen(!desktopOpen)}>Filters</button>
+          onClick={(event) => toggleFilters(desktopOpen, event.currentTarget)}>Filters</button>
+        <button className={styles.phoneFilterToggle} type="button"
+          aria-expanded={mobileOpen} aria-controls={formId}
+          onClick={(event) => toggleFilters(mobileOpen, event.currentTarget)}>Filters</button>
       </div>
       <form className={`toolbar ${styles.form}`} data-desktop-open={desktopOpen} data-mobile-open={mobileOpen}
         id={formId} ref={form}
@@ -122,8 +133,9 @@ export function CatalogControls({ account, filters, applied, initialErrors, head
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             setOpen(false);
-            const toggle = mobileToggle.current?.getClientRects().length ? mobileToggle : desktopToggle;
-            toggle.current?.focus();
+            const opener = filterOpener.current;
+            const fallback = mobileToggle.current?.getClientRects().length ? mobileToggle : desktopToggle;
+            (opener?.getClientRects().length ? opener : fallback.current)?.focus();
           }
         }}
       >
