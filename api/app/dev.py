@@ -10,7 +10,7 @@ from app.db.engine import make_sync_engine
 from app.db.models import BaselineAccount, BaselineMessage, BaselineRecord
 from app.sample_data import FEATURES, seed_features
 from app.sample_data.proof import PROOF_COUNT, seed_proof_catalog
-from app.settings import load_settings
+from app.settings import environment, load_settings
 
 
 def main() -> None:
@@ -22,6 +22,8 @@ def main() -> None:
     args = parser.parse_args()
     if (args.feature or args.baseline_only) and args.action != "seed":
         parser.error("--feature and --baseline-only require seed")
+    if args.action == "seed-proof" and environment() != "test":
+        parser.error("seed-proof requires APP_ENV=test")
     settings = load_settings("developer")
     engine = make_sync_engine(settings.database_connect_args)
     try:

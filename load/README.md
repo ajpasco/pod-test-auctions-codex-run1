@@ -41,11 +41,11 @@ export DATABASE_URL="$(bin/db test url)"
 bin/toolchain uv run --directory api --locked alembic upgrade head
 bin/seed-proof
 proof_api_port=$((${POD_PORT:-3000} + 5))
-export PROOF_ORIGIN="http://127.0.0.1:$proof_api_port"
 bin/toolchain uv run --directory api --locked python -m app.serve --port "$proof_api_port"
 ```
 
-The seed adds 100,000 synthetic live listing and auction pairs to the catalog.
+The seed requires `APP_ENV=test` and adds 100,000 synthetic live listing and
+auction pairs to the catalog.
 Rerunning it in the same database preserves the 100,000 pairs, their IDs and their
 deadlines. For a fresh proof after the deadlines pass, reset and
 reseed the disposable database. Run `bin/seed --feature catalog` as well if you
@@ -53,9 +53,19 @@ want the normal examples in the same catalog.
 
 With only the proof seed, check `GET /listings` and `GET /listings?page=2` for
 24 distinct cards each in deadline and auction ID order. Page 4167 has 16
-cards and `has_more: false`, and page 4168 is empty. Use the same loopback origin
-in a second terminal for the local k6 timing run. Set `SEARCH_PATH` to
-`/listings` or a specific page such as `/listings?page=4167`, set
-`PROOF_TARGET_APPROVED` to the value of `PROOF_ORIGIN`, and run
-`k6 run load/search.js`. This measures the default Browse query. The text
-search proof can use the same fixture when the search endpoint lands.
+cards and `has_more: false`, and page 4168 is empty.
+
+Run the local timing proof from a second terminal in the same checkout. If you
+set a custom `POD_PORT` for the API, set it to the same value here.
+
+```sh
+proof_api_port=$((${POD_PORT:-3000} + 5))
+export PROOF_ORIGIN="http://127.0.0.1:$proof_api_port"
+export PROOF_TARGET_APPROVED="$PROOF_ORIGIN"
+export SEARCH_PATH='/listings'
+k6 run load/search.js
+```
+
+This measures the default Browse query. Set `SEARCH_PATH` to a specific page
+such as `/listings?page=4167` to time that page. The text search proof can use
+the same fixture when the search endpoint lands.
