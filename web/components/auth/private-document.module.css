@@ -1,3 +1,4 @@
-.document[hidden] {
+/* Hide private content synchronously on session changes and before a cached page freezes. */
+.document[data-verified="false"] [data-private-content] {
   display: none;
 }

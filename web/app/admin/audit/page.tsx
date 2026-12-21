@@ -33,10 +33,20 @@ export default async function AdminAuditPage({ searchParams }: {
   const initials = admin?.display_name.trim().split(/\s+/).slice(0, 2)
     .map((word) => Array.from(word)[0]).join("").toUpperCase();
 
+  if (!admin) {
+    return (
+      <main>
+        <section className="page" aria-label="Admin log">
+          <AuditRetry />
+        </section>
+      </main>
+    );
+  }
+
   return (
-    <PrivateDocument>
+    <PrivateDocument key={admin.id} accountId={admin.id} adminOnly>
       <section className="page" aria-label="Admin log">
-        <AccountBar signedIn adminInitials={initials} canInvite={!!admin} auditCurrent />
+        <AccountBar signedIn adminInitials={initials} canInvite auditCurrent />
         {audit.status === "fulfilled" ? <AuditLog {...audit.value} /> : <AuditRetry />}
       </section>
     </PrivateDocument>
