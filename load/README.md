@@ -5,9 +5,7 @@ Provide the authorized origin as both `PROOF_ORIGIN` and `PROOF_TARGET_APPROVED`
 Save each command's summary, the tested SHA, environment, data size and failures
 with the proof results. Keep session credentials and private fixture data local.
 
-- `bin/seed-proof` adds 100,000 local records to `proof_listings`. Use the catalog
-  story's corresponding fixture when the catalog search endpoint lands.
-  Set `SEARCH_PATH` to the seeded query and run `k6 run load/search.js`.
+- For the local Browse workload, use the disposable setup below.
 - Set `PAGE_PATH` and run `k6 run load/page.js` with k6 browser Chromium.
   It measures browser LCP across 50 navigations and fails on unsuccessful loads.
 - Run `k6 run load/close.js` with `LOT_SOCKET_PATH`, `LOT_BID_PATH` and a
@@ -28,3 +26,46 @@ with the proof results. Keep session credentials and private fixture data local.
 
 See the [operator runbooks](../docs/runbooks) and the published proof matrix in
 the [PRD](../docs/prd.md).
+
+## Local Browse proof
+
+Run from a disposable checkout with the pinned dependencies installed
+(`bin/setup --dependencies-only`). Resetting the test database erases that
+checkout's test data. Use the same `POD_PORT` and `POD_DATABASE`, if set, for
+every command.
+
+```sh
+export APP_ENV=test
+bin/db test reset
+export DATABASE_URL="$(bin/db test url)"
+bin/toolchain uv run --directory api --locked alembic upgrade head
+bin/seed-proof
+proof_api_port=$((${POD_PORT:-3000} + 5))
+bin/toolchain uv run --directory api --locked python -m app.serve --port "$proof_api_port"
+```
+
+The seed requires `APP_ENV=test` and adds 100,000 synthetic live listing and
+auction pairs to the catalog.
+Rerunning it in the same database preserves the 100,000 pairs, their IDs and their
+deadlines. For a fresh proof after the deadlines pass, reset and
+reseed the disposable database. Run `bin/seed --feature catalog` as well if you
+want the normal examples in the same catalog.
+
+With only the proof seed, check `GET /listings` and `GET /listings?page=2` for
+24 distinct cards each in deadline and auction ID order. Page 4167 has 16
+cards and `has_more: false`, and page 4168 is empty.
+
+Run the local timing proof from a second terminal in the same checkout. If you
+set a custom `POD_PORT` for the API, set it to the same value here.
+
+```sh
+proof_api_port=$((${POD_PORT:-3000} + 5))
+export PROOF_ORIGIN="http://127.0.0.1:$proof_api_port"
+export PROOF_TARGET_APPROVED="$PROOF_ORIGIN"
+export SEARCH_PATH='/listings'
+k6 run load/search.js
+```
+
+This measures the default Browse query. Set `SEARCH_PATH` to a specific page
+such as `/listings?page=4167` to time that page. The text search proof can use
+the same fixture when the search endpoint lands.

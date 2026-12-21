@@ -40,12 +40,12 @@ fresh local database to replay the starting countdowns.
 Below the catalog on the home page, open Sample account A to see the camera
 and B to see the turntable. The API issues an expiring local sample session and
 filters records by that session's account. Use
-`bin/sent-messages` to inspect the synthetic sent-message record and
-`bin/seed-proof` to add 100,000 proof listings explicitly. Re-running
-`bin/seed` or `bin/seed-proof` is safe.
+`bin/sent-messages` to inspect the synthetic sent-message record. To add
+100,000 live listings to Browse for a proof run, follow the
+[disposable database setup](load/README.md#local-browse-proof) for `bin/seed-proof`.
 
-`bin/seed` also loads local marketplace fixtures. To load only one feature
-and its prerequisites, use `bin/seed --feature ratings`, for example.
+`bin/seed` also loads local marketplace fixtures and is safe to rerun. To load
+only one feature and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
 `payments`, `notifications`, `delivery`, `ratings`, `admin`, `sessions`,
 `verification` and `catalog`.

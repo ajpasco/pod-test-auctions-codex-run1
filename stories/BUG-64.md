@@ -1,6 +1,7 @@
 # BUG-64: Protect baseline data and pending jobs on downgrade to base
 Severity: critical
 Category: data
+Status: fixed
 Requirements: REQ-7, REQ-15
 Visible: no
 Product: no
@@ -17,3 +18,5 @@ Refuse the destructive downgrade transactionally when protected data or work wou
 ## Notes
 
 The [foundation review](../.pod/reports/foundation-batch-review-20261221T025138Z.md) found this across STR-0, STR-1 and STR-3. Reproduce solely in the isolated test database with synthetic rows. Never run a downgrade against an existing user database or the separate Lotline installation.
+
+Fixed in [BUG-64](https://github.com/ajpasco/pod-test-auctions-codex/pull/12). See the [independent review](../.pod/reports/BUG-64-review-20261221T031904Z.md) and [QA report](../.pod/reports/BUG-64-qa-20261221T032026Z.md).
