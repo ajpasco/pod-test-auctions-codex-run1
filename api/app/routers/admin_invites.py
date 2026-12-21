@@ -16,6 +16,7 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 class InviteInput(BaseModel):
     email: Email
     submission_id: UUID | None = None
+    expected_account_id: int | None = None
 
 
 class AdminInvite(BaseModel):
@@ -40,6 +41,8 @@ async def create_invite(
     check_csrf(request, settings)
     if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
         raise ApiError(415, "invalid_input")
+    if payload.expected_account_id is not None and payload.expected_account_id != admin["id"]:
+        raise ApiError(409, "invite_account_changed")
     # The CSRF check validates the local origin. Hosted links use the configured app host.
     origin = settings.app_host or request.headers["origin"]
     if settings.seal_key is None:

@@ -17,6 +17,7 @@ export function InviteForm({ accountId, adminInitials }: { accountId: number; ad
   const [sentTo, setSentTo] = useState<string>();
   const [fieldError, setFieldError] = useState<string>();
   const [error, setError] = useState<string>();
+  const [saveDenial, setSaveDenial] = useState<"expired" | "changed">();
   const [pending, setPending] = useState(false);
   const running = useRef(false);
   const submission = useRef<{ address: string; id: string } | null>(null);
@@ -28,6 +29,7 @@ export function InviteForm({ accountId, adminInitials }: { accountId: number; ad
     if (running.current || !input.current) return;
 
     const address = email.trim().toLowerCase();
+    setSaveDenial(undefined);
     setError(undefined);
     setFieldError(undefined);
     if (!address || input.current.validity.typeMismatch || address.length > 254) {
@@ -42,11 +44,20 @@ export function InviteForm({ accountId, adminInitials }: { accountId: number; ad
       if (submission.current?.address !== address) {
         submission.current = { address, id: crypto.randomUUID() };
       }
-      const invite = await createInvite({ email: address, submission_id: submission.current.id });
+      const invite = await createInvite({
+        email: address,
+        submission_id: submission.current.id,
+        expected_account_id: accountId,
+      });
       submission.current = null;
       setSentTo(invite.email);
     } catch (problem) {
-      if (problem instanceof ApiRequestError && problem.field === "email") {
+      if (problem instanceof ApiRequestError && problem.status === 401) {
+        setSaveDenial("expired");
+      } else if (problem instanceof ApiRequestError &&
+        (problem.code === "invite_account_changed" || problem.code === "admin_required")) {
+        setSaveDenial("changed");
+      } else if (problem instanceof ApiRequestError && problem.field === "email") {
         setFieldError(problem.code === "email_registered"
           ? "This email is already registered"
           : "Enter a valid email address");
@@ -63,7 +74,7 @@ export function InviteForm({ accountId, adminInitials }: { accountId: number; ad
   }
 
   return (
-    <PrivateDocument accountId={accountId} adminPage="invitation page">
+    <PrivateDocument accountId={accountId} adminPage="invitation page" saveDenial={saveDenial}>
       <section className="page" aria-label="Invite a user">
         <AccountBar
           signedIn

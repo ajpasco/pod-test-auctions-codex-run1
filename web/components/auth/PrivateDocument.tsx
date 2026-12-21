@@ -14,6 +14,7 @@ export function PrivateDocument({ children, accountId, adminPage, saveDenial }: 
 }) {
   const content = useRef<HTMLElement>(null);
   const checkAccess = useRef<() => void>(null);
+  const focusToRestore = useRef<{ element: HTMLElement; index: number } | null>(null);
   const [access, setAccess] = useState<Access>("checking");
 
   useLayoutEffect(() => {
@@ -28,11 +29,17 @@ export function PrivateDocument({ children, accountId, adminPage, saveDenial }: 
       const check = new AbortController();
       pending = check;
       const revision = browserSessionRevision();
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && page.contains(active) && active.closest("[data-private-content]")) {
+        const peers = page.querySelectorAll(`[data-private-content] ${active.localName}`);
+        focusToRestore.current = { element: active, index: Array.from(peers).indexOf(active) };
+      }
       page.dataset.verified = "false";
       setAccess("checking");
 
       const finish = (result: Access) => {
         if (check.signal.aborted || revision !== browserSessionRevision()) return;
+        if (result !== "verified") focusToRestore.current = null;
         page.dataset.verified = String(result === "verified");
         setAccess(result);
       };
@@ -70,6 +77,7 @@ export function PrivateDocument({ children, accountId, adminPage, saveDenial }: 
     return () => {
       pending?.abort();
       checkAccess.current = null;
+      focusToRestore.current = null;
       stopWatching();
       window.removeEventListener("focus", recheck);
       document.removeEventListener("visibilitychange", recheckOnVisibility);
@@ -81,6 +89,22 @@ export function PrivateDocument({ children, accountId, adminPage, saveDenial }: 
   useLayoutEffect(() => {
     if (saveDenial) checkAccess.current?.();
   }, [saveDenial]);
+
+  useLayoutEffect(() => {
+    if (access !== "verified") return;
+    const previous = focusToRestore.current;
+    focusToRestore.current = null;
+    const page = content.current;
+    const active = document.activeElement;
+    if (!previous || !page || (active !== document.body && !page.contains(active))) return;
+
+    const control = page.querySelectorAll(`[data-private-content] ${previous.element.localName}`)[previous.index];
+    if (control instanceof HTMLElement && control.isEqualNode(previous.element)) {
+      const menu = control.closest("details");
+      if (menu && previous.element.closest("details")?.open) menu.open = true;
+      control.focus({ preventScroll: true });
+    }
+  }, [access]);
 
   const message = {
     verified: "",

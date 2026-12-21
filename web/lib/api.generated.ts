@@ -1021,6 +1021,8 @@ export interface components {
         InviteInput: {
             /** Email */
             email: string;
+            /** Expected Account Id */
+            expected_account_id?: number | null;
             /** Submission Id */
             submission_id?: string | null;
         };
