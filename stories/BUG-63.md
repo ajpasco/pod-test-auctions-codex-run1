@@ -1,6 +1,7 @@
 # BUG-63: Require HTTPS for off-host sign-in traffic
 Severity: critical
 Category: security
+Status: fixed
 Requirements: REQ-1, REQ-14, REQ-15
 Visible: no
 Product: no
@@ -17,3 +18,5 @@ Reject an insecure off-host API origin before any credentials can be forwarded. 
 ## Notes
 
 The [foundation review](../.pod/reports/foundation-batch-review-20261221T025138Z.md) found this in the interaction between STR-0 and STR-2. Verify the configuration boundary locally with synthetic values, with no traffic to a real provider or production host. Keep tests and existing sign-in protections intact.
+
+Fixed in [BUG-63](https://github.com/ajpasco/pod-test-auctions-codex/pull/11). See the [independent review](../.pod/reports/BUG-63-review-20261221T030127Z.md) and [QA report](../.pod/reports/BUG-63-qa-20261221T030233Z.md).
