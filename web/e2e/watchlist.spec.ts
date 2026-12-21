@@ -170,9 +170,9 @@ test("Browse and direct detail hide saved hearts while a different session is be
   await signIn(page, "bidder");
   const saved = await context.newPage();
   await saved.goto("/watchlist");
-  const firstLot = saved.locator(".catalog-card").last().getByRole("link");
-  const title = (await firstLot.innerText()).trim();
-  const href = (await firstLot.getAttribute("href"))!;
+  const liveLot = saved.getByRole("link", { name: "Sample Leica camera", exact: true });
+  const title = (await liveLot.innerText()).trim();
+  const href = (await liveLot.getAttribute("href"))!;
   const detail = await context.newPage();
   await detail.goto(href);
   await page.goto(`/browse?query=${encodeURIComponent(title)}`);
