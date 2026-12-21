@@ -58,54 +58,63 @@ export function EmailPreferences({ account, initials, initial, expectedAccount, 
   const saveDenial = status === "expired" || status === "changed" ? status : undefined;
   return (
     <PrivateDocument accountId={account.id} saveDenial={saveDenial}>
-      <section className="page" aria-label="Account settings">
-        {status === "saved" ? (
-          <>
-            <SettingsHeader links={links} initials={initials} />
-            <div className="panel">
-              <h1 tabIndex={-1} ref={confirmation}>Preferences saved</h1>
-              <p className="note good" role="status">Your email preferences were updated.</p>
-              <div className="actions">
-                {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Reload the saved preferences from the server. */}
-                <a className="button" href="/settings">Back to settings</a>
+      {(verified, feedback) => (
+        <section className="page" aria-label="Account settings">
+          {verified && status === "saved" ? (
+            <div data-private-content>
+              <SettingsHeader links={links} initials={initials} />
+              <div className="panel">
+                <h1 tabIndex={-1} ref={confirmation}>Preferences saved</h1>
+                <p className="note good" role="status">Your email preferences were updated.</p>
+                <div className="actions">
+                  {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Reload the saved preferences from the server. */}
+                  <a className="button" href="/settings">Back to settings</a>
+                </div>
               </div>
             </div>
-          </>
-        ) : (
-          <>
-            <SettingsHeader links={links} initials={initials} />
-            <div className="panel">
-              <h1>Account settings</h1>
-              <p className={styles.identity}>
-                <span className="profile" aria-hidden="true">{initials}</span>{" "}
-                {account.display_name} · {account.email}
-              </p>
-              <h2 className={styles.formHeading} id="email-preferences">Email preferences</h2>
-              <form onSubmit={handleSubmit} aria-labelledby="email-preferences" aria-busy={pending}>
-                {options.map(([name, label]) => (
-                  <label className="check" key={name}>
-                    <input
-                      type="checkbox"
-                      checked={draft[name]}
-                      disabled={pending}
-                      onChange={(event) => setDraft({ ...draft, [name]: event.currentTarget.checked })}
-                    />
-                    {label}
-                  </label>
-                ))}
-                <p className="note">Won, sold, listing removed, unpaid-order and account access messages stay on.</p>
-                {status === "failed" && <p className="note warn" role="alert">{retryMessage}</p>}
-                <div className="actions">
-                  <button className="primary" type="submit" disabled={pending}>
-                    {pending ? "Saving…" : status === "changed" ? "Retry save" : "Save preferences"}
-                  </button>
-                </div>
-              </form>
-              <div className="actions"><SignOutButton /></div>
-            </div>
-          </>
-        )}
-      </section>
+          ) : (
+            <>
+              {verified && <div data-private-content><SettingsHeader links={links} initials={initials} /></div>}
+              <div className="panel">
+                <h1>Account settings</h1>
+                {verified && (
+                  <p className={styles.identity} data-private-content>
+                    <span className="profile" aria-hidden="true">{initials}</span>{" "}
+                    {account.display_name} · {account.email}
+                  </p>
+                )}
+                <h2 className={styles.formHeading} id="email-preferences">Email preferences</h2>
+                <form onSubmit={handleSubmit} aria-labelledby="email-preferences" aria-busy={pending}>
+                  {feedback}
+                  {verified && (
+                    <div data-private-content>
+                      {options.map(([name, label]) => (
+                        <label className="check" key={name}>
+                          <input
+                            type="checkbox"
+                            checked={draft[name]}
+                            disabled={pending}
+                            onChange={(event) => setDraft({ ...draft, [name]: event.currentTarget.checked })}
+                          />
+                          {label}
+                        </label>
+                      ))}
+                      <p className="note">Won, sold, listing removed, unpaid-order and account access messages stay on.</p>
+                      {status === "failed" && <p className="note warn" role="alert">{retryMessage}</p>}
+                      <div className="actions">
+                        <button className="primary" type="submit" disabled={pending}>
+                          {pending ? "Saving…" : status === "changed" ? "Retry save" : "Save preferences"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </form>
+                {verified && <div className="actions" data-private-content><SignOutButton /></div>}
+              </div>
+            </>
+          )}
+        </section>
+      )}
     </PrivateDocument>
   );
 }

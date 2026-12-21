@@ -7,14 +7,14 @@ import styles from "./private-document.module.css";
 type Access = "verified" | "checking" | "expired" | "changed" | "failed";
 
 export function PrivateDocument({ children, accountId, adminOnly = false, saveDenial }: {
-  children: ReactNode;
+  children: ReactNode | ((verified: boolean, feedback: ReactNode) => ReactNode);
   accountId: number;
   adminOnly?: boolean;
   saveDenial?: "expired" | "changed";
 }) {
   const content = useRef<HTMLElement>(null);
   const checkAccess = useRef<() => void>(null);
-  const [access, setAccess] = useState<Access>("verified");
+  const [access, setAccess] = useState<Access>("checking");
 
   useLayoutEffect(() => {
     const page = content.current;
@@ -28,12 +28,12 @@ export function PrivateDocument({ children, accountId, adminOnly = false, saveDe
       const check = new AbortController();
       pending = check;
       const revision = browserSessionRevision();
-      page.hidden = true;
+      page.dataset.verified = "false";
       setAccess("checking");
 
       const finish = (result: Access) => {
         if (check.signal.aborted || revision !== browserSessionRevision()) return;
-        page.hidden = result !== "verified";
+        page.dataset.verified = String(result === "verified");
         setAccess(result);
       };
 
@@ -48,7 +48,7 @@ export function PrivateDocument({ children, accountId, adminOnly = false, saveDe
       if (!event.persisted) return;
       frozen = true;
       pending?.abort();
-      page.hidden = true;
+      page.dataset.verified = "false";
     };
 
     const recheckSessionOnRestore = (event: PageTransitionEvent) => {
@@ -91,28 +91,32 @@ export function PrivateDocument({ children, accountId, adminOnly = false, saveDe
     failed: retryMessage,
   }[access];
 
-  return (
+  const verified = access === "verified";
+  const feedback = !verified && (
     <>
-      <main className={styles.document} ref={content}>
-        {(access === "verified" || access === "checking") && children}
-      </main>
-      {access !== "verified" && (
-        <section className="page">
-          <div className="panel">
-            <p className="note" role={access === "checking" ? "status" : "alert"}>{message}</p>
-            {(access === "expired" || access === "changed") && (
-              <div className="actions">
-                <a className="button" href="/sign-in" target="_blank" rel="noopener">
-                  Sign in again (opens in a new tab)
-                </a>
-              </div>
-            )}
-            {access === "failed" && (
-              <button className="button" type="button" onClick={() => checkAccess.current?.()}>Retry</button>
-            )}
-          </div>
-        </section>
+      <p className="note" role={access === "checking" ? "status" : "alert"}>{message}</p>
+      {(access === "expired" || access === "changed") && (
+        <div className="actions">
+          <a className="button" href="/sign-in" target="_blank" rel="noopener">
+            Sign in again (opens in a new tab)
+          </a>
+        </div>
+      )}
+      {access === "failed" && (
+        <button className="button" type="button" onClick={() => checkAccess.current?.()}>Retry</button>
       )}
     </>
+  );
+
+  return (
+    <main className={styles.document} data-verified={verified} ref={content}>
+      {typeof children === "function" ? children(verified, feedback) : (
+        verified ? <div data-private-content>{children}</div> : (
+          <section className="page">
+            <div className="panel">{feedback}</div>
+          </section>
+        )
+      )}
+    </main>
   );
 }
