@@ -69,11 +69,32 @@ def link_token(payload: str) -> str:
 
 def test_registration_and_email_confirmation(db: Connection) -> None:
     form = invitation(db)
+    actions = {
+        "/auctions/1000004/bids": {
+            "submission_id": str(uuid4()),
+            "maximum_cents": 20_000_000,
+            "reviewed_minimum_cents": 12_852_500,
+            "reviewed_revision": 1,
+        },
+        "/seller/listings": {
+            "title": "Sample camera",
+            "description": "Sample camera in working order",
+            "category": "Cameras",
+            "starting_price_cents": 5000,
+            "duration_days": 3,
+            "starts_at": None,
+            "photo_ids": [1],
+        },
+    }
     with TestClient(app, base_url="https://testserver") as client:
         created = client.post(REGISTER, json=form, headers=HEADERS)
         assert created.status_code == 200
         assert created.json()["email_confirmed"] is False
         assert client.get("/account").json()["email_confirmed"] is False
+        for path, body in actions.items():
+            blocked = client.post(path, json=body, headers=HEADERS)
+            assert blocked.status_code == 403
+            assert blocked.json()["code"] == "email_confirmation_required"
         account = db.execute(
             text("SELECT id, password_hash FROM users WHERE email = :email"), form
         ).one()
@@ -92,6 +113,9 @@ def test_registration_and_email_confirmation(db: Connection) -> None:
         confirmed = client.post(CONFIRM, json={"token": token}, headers=HEADERS)
         assert confirmed.status_code == 200
         assert client.get("/account").json()["email_confirmed"] is True
+        for path, body in actions.items():
+            eligible = client.post(path, json=body, headers=HEADERS)
+            assert eligible.status_code not in (401, 403)
         client.cookies.clear()
         assert client.post(CONFIRM, json={"token": token}, headers=HEADERS).status_code == 404
         assert client.get("/account").status_code == 401

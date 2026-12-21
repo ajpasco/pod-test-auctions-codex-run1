@@ -17,6 +17,8 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
   await expect(page.getByRole("heading", { name: "Confirm your email" })).toBeVisible();
   const address = page.getByText("Open the link we sent to demo-invite@lotline.invalid.");
   await expect(address).toBeVisible();
+  const auctionLink = page.getByRole("link", { name: "Open Leica M6 Classic" });
+  await expect.soft(auctionLink).toHaveAttribute("href", /^\/lots\/[1-9]\d*\?intent=bid$/, { timeout: 2000 });
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(address).toBeHidden();
   const cookies = await page.context().cookies();
@@ -45,6 +47,17 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
   const panel = page.getByRole("region", { name: "Confirm your email to bid" });
   await expect(panel.getByRole("heading", { name: "Confirm your email to bid" })).toBeVisible();
   await expect(panel.getByText(/ · \$[\d,.]+$/)).toBeVisible();
+  const sellLink = panel.getByRole("link", { name: "Sell an item", exact: true });
+  const sellHref = await sellLink.getAttribute("href");
+  if (!sellHref) throw new Error("Sell must have a link destination");
+  const sellTab = await page.context().newPage();
+  try {
+    await sellTab.goto(sellHref);
+    await expect.soft(sellTab.getByRole("link", { name: "Back to auction" }))
+      .toHaveAttribute("href", "/lots/1000004?intent=bid", { timeout: 2000 });
+  } finally {
+    await sellTab.close();
+  }
   await panel.getByRole("link", { name: "Sell an item", exact: true }).click();
   await expect(page).toHaveURL(/\/sell$/);
   const back = page.getByRole("link", { name: "Back to auction" });
