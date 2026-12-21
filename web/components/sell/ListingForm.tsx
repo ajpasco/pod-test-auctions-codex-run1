@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ApiRequestError, onBrowserSessionChange, readSellerDraft, retryMessage, saveSellerDraft,
   type DraftDetails,
@@ -76,11 +77,27 @@ export default function ListingForm({ seller }: { seller: number }) {
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<DraftDetails | null>(null);
+  const [denial, setDenial] = useState<"sign-in" | "confirmation" | "changed" | null>(null);
   const privateContent = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const editHeading = useRef<HTMLHeadingElement>(null);
   const returnedToEdit = useRef(false);
+
+  const handleAccessDenial = useCallback((error: unknown) => {
+    if (!(error instanceof ApiRequestError)) return false;
+    const reason = error.status === 401 ? "sign-in"
+      : error.code === "email_confirmation_required" ? "confirmation"
+      : error.code === "draft_account_changed" ? "changed"
+      : null;
+    if (!reason) return false;
+    if (privateContent.current) privateContent.current.hidden = true;
+    setDenial(reason);
+    setValues(empty);
+    setPhotos([]);
+    setPreview(null);
+    return true;
+  }, []);
 
   useEffect(() => {
     const lifetime = new AbortController();
@@ -90,16 +107,19 @@ export default function ListingForm({ seller }: { seller: number }) {
       // The snapshot already orders the saved photo IDs ahead of new selections.
       setPhotos(draft.photos);
       setLoad("ready");
-    }).catch(() => {
-      if (!lifetime.signal.aborted) setLoad("failed");
+    }).catch((error) => {
+      if (!lifetime.signal.aborted && !handleAccessDenial(error)) setLoad("failed");
     });
     return () => lifetime.abort();
-  }, [seller, attempt]);
+  }, [seller, attempt, handleAccessDenial]);
 
   useLayoutEffect(() => {
+    if (denial) return;
+    let check: AbortController | undefined;
     function hide() {
       // Hide synchronously so a queued render cannot expose a cached private draft.
       if (privateContent.current) privateContent.current.hidden = true;
+      check?.abort();
     }
     function reload() {
       hide();
@@ -111,15 +131,32 @@ export default function ListingForm({ seller }: { seller: number }) {
     function restore(event: PageTransitionEvent) {
       if (event.persisted) reload();
     }
+    function recheck() {
+      if (document.visibilityState !== "visible" || privateContent.current?.hidden) return;
+      check?.abort();
+      const pending = new AbortController();
+      check = pending;
+      // A successful check leaves unsaved edits and photo selections in place.
+      void readSellerDraft(seller, pending.signal).catch((error) => {
+        if (!pending.signal.aborted) handleAccessDenial(error);
+      }).finally(() => {
+        if (check === pending) check = undefined;
+      });
+    }
     const stopWatching = onBrowserSessionChange(reload);
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
     window.addEventListener("pagehide", beforeFreeze);
     window.addEventListener("pageshow", restore);
     return () => {
+      check?.abort();
       stopWatching();
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", recheck);
       window.removeEventListener("pagehide", beforeFreeze);
       window.removeEventListener("pageshow", restore);
     };
-  }, []);
+  }, [denial, handleAccessDenial, seller]);
 
   useEffect(() => {
     if (preview) previewHeading.current?.focus();
@@ -195,17 +232,32 @@ export default function ListingForm({ seller }: { seller: number }) {
       setPhotos(saved.photos);
       setPreview(saved.details);
     } catch (error) {
+      if (handleAccessDenial(error)) return;
       if (error instanceof ApiRequestError && error.field && Object.hasOwn(messages, error.field)) {
         const id = error.field as FieldName;
         showErrors({ [id]: messages[id] });
-      } else if (error instanceof ApiRequestError && error.code === "email_confirmation_required") {
-        setFailure("Confirm your email before bidding or selling");
       } else {
         setFailure(retryMessage);
       }
     } finally {
       setSaving(false);
     }
+  }
+
+  if (denial) {
+    return (
+      <div className="panel" key="access-denied">
+        <h1>{denial === "sign-in" ? "Sign in to sell" : denial === "confirmation" ? "Confirm your email to sell" : "Your signed-in account changed"}</h1>
+        {denial === "sign-in" && <Link className="button primary" href="/sign-in">Sign in</Link>}
+        {denial === "confirmation" && (
+          <>
+            <p className="note">Confirm your email before bidding or selling.</p>
+            <Link className="button primary" href="/confirm-email">View confirmation instructions</Link>
+          </>
+        )}
+        {denial === "changed" && <button type="button" onClick={() => window.location.reload()}>Reopen Sell</button>}
+      </div>
+    );
   }
 
   if (load !== "ready") {
@@ -252,7 +304,7 @@ export default function ListingForm({ seller }: { seller: number }) {
               </select>
             </Field>
             <PhotoPicker seller={seller} photos={photos} setPhotos={setPhotos} busy={photoBusy}
-              setBusy={setPhotoBusy} disabled={saving} error={errors.photo_ids} />
+              setBusy={setPhotoBusy} disabled={saving} error={errors.photo_ids} onAccessDenial={handleAccessDenial} />
             <div className="spread">
               <Field id="starting_price_cents" label="Starting price (USD)"
                 hint="$1.00–$10,000.00, up to two decimals." error={errors.starting_price_cents}>

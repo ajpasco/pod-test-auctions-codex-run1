@@ -25,7 +25,6 @@ function uploadMessage(error: unknown): string {
   if (error instanceof ApiRequestError) {
     if (error.code === "invalid_photo") return formatMessage;
     if (error.code === "invalid_photos") return photoLimitMessage;
-    if (error.code === "email_confirmation_required") return "Confirm your email before bidding or selling";
   }
   return retryMessage;
 }
@@ -62,7 +61,7 @@ export function DraftImage({
 }
 
 export function PhotoPicker({
-  seller, photos, setPhotos, busy, setBusy, disabled, error,
+  seller, photos, setPhotos, busy, setBusy, disabled, error, onAccessDenial,
 }: {
   seller: number;
   photos: PhotoSelection[];
@@ -71,6 +70,7 @@ export function PhotoPicker({
   setBusy: (pending: boolean) => void;
   disabled: boolean;
   error?: string;
+  onAccessDenial: (error: unknown) => boolean;
 }) {
   const [messages, setMessages] = useState<string[]>([]);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -113,6 +113,7 @@ export function PhotoPicker({
             current = current.map((item) => item.id === photo.id ? ready : item);
           }
         } catch (failure) {
+          if (onAccessDenial(failure)) return;
           const message = uploadMessage(failure);
           report(message);
           current = message === retryMessage
@@ -152,7 +153,7 @@ export function PhotoPicker({
       setConfirming(null);
       requestAnimationFrame(() => photoInput.current?.focus());
     } catch (failure) {
-      setMessages([uploadMessage(failure)]);
+      if (!onAccessDenial(failure)) setMessages([uploadMessage(failure)]);
     } finally {
       pendingAction.current = false;
       setBusy(false);
