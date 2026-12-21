@@ -5,7 +5,7 @@ from typing import cast
 from uuid import uuid4
 
 from anyio import to_thread
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from pwdlib import PasswordHash
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import OperationalError
@@ -24,6 +24,7 @@ from app.telemetry import log_event, report_error
 KIND = "reset_password"
 LIFETIME = timedelta(hours=1)
 COOLDOWN = timedelta(minutes=5)
+MAX_PENDING_RESETS = 120
 _hasher = PasswordHash.recommended()
 
 
@@ -45,6 +46,12 @@ async def request_reset(db: AsyncSession, value: str, origin: str, settings: Set
     address = (rate_limits.c.kind == KIND, rate_limits.c.key == key)
     if await db.scalar(select(rate_limits.c.key).where(*address, rate_limits.c.blocked_until > now)):
         return
+
+    # Serialize the capacity check with admission across all API processes.
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"{KIND}:intake", 0))))
+    pending = await db.scalar(select(func.count()).select_from(password_reset_requests))
+    if pending is not None and pending >= MAX_PENDING_RESETS:
+        return
     await db.execute(
         rate_limits.insert().values(
             kind=KIND, key=key, window_start=now, count=1, blocked_until=now + COOLDOWN
@@ -64,6 +71,7 @@ async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
         raise RuntimeError("Password reset sealing must be configured")
     requests = password_reset_requests
     for _ in range(20):
+        unreadable = False
         async with delivery_transaction(engine) as db:
             request = (
                 await db.execute(
@@ -79,10 +87,17 @@ async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
             if request is None:
                 return
             if not request.stale:
-                destination = settings.seal_key.decrypt(request.sealed_destination.encode()).decode()
-                email, origin = destination.split("\n", 1)
-                await issue_reset(db, request.created_at, email, origin, settings.seal_key)
+                try:
+                    destination = settings.seal_key.decrypt(request.sealed_destination.encode())
+                    email, origin = destination.decode().split("\n", 1)
+                except InvalidToken, ValueError:
+                    unreadable = True
+                else:
+                    await issue_reset(db, request.created_at, email, origin, settings.seal_key)
             await db.execute(delete(requests).where(requests.c.id == request.id))
+        if unreadable:
+            log_event("password_reset_request_unreadable")
+            report_error("password_reset_request_unreadable")
 
 
 async def scan_password_resets(engine: AsyncEngine, settings: Settings) -> None:

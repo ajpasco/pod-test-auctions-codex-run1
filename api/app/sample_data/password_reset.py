@@ -1,7 +1,6 @@
 """Seed the disposable reset account and deliver its reset mail to the local sink."""
 
 import asyncio
-import json
 
 from sqlalchemy import Connection, select
 
@@ -62,6 +61,8 @@ async def deliver_sample_reset() -> Delivery:
             )
         if sink.message is None:
             raise SystemExit("No sample reset email was delivered to the local sink")
+        if sink.message.recipient != EMAIL:
+            raise SystemExit("Sample reset email was delivered to an unexpected recipient")
         return sink.message
     finally:
         await engine.dispose()
@@ -71,7 +72,7 @@ def main() -> None:
     require_developer_environment()
     message = asyncio.run(deliver_sample_reset())
     link = next(word for word in message.body.split() if word.startswith("http"))
-    print(json.dumps({"recipient": message.recipient, "link": link}))
+    print(link)
 
 
 if __name__ == "__main__":

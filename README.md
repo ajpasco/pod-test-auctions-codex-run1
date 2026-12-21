@@ -93,7 +93,7 @@ environment, use the [first-admin runbook](docs/runbooks/first-admin.md).
 To walk password reset locally, start the web and API with the worker stopped.
 Run `bin/seed --feature password-reset`, choose **Forgot password?** on
 **Sign in**, and request a link for `demo-reset@lotline.invalid`. Deliver the
-message through the local mail sink and read its recipient and link:
+message through the local mail sink. The command verifies the recipient and prints the link.
 
 ```sh
 APP_ENV=development DATABASE_URL="$(bin/db development url)" \
