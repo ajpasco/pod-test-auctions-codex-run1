@@ -1,4 +1,31 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function startSaveBeforeSessionChange(page: Page) {
+  let release!: () => void;
+  const sessionChanged = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/account/settings", async (route) => {
+    const request = route.request();
+    await sessionChanged;
+    // Deliver the pending write with the browser context's current session cookie.
+    const response = await page.request.patch(request.url(), {
+      headers: {
+        Origin: new URL(request.url()).origin,
+        "Content-Type": "application/json",
+        "X-CSRF-Protection": request.headers()["x-csrf-protection"],
+        "X-Settings-Account": request.headers()["x-settings-account"],
+      },
+      data: request.postData()!,
+    });
+    await route.fulfill({ response });
+  }, { times: 1 });
+  const isSave = (request: { url(): string; method(): string }) =>
+    request.url().endsWith("/api/account/settings") && request.method() === "PATCH";
+  const submitted = page.waitForRequest(isSave);
+  const response = page.waitForResponse((result) => isSave(result.request()));
+  await page.getByRole("button", { name: "Save preferences" }).click();
+  await submitted;
+  return { release, response };
+}
 
 test("settings keeps a failed draft, confirms a retry and reloads the saved choices", async ({ page }) => {
   await page.goto("/sign-in");
@@ -45,7 +72,10 @@ test("an open settings form cannot save into an account signed in from another t
   await expect(page).toHaveURL(/\/browse$/);
   await page.goto("/settings");
 
-  const initial = await page.getByRole("checkbox", { name: "Outbid" }).isChecked();
+  const outbid = page.getByRole("checkbox", { name: "Outbid" });
+  const initial = await outbid.isChecked();
+  await outbid.setChecked(!initial);
+  const save = await startSaveBeforeSessionChange(page);
   const other = await context.newPage();
   await other.goto("/settings");
   await other.getByRole("button", { name: "Sign out" }).click();
@@ -59,14 +89,11 @@ test("an open settings form cannot save into an account signed in from another t
   await expect(saved).toBeOK();
   const before = await saved.json();
 
-  const outbid = page.getByRole("checkbox", { name: "Outbid" });
-  await outbid.setChecked(!initial);
-  const response = page.waitForResponse((result) =>
-    result.url().endsWith("/api/account/settings") && result.request().method() === "PATCH",
-  );
-  await page.getByRole("button", { name: "Save preferences" }).click();
-  expect((await response).status()).toBe(409);
-  await expect(page.getByRole("form", { name: "Email preferences" }).getByRole("alert")).toHaveText("Your signed-in account changed. Reopen settings and try again.");
+  await expect(outbid).toBeHidden();
+  save.release();
+  expect((await save.response).status()).toBe(409);
+  const form = page.getByRole("form", { name: "Email preferences" });
+  await expect(form.getByRole("alert")).toHaveText("Your signed-in account changed. Reopen settings and try again.");
   await expect(page.getByText(/demo-bidder@lotline\.invalid/)).toHaveCount(0);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   expect(await (await other.request.get("/api/account/settings")).json()).toEqual(before);
@@ -78,7 +105,7 @@ test("an open settings form cannot save into an account signed in from another t
   await other.getByRole("button", { name: "Sign out" }).click();
   await expect(other).toHaveURL(/\/browse$/);
   const opened = page.waitForEvent("popup");
-  await page.getByRole("link", { name: "Sign in again (opens in a new tab)", exact: true }).click();
+  await form.getByRole("link", { name: "Sign in again (opens in a new tab)", exact: true }).click();
   const signInTab = await opened;
   await signInTab.getByLabel("Email").fill("demo-bidder@lotline.invalid");
   await signInTab.getByLabel("Password").fill("Lotline sample account 2026");
@@ -86,6 +113,7 @@ test("an open settings form cannot save into an account signed in from another t
   await expect(signInTab).toHaveURL(/\/browse$/);
   await signInTab.close();
 
+  await expect(outbid).toBeChecked({ checked: !initial });
   await page.getByRole("button", { name: "Retry save" }).click();
   await expect(page.getByRole("heading", { name: "Preferences saved" })).toBeVisible();
   await page.getByRole("link", { name: "Back to settings" }).click();
@@ -118,30 +146,22 @@ test("the private settings proxy returns the account header required for a save"
   expect(await saved.json()).toEqual(choices);
 });
 
-test("native form submission keeps private choices out of the URL", async ({ browser, page }) => {
+test("native form submission keeps private choices out of the URL", async ({ page }) => {
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill("demo-bidder@lotline.invalid");
   await page.getByLabel("Password").fill("Lotline sample account 2026");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/browse$/);
 
-  const context = await browser.newContext({
-    javaScriptEnabled: false,
-    storageState: await page.context().storageState(),
-  });
-  try {
-    const settings = await context.newPage();
-    const url = new URL("/settings", page.url());
-    await settings.goto(url.href);
-    await settings.getByRole("checkbox", { name: "Outbid" }).check();
-    const submitted = settings.waitForRequest((request) => request.isNavigationRequest());
-    await settings.getByRole("button", { name: "Save preferences" }).click();
-    const request = await submitted;
-    expect(new URL(request.url()).search).toBe("");
-    expect(request.postData()).toBeNull();
-  } finally {
-    await context.close();
-  }
+  await page.goto("/settings");
+  await page.getByRole("checkbox", { name: "Outbid" }).check();
+  const submitted = page.waitForRequest((request) => request.isNavigationRequest());
+  const form = page.getByRole("form", { name: "Email preferences" });
+  // Native submission bypasses the hydrated React submit handler.
+  await form.evaluate((element: HTMLFormElement) => element.submit());
+  const request = await submitted;
+  expect(new URL(request.url()).search).toBe("");
+  expect(request.postData()).toBeNull();
 });
 
 test("signing back into an expired session preserves the open draft", async ({ page, context }) => {
@@ -158,16 +178,20 @@ test("signing back into an expired session preserves the open draft", async ({ p
   const lost = page.getByRole("checkbox", { name: "Lost", exact: true });
   const initial = await lost.isChecked();
   await lost.setChecked(!initial);
+  const pendingSave = await startSaveBeforeSessionChange(page);
   const other = await context.newPage();
   await other.goto("/settings");
   await other.getByRole("button", { name: "Sign out" }).click();
   await expect(other).toHaveURL(/\/browse$/);
 
   const save = page.getByRole("button", { name: "Save preferences" });
+  await expect(lost).toBeHidden();
+  pendingSave.release();
+  expect((await pendingSave.response).status()).toBe(401);
   const form = page.getByRole("form", { name: "Email preferences" });
-  await save.click();
   await expect(form.getByRole("alert")).toContainText("Your session expired.");
-  await expect(lost).toBeChecked({ checked: !initial });
+  await expect(lost).toBeHidden();
+  await expect(page.getByText(/demo-bidder@lotline\.invalid/)).toBeHidden();
 
   const opened = page.waitForEvent("popup");
   await form.getByRole("link", { name: "Sign in again (opens in a new tab)", exact: true }).click();
@@ -269,6 +293,7 @@ test("settings hides private content before a cached document is restored and re
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
   await reload;
   await expect(page.getByRole("form", { name: "Email preferences" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save preferences" })).toBeVisible();
 });
 
 for (const width of [1280, 390]) {

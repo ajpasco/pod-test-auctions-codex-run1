@@ -32,7 +32,7 @@ test("open Settings and Audit hide private content until the current session is 
     await page.route("**/api/account", async (route) => {
       if (holdOldCheck) {
         holdOldCheck = false;
-        const response = await route.fetch();
+        const response = await page.request.get(route.request().url());
         oldCheckCaptured = response.ok();
         await oldCheckPending;
         await route.fulfill({ response });
@@ -69,6 +69,10 @@ test("open Settings and Audit hide private content until the current session is 
       release();
       await page.unrouteAll({ behavior: "wait" });
     }
+    const denial = path === "/admin/audit"
+      ? "You don’t have access to this admin log."
+      : "Your signed-in account changed. Reopen settings and try again.";
+    await expect(page.getByText(denial, { exact: true })).toBeVisible();
     await expect.soft(privateContent, `${name} denies the bidder access to admin content`).toBeHidden();
     if (path === "/admin/audit") {
       expect((await other.request.get(path)).status()).toBe(404);
@@ -81,10 +85,57 @@ test("open Settings and Audit hide private content until the current session is 
 
     await page.route("**/api/account", (route) => route.fulfill({ status: 503 }));
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(page.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+    const feedback = page.getByRole("alert").filter({ hasText: "That didn’t go through. Try again." });
+    await expect(feedback).toHaveText("That didn’t go through. Try again.");
     await expect(privateContent).toBeHidden();
     await page.unrouteAll({ behavior: "wait" });
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await expect(privateContent).toBeVisible();
+  }
+});
+
+test("Settings and Audit stay private when the account switches before hydration", async ({ page, context }) => {
+  const other = await context.newPage();
+  for (const { path, name, privateText, denial } of [
+    {
+      path: "/settings", name: "settings", privateText: "demo-admin@lotline.invalid",
+      denial: "Your signed-in account changed. Reopen settings and try again.",
+    },
+    {
+      path: "/admin/audit", name: "audit", privateText: "Sample ownership review",
+      denial: "You don’t have access to this admin log.",
+    },
+  ]) {
+    await signIn(other, "admin");
+    let releaseScripts!: () => void;
+    const scriptsPending = new Promise<void>((resolve) => { releaseScripts = resolve; });
+    await page.route("**/_next/static/**/*.js", async (route) => {
+      await scriptsPending;
+      await route.continue();
+    });
+
+    const privateContent = page.getByText(privateText);
+    try {
+      await page.goto(path, { waitUntil: "commit" });
+      await expect(page.getByText("Checking your session…")).toBeVisible();
+      await expect(privateContent).toBeHidden();
+      if (name === "settings") {
+        await expect(page.getByRole("form", { name: "Email preferences" })).toBeVisible();
+        await expect(page.getByRole("checkbox")).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Save preferences" })).toHaveCount(0);
+      }
+      await signIn(other, "bidder");
+      await page.bringToFront();
+      await expect(privateContent).toBeHidden();
+      await page.screenshot({
+        path: `../.pod/screenshots/BUG-145/after-hydration-blocked-${name}.png`,
+        timeout: 5_000,
+      });
+    } finally {
+      releaseScripts();
+      await page.unrouteAll({ behavior: "wait" });
+    }
+    await expect(page.getByText(denial, { exact: true })).toBeVisible();
+    await expect(privateContent).toBeHidden();
   }
 });
