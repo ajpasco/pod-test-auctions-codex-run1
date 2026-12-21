@@ -180,6 +180,19 @@ using `BACKUP_DB_ROOT_CERT`. Leave `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` uns
   dedicated R2 credentials and a Cloudflare API token that can read the bucket's
   public domain settings. See [backup and restore](docs/runbooks/backup.md).
 
+Apply a per-client rate limit at the public ingress for
+`POST /api/auth/password-reset` (start with five requests per minute per
+client IP, using the ingress's trusted client address). Keep the corresponding
+API endpoint reachable only through the web service, or apply the same policy
+to `POST /auth/password-reset` at its ingress. On requests to Next.js, overwrite
+`X-Lotline-Client-IP` at the ingress with the verified client IP and restrict
+direct access to Next.js. The web proxy forwards that address to the API.
+Start the API with `--forwarded-allow-ips` listing only the IPs or CIDRs of
+proxies that supply verified forwarding headers. If using an API ingress,
+configure it to preserve verified addresses from the trusted web service and
+overwrite forwarded addresses on direct public requests. Budget one additional
+database connection per API replica for reset intake.
+
 ## Checks
 
 ```sh
@@ -211,8 +224,9 @@ The command also finds the pinned uv installed by setup in `.pod/tools`.
 The founder operates the runtime. Build all processes from one commit and
 use the [migration runbook](docs/runbooks/migrations.md) for the backup,
 Alembic upgrade, readiness checks and rolling replacement order.
-Apply revision `0006` before starting the email worker during a rolling
-replacement. See the [email runbook](docs/runbooks/email.md).
+Apply revision `0007` before starting a worker that scans pending password
+resets. The email worker also requires revision `0006`. See the
+[email runbook](docs/runbooks/email.md).
 `release.config` uses a single path pattern, `api/**`, for the backup gate.
 Every API change triggers a backup, including changes to `api/alembic.ini`,
 migration revisions and their supporting files.
@@ -225,5 +239,7 @@ compatible application binaries against the live database and follow the
 [migration runbook](docs/runbooks/migrations.md) to verify retained data and
 the ten-minute recovery target. During an API or web rollback, keep an email
 worker that supports sealed invitations running with the original `SEAL_KEY`
-until all pending sealed invitations have been delivered. See
+until all pending sealed invitations have been delivered. Drain password reset
+intake and replace the scanning worker before downgrading past revision `0007`.
+See
 [load and operational proofs](load/README.md).

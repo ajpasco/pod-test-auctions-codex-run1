@@ -1,3 +1,8 @@
+from collections import OrderedDict
+from time import monotonic
+from typing import cast
+
+from anyio import Lock, move_on_after
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
@@ -6,6 +11,42 @@ from app.dependencies import Database, RuntimeSettings, database_session, sign_i
 from app.routers.registration import PROBLEMS, RegistrationToken, validate_request
 
 router = APIRouter(tags=["accounts"])
+
+# Admit one request per second per process with room for short bursts.
+RESET_BURST = 12
+CLIENT_BURST = 3
+CLIENT_REFILL_SECONDS = 12
+
+
+class ResetIntake:
+    def __init__(self) -> None:
+        self.credit: float = RESET_BURST
+        self.updated_at = monotonic()
+        self.clients: OrderedDict[str, tuple[float, float]] = OrderedDict()
+        self.slot = Lock()
+
+    def admit(self, client: str) -> bool:
+        now = monotonic()
+        while self.clients:
+            oldest, (_, updated_at) = next(iter(self.clients.items()))
+            if now - updated_at < CLIENT_BURST * CLIENT_REFILL_SECONDS:
+                break
+            del self.clients[oldest]
+
+        credit, updated_at = self.clients.get(client, (CLIENT_BURST, now))
+        credit = min(CLIENT_BURST, credit + (now - updated_at) / CLIENT_REFILL_SECONDS)
+        if credit < 1:
+            return False
+
+        self.credit = min(RESET_BURST, self.credit + now - self.updated_at)
+        self.updated_at = now
+        if self.credit < 1:
+            return False
+        self.credit -= 1
+        # Only shared admissions create entries, bounding the number kept during a refill.
+        self.clients[client] = (credit - 1, now)
+        self.clients.move_to_end(client)
+        return True
 
 
 class ResetRequest(BaseModel):
@@ -21,12 +62,29 @@ class PasswordReset(RegistrationToken):
     "/auth/password-reset", operation_id="requestPasswordReset", status_code=204, responses=PROBLEMS
 )
 async def request_password_reset(
-    payload: ResetRequest, request: Request, db: Database, settings: RuntimeSettings
+    payload: ResetRequest, request: Request, settings: RuntimeSettings
 ) -> None:
     validate_request(request, settings)
-    await password_reset.request_reset(
-        db, payload.email, settings.app_host or request.headers["origin"], settings
-    )
+    email = password_reset.reset_email(payload.email)
+    intake = cast(ResetIntake, request.state.reset_intake)
+    if not intake.admit(request.client.host if request.client else ""):
+        return
+
+    # Wait outside the database pool and drop excess work without a lookup.
+    with move_on_after(1) as timeout:
+        await intake.slot.acquire()
+    if timeout.cancelled_caught:
+        return
+    original_engine = request.state.engine
+    try:
+        request.state.engine = request.state.reset_engine
+        async with database_session(request) as db:
+            await password_reset.request_reset(
+                db, email, settings.app_host or request.headers["origin"], settings
+            )
+    finally:
+        request.state.engine = original_engine
+        intake.slot.release()
 
 
 @router.post(

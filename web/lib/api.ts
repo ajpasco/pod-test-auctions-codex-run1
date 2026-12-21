@@ -292,6 +292,10 @@ export async function forwardSession(
   cookieName: string,
 ) {
   const headers = new Headers();
+  if (path === "auth/password-reset") {
+    const client = request.headers.get("x-lotline-client-ip");
+    if (client) headers.set("x-forwarded-for", client);
+  }
   const token = request.cookies.get(cookieName)?.value;
   if (token && sessionTokenPattern.test(token)) {
     headers.set("cookie", `${sessionCookieName}=${token}`);
