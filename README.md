@@ -48,7 +48,7 @@ filters records by that session's account. Use
 only one feature and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
 `payments`, `notifications`, `delivery`, `ratings`, `admin`, `sessions`,
-`verification` and `catalog`.
+`verification`, `catalog` and `invites`.
 With the local worker running, `bin/seed --feature delivery` queues a sample
 email. Use `bin/sent-messages` to see its subject once the worker accepts it.
 The sample accounts are `demo-bidder@lotline.invalid`,
@@ -65,6 +65,11 @@ again if your browser still has a session from before this change.
 To try email preferences, sign in as the sample seller and open **Account
 settings**. A fresh seed has Outbid and Ending within an hour turned off for
 the seller. Change a choice, save, then return to settings to see it persisted.
+
+To try invitations, sign in with the sample admin from Browse and choose
+**Invite a user**. Send to a sample address such as `jordan@example.com`.
+With the local worker running, `bin/sent-messages` shows the invitation email
+subject. The 20-invite allowance resets at midnight UTC.
 
 The Hasselblad lot is live for three days from its first seed. When it expires,
 run `bin/setup` and `bin/seed --feature sessions` in a fresh checkout, then
@@ -128,12 +133,18 @@ using `BACKUP_DB_ROOT_CERT`. Leave `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` uns
   `STRIPE_SECRET_KEY` (test mode), `STRIPE_WEBHOOK_SECRET`, the image R2
   variables and `SENTRY_DSN_API`.
 - **Worker** uses `APP_HOST`, `DATABASE_URL`, `RESOURCE_NAMESPACE`,
-  `MAIL_FROM`, `RESEND_API_KEY`, the R2 account, credentials, image and
+  `SEAL_KEY`, `MAIL_FROM`, `RESEND_API_KEY`, the R2 account, credentials, image and
   backup buckets, `FINGERPRINT_REPO`, `FINGERPRINT_REPO_TOKEN` and
   `SENTRY_DSN_API`. Hosted workers require curl 8.4 or later with HTTPS and a
   trusted CA bundle. Use separate Resend credentials for staging and
   production. The email runbook covers the hosted recovery proof and the
   operator command for recording confirmed provider outcomes. [Email runbook](docs/runbooks/email.md)
+  Give the API and worker the same high-entropy `SEAL_KEY` within each
+  environment, stored separately from database backups. Deploy workers with
+  invite decryption and HTML delivery before enabling the API that queues
+  sealed invitation emails. See [Email delivery and recovery](docs/runbooks/email.md).
+  Keep the key stable while sealed messages are pending. Local API and worker
+  processes share an automatically created key in a checkout-local ignored file.
 - **Operator backup** uses the production database, a PostgreSQL server CA,
   dedicated R2 credentials and a Cloudflare API token that can read the bucket's
   public domain settings. See [backup and restore](docs/runbooks/backup.md).
@@ -181,4 +192,7 @@ worker readiness. Use [backup and restore](docs/runbooks/backup.md) for daily
 dumps and isolated restore drills. To roll back, restore the previous
 compatible application binaries against the live database and follow the
 [migration runbook](docs/runbooks/migrations.md) to verify retained data and
-the ten-minute recovery target. See [load and operational proofs](load/README.md).
+the ten-minute recovery target. During an API or web rollback, keep an email
+worker that supports sealed invitations running with the original `SEAL_KEY`
+until all pending sealed invitations have been delivered. See
+[load and operational proofs](load/README.md).

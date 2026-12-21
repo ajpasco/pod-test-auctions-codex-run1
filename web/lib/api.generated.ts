@@ -961,6 +961,8 @@ export interface components {
         InviteInput: {
             /** Email */
             email: string;
+            /** Submission Id */
+            submission_id?: string | null;
         };
         /** ListingInput */
         ListingInput: {
@@ -1071,6 +1073,8 @@ export interface components {
             email_confirmed: boolean;
             /** Id */
             id: number;
+            /** Is Admin */
+            is_admin: boolean;
             /** Suspended */
             suspended: boolean;
         };
@@ -2138,7 +2142,43 @@ export interface operations {
                     "application/json": components["schemas"]["AdminInvite"];
                 };
             };
-            /** @description Invalid input */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2147,8 +2187,8 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Feature unavailable */
-            501: {
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

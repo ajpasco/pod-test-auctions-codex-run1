@@ -30,6 +30,7 @@ class Delivery:
     body: str
     submitted_at: datetime | None = None
     submission_scope: str | None = None
+    html: str | None = None
 
 
 @dataclass(frozen=True)
@@ -174,6 +175,7 @@ class Resend:
                 "to": [message.recipient],
                 "subject": message.subject,
                 "text": message.body,
+                **({"html": message.html} if message.html else {}),
                 "tags": [{"name": "delivery_id", "value": key}],
             },
         )
@@ -208,6 +210,7 @@ class Postmark:
                 "To": message.recipient,
                 "Subject": message.subject,
                 "TextBody": message.body,
+                **({"HtmlBody": message.html} if message.html else {}),
                 "MessageStream": "outbound",
                 "Metadata": {"delivery_id": str(message.delivery_id)},
                 "TrackOpens": False,

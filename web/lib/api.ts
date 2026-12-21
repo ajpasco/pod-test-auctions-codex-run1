@@ -133,6 +133,15 @@ export async function signIn(credentials: Credentials) {
   });
 }
 
+export async function createInvite(payload: components["schemas"]["InviteInput"]) {
+  const result = await request("/api/admin/invites", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", [csrfHeader]: "1" },
+    body: JSON.stringify(payload),
+  });
+  return await result.json() as components["schemas"]["AdminInvite"];
+}
+
 export async function signOut() {
   await request("/api/auth/sign-out", { method: "POST", headers: { [csrfHeader]: "1" } });
 }
@@ -163,7 +172,7 @@ export async function readPublicLot(origin: URL, id: string) {
 export function isSessionRoute(method: string, path: string): boolean {
   return (method === "GET" && (path === "account" || path === "account/settings"))
     || (method === "PATCH" && path === "account/settings")
-    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out"));
+    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites"));
 }
 
 export async function forwardSession(
@@ -179,7 +188,7 @@ export async function forwardSession(
     headers.set("cookie", `${sessionCookieName}=${token}`);
   }
 
-  const hasJsonBody = path === "auth/sign-in" || request.method === "PATCH";
+  const hasJsonBody = path === "auth/sign-in" || path === "admin/invites" || request.method === "PATCH";
   if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     const fetchSite = request.headers.get("sec-fetch-site");

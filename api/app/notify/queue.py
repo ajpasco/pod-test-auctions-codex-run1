@@ -6,7 +6,8 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, func, or_, select, text, update
+from cryptography.fernet import Fernet
+from sqlalchemy import and_, case, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql.elements import ColumnElement
@@ -36,8 +37,23 @@ def notification_insert(
     subject: str,
     recipient: str,
     body: str,
+    html: str | None = None,
     user_id: int | None = None,
+    seal_key: Fernet | None = None,
+    submission_id: UUID | None = None,
 ) -> Insert:
+    payload = {"recipient": recipient}
+    parts = {"body": body}
+    if html is not None:
+        parts["html"] = html
+    if seal_key is not None:
+        parts = {
+            f"sealed_{part}": seal_key.encrypt(value.encode()).decode()
+            for part, value in parts.items()
+        }
+    payload.update(parts)
+    if submission_id is not None:
+        payload["submission_id"] = str(submission_id)
     return (
         insert(notifications)
         .values(
@@ -46,7 +62,7 @@ def notification_insert(
             user_id=user_id,
             kind=kind,
             subject=subject,
-            payload={"recipient": recipient, "body": body},
+            payload=payload,
         )
         .on_conflict_do_nothing(constraint="uq_notifications_delivery")
     )
@@ -61,7 +77,10 @@ async def enqueue_notification(
     subject: str,
     recipient: str,
     body: str,
+    html: str | None = None,
     user_id: int | None = None,
+    seal_key: Fernet | None = None,
+    submission_id: UUID | None = None,
 ) -> int | None:
     """Write eligible mail in the caller's transaction. Skip opt-outs and duplicate events."""
     if not await delivery_eligible(db, kind, user_id):
@@ -74,7 +93,10 @@ async def enqueue_notification(
             subject=subject,
             recipient=recipient,
             body=body,
+            html=html,
             user_id=user_id,
+            seal_key=seal_key,
+            submission_id=submission_id,
         ).returning(columns.id)
     )
     return identifier
@@ -164,6 +186,18 @@ async def mark_submitted(engine: AsyncEngine, claim: Claim, scope: str) -> datet
         return submitted_at
 
 
+def sent_payload() -> ColumnElement[object]:
+    without_sealed = columns.payload.delete_path(["sealed_body"]).delete_path(["sealed_html"])
+    return case(
+        # Clear plaintext bodies for invitations queued by the previous API too.
+        (
+            and_(columns.kind == "invite", columns.event_id.like("invite:%")),
+            without_sealed.delete_path(["body"]).delete_path(["html"]),
+        ),
+        else_=without_sealed,
+    )
+
+
 async def finish_delivery(
     engine: AsyncEngine,
     claim: Claim,
@@ -177,6 +211,7 @@ async def finish_delivery(
             .where(owned_by(claim))
             .values(
                 status=status,
+                payload=sent_payload() if status == "sent" else columns.payload,
                 submitted_at=None if status == "pending" else columns.submitted_at,
                 provider_receipt=receipt,
                 sent_at=func.clock_timestamp() if status == "sent" else None,
@@ -217,6 +252,7 @@ async def resolve_delivery(
             )
             .values(
                 status="sent" if accepted else "pending",
+                payload=sent_payload() if accepted else columns.payload,
                 provider_receipt=str(outcome) if accepted else None,
                 submitted_at=columns.submitted_at if accepted else None,
                 sent_at=func.clock_timestamp() if accepted else None,
