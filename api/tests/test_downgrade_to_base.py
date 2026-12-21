@@ -1,5 +1,6 @@
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -68,3 +69,56 @@ def test_downgrade_to_base_preserves_protected_data(
     assert result.returncode != 0, "Downgrade to base succeeded with protected data"
     assert "ObjectNotInPrerequisiteState" in result.stderr
     assert [db.execute(query).fetchall() for query in queries] == before
+
+
+def test_downgrade_to_base_preserves_job_committed_while_waiting_for_lock(
+    scratch_database: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = scratch_database
+    db.execute(
+        sql.SQL("ALTER DATABASE {} SET default_transaction_isolation TO 'repeatable read'").format(
+            sql.Identifier(db.info.dbname)
+        )
+    )
+    monkeypatch.setenv("PGAPPNAME", "bug64_downgrade")
+    job_query = "SELECT * FROM lotline_queue.procrastinate_jobs"
+    version_query = "SELECT version_num FROM alembic_version"
+    starting_version = db.execute(version_query).fetchall()
+    with psycopg.connect(**load_settings("migration").database_connect_args) as writer:
+        writer.execute("SET LOCAL search_path TO lotline_queue")
+        writer.execute(
+            "INSERT INTO procrastinate_jobs (queue_name, task_name, status) "
+            "VALUES ('email', 'test_delivery', 'todo')"
+        )
+        queued_jobs = writer.execute(job_query).fetchall()
+        with subprocess.Popen(
+            [sys.executable, "-m", "alembic", "downgrade", "base"],
+            stderr=subprocess.PIPE,
+            text=True,
+        ) as migration:
+            try:
+                # Commit only after Alembic has begun the downgrade and reached the lock.
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline and migration.poll() is None:
+                    lock_wait = db.execute(
+                        "SELECT 1 FROM pg_stat_activity "
+                        "WHERE application_name = 'bug64_downgrade' "
+                        "AND %s = ANY(pg_blocking_pids(pid))",
+                        (writer.info.backend_pid,),
+                    ).fetchone()
+                    if lock_wait:
+                        break
+                    time.sleep(0.01)
+                else:
+                    pytest.fail("The downgrade did not wait for the job writer")
+
+                writer.commit()
+                _, stderr = migration.communicate(timeout=10)
+            finally:
+                if migration.poll() is None:
+                    migration.kill()
+
+    assert migration.returncode != 0, "Downgrade to base erased the concurrently committed job"
+    assert "Cannot downgrade to base with queued or running jobs" in stderr
+    assert db.execute(job_query).fetchall() == queued_jobs
+    assert db.execute(version_query).fetchall() == starting_version
