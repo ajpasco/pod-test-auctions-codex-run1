@@ -132,8 +132,8 @@ def delete_original(storage: PhotoStorage, key: str) -> None:
         client.delete_object(Bucket=storage.bucket, Key=key)
 
 
-async def recover_stalled_photo_cleanup(engine: AsyncEngine) -> None:
-    # Cleanup jobs retain the only copy of the object keys after removal.
+async def recover_stalled_photo_jobs(engine: AsyncEngine) -> None:
+    # Retry the existing job so pending conversions and cleanup keys survive worker loss.
     async with engine.begin() as db:
         await db.execute(text("SET LOCAL search_path TO lotline_queue"))
         await db.execute(
@@ -142,7 +142,9 @@ async def recover_stalled_photo_cleanup(engine: AsyncEngine) -> None:
                     SELECT job.id
                     FROM procrastinate_jobs AS job
                     WHERE job.queue_name = :queue AND job.status = 'doing'
-                      AND job.task_name IN ('delete_draft_photo', 'delete_draft_original')
+                      AND job.task_name IN (
+                          'convert_draft_photo', 'delete_draft_photo', 'delete_draft_original'
+                      )
                       AND NOT EXISTS (
                           SELECT 1 FROM procrastinate_workers AS worker
                           WHERE worker.id = job.worker_id

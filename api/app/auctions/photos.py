@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.auctions.drafts import DraftPhoto, lock_seller, photo_status
-from app.db.domain import seller_draft_photos
+from app.db.domain import seller_draft_photos, seller_drafts
 from app.errors import ApiError
 from app.settings import PhotoStorage
 
@@ -70,13 +70,11 @@ async def ensure_conversion(db: AsyncSession, photo_id: UUID) -> None:
     argument = str(photo_id)
     active = await db.scalar(
         text(
-            "SELECT EXISTS (SELECT 1 FROM lotline_queue.procrastinate_jobs jobs "
-            "LEFT JOIN lotline_queue.procrastinate_workers worker ON worker.id = jobs.worker_id "
-            "WHERE task_name = 'convert_draft_photo' AND args->>'argument' = :argument "
-            "AND (status = 'todo' OR (status = 'doing' "
-            "AND worker.last_heartbeat > clock_timestamp() - interval '1 minute')))"
+            "SELECT EXISTS (SELECT 1 FROM lotline_queue.procrastinate_jobs "
+            "WHERE queue_name = :queue AND task_name = 'convert_draft_photo' "
+            "AND args->>'argument' = :argument AND status IN ('todo', 'doing'))"
         ),
-        {"argument": argument},
+        {"argument": argument, "queue": PHOTO_QUEUE},
     )
     if not active:
         await enqueue(db, "convert_draft_photo", argument)
@@ -236,6 +234,12 @@ async def remove_photo(db: AsyncSession, seller_id: int, photo_id: UUID) -> None
         )
     ).one_or_none()
     if removed:
+        draft = seller_drafts.c
+        await db.execute(
+            update(seller_drafts)
+            .where(draft.seller_id == seller_id, draft.photo_ids.any_() == photo_id)
+            .values(photo_ids=func.array_remove(draft.photo_ids, photo_id))
+        )
         variant_key = removed.storage_key
         if removed.status == "pending" and removed.original_key:
             # The original key survives failed conversion transactions, including partial writes.

@@ -14,7 +14,7 @@ from app.errors import ApiError
 Category = Literal["Cars", "Watches", "Furniture", "Cameras", "Audio", "Other"]
 
 
-class DraftDetails(BaseModel):
+class SavedDraftDetails(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     title: str = Field(min_length=1, max_length=80)
@@ -23,7 +23,7 @@ class DraftDetails(BaseModel):
     starting_price_cents: int = Field(strict=True, ge=100, le=1_000_000)
     duration_days: Literal[1, 3, 5, 7]
     starts_at: AwareDatetime | None
-    photo_ids: list[UUID] = Field(min_length=1, max_length=8)
+    photo_ids: list[UUID] = Field(max_length=8)
 
     @field_validator("starts_at", mode="before")
     @classmethod
@@ -48,13 +48,17 @@ class DraftDetails(BaseModel):
         return value
 
 
+class DraftDetails(SavedDraftDetails):
+    photo_ids: list[UUID] = Field(min_length=1, max_length=8)
+
+
 class DraftPhoto(BaseModel):
     id: UUID
     status: Literal["uploading", "pending", "ready", "rejected"]
 
 
 class DraftSnapshot(BaseModel):
-    details: DraftDetails | None
+    details: SavedDraftDetails | None
     photos: list[DraftPhoto]
 
 
@@ -94,11 +98,17 @@ async def read_draft(db: AsyncSession, seller_id: int) -> DraftSnapshot:
         .all()
     )
     row = rows[0] if rows else None
-    details = DraftDetails.model_validate(dict(row)) if row and row["title"] is not None else None
+    selected = [DraftPhoto.model_validate(dict(item)) for item in rows if item["id"] is not None]
+    details = None
+    if row and row["title"] is not None:
+        # Older drafts can still contain IDs removed before updates became atomic.
+        ready = {photo.id for photo in selected if photo.status == "ready"}
+        values = dict(row)
+        values["photo_ids"] = [photo_id for photo_id in row["photo_ids"] if photo_id in ready]
+        details = SavedDraftDetails.model_validate(values)
     ordered = {
         identifier: index for index, identifier in enumerate(details.photo_ids if details else [])
     }
-    selected = [DraftPhoto.model_validate(dict(item)) for item in rows if item["id"] is not None]
     selected.sort(key=lambda photo: ordered.get(photo.id, len(ordered)))
     return DraftSnapshot(details=details, photos=selected)
 

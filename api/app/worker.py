@@ -19,7 +19,7 @@ from app.jobs.delivery import (
     register_delivery_jobs,
     schedule_email_scans,
 )
-from app.jobs.photos import recover_stalled_photo_cleanup, register_photo_jobs
+from app.jobs.photos import recover_stalled_photo_jobs, register_photo_jobs
 from app.log.tasks import publish_fingerprint
 from app.maintenance_tasks import nightly_backup
 from app.notify.provider import select_provider
@@ -50,7 +50,7 @@ async def heartbeat(engine: AsyncEngine) -> None:
             )
             await purge_expired_attempts(connection)
         await discard_stalled_delivery_jobs(engine)
-        await recover_stalled_photo_cleanup(engine)
+        await recover_stalled_photo_jobs(engine)
         await asyncio.sleep(10)
 
 

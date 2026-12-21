@@ -1119,7 +1119,7 @@ export interface components {
         };
         /** DraftSnapshot */
         DraftSnapshot: {
-            details: components["schemas"]["DraftDetails"] | null;
+            details: components["schemas"]["SavedDraftDetails"] | null;
             /** Photos */
             photos: components["schemas"]["DraftPhoto"][];
         };
@@ -1666,6 +1666,29 @@ export interface components {
         ResetRequest: {
             /** Email */
             email: string;
+        };
+        /** SavedDraftDetails */
+        SavedDraftDetails: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "Cars" | "Watches" | "Furniture" | "Cameras" | "Audio" | "Other";
+            /** Description */
+            description: string;
+            /**
+             * Duration Days
+             * @enum {integer}
+             */
+            duration_days: 1 | 3 | 5 | 7;
+            /** Photo Ids */
+            photo_ids: string[];
+            /** Starting Price Cents */
+            starting_price_cents: number;
+            /** Starts At */
+            starts_at: string | null;
+            /** Title */
+            title: string;
         };
         /** SealedBid */
         SealedBid: {
