@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from anyio import to_thread
 from cryptography.fernet import Fernet, InvalidToken
+from psycopg.errors import LockNotAvailable
 from pwdlib import PasswordHash
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import OperationalError
@@ -132,7 +133,16 @@ async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
                 except ValueError:
                     unreadable = request.retry_at is None
                 else:
-                    await issue_reset(db, request.created_at, email, origin, settings.seal_key)
+                    # Roll back the failed issuance while keeping the request row locked.
+                    try:
+                        async with db.begin_nested():
+                            await issue_reset(
+                                db, request.created_at, email, origin, settings.seal_key
+                            )
+                    except OperationalError as error:
+                        if not isinstance(error.orig, LockNotAvailable):
+                            raise
+                        retry = True
 
             if retry:
                 await db.execute(
@@ -173,7 +183,7 @@ async def issue_reset(
         await db.execute(
             select(users.c.id, users.c.email)
             .where(func.lower(users.c.email) == email, users.c.created_at <= created_at)
-            .with_for_update()
+            .with_for_update(nowait=True)
         )
     ).one_or_none()
     if account is None:

@@ -49,13 +49,15 @@ baseline tables contain rows or if the queue contains queued or running jobs.
 The existing marketplace retention guard also applies. A refusal rolls back the
 whole downgrade, preserving the records, queued work and starting revision.
 
-Before deploying a worker without reset quarantine support or downgrading
-past `0007`, stop admitting new password reset requests
-at ingress and drain in-flight requests. Keep the current worker running
-until `SELECT count(*) FROM password_reset_requests;` returns zero. Let
-pending reset email finish delivery or verify the replacement worker can
-deliver it. Stop the reset-scanning replicas before removing any schema they
-use. Then start a worker compatible with the resulting schema and API.
+Before deploying a worker without reset quarantine or reset email expiry
+checks, or downgrading past `0007`, stop admitting new password reset requests
+at ingress and drain in-flight requests. Keep the current expiry-aware worker
+running until `SELECT count(*) FROM password_reset_requests;` returns zero.
+Keep reset email delivery and reconciliation on expiry-aware workers until
+`SELECT count(*) FROM notifications WHERE kind = 'reset_password' AND status IN ('pending', 'claimed', 'reconcile');`
+also returns zero. Only then start any replacement email worker that lacks the
+reset expiry check. Stop the reset-scanning replicas before removing any schema
+they use. Start workers compatible with the resulting schema and API.
 Revision `0007` refuses to drop the table while any requests remain,
 including requests awaiting retry.
 
