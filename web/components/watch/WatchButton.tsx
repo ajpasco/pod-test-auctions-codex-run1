@@ -9,16 +9,16 @@ type WatchState = { watching: boolean; pending: boolean; snapshots: Set<string> 
 type Viewer = number | null | "failed" | "retrying" | undefined;
 
 const states = new Map<string, WatchState>();
-const watchChangeKey = "lotline:watch-change";
+const watchChangePrefix = "lotline:watch-change:";
 const listeners = new Set<() => void>();
 let verifiedAccount: Viewer;
 let syncCount = 0;
 let stopSync: (() => void) | undefined;
 let verification: AbortController | undefined;
 
-function watchRevision() {
+function watchRevision(key: string) {
   try {
-    return window.localStorage.getItem(watchChangeKey);
+    return window.localStorage.getItem(watchChangePrefix + key);
   } catch {
     return null;
   }
@@ -101,11 +101,9 @@ export function WatchSync({ accountId }: { accountId: number }) {
 
 function startWatchSync(refresh: () => void) {
   function refreshWatches(event: StorageEvent) {
-    if (event.key !== watchChangeKey) return;
-    for (const [key, state] of states) {
-      if (!state.pending) states.delete(key);
-    }
-    listeners.forEach((listener) => listener());
+    if (!event.key?.startsWith(watchChangePrefix)) return;
+    const key = event.key.slice(watchChangePrefix.length);
+    if (!states.get(key)?.pending) publish(key, undefined);
     refresh();
   }
 
@@ -116,8 +114,9 @@ function startWatchSync(refresh: () => void) {
     refresh();
   });
   if (verifiedAccount === undefined) verifyViewer();
-  function retryVerification() {
-    if (verifiedAccount === undefined) verifyViewer();
+  function verifyOnFocus() {
+    flushSync(invalidateViewer);
+    verifyViewer();
   }
   function hideBeforeFreeze(event: PageTransitionEvent) {
     if (event.persisted) flushSync(invalidateViewer);
@@ -127,13 +126,13 @@ function startWatchSync(refresh: () => void) {
     verifyViewer();
     refresh();
   }
-  window.addEventListener("focus", retryVerification);
+  window.addEventListener("focus", verifyOnFocus);
   window.addEventListener("storage", refreshWatches);
   window.addEventListener("pagehide", hideBeforeFreeze);
   window.addEventListener("pageshow", verifyAfterRestore);
   return () => {
     stop();
-    window.removeEventListener("focus", retryVerification);
+    window.removeEventListener("focus", verifyOnFocus);
     window.removeEventListener("storage", refreshWatches);
     window.removeEventListener("pagehide", hideBeforeFreeze);
     window.removeEventListener("pageshow", verifyAfterRestore);
@@ -173,7 +172,7 @@ export function WatchButton({ accountId, id, title, watched, snapshot }: {
   async function toggle() {
     if (verifiedAccount !== accountId || states.get(key)?.pending) return;
     const sessionRevision = browserSessionRevision();
-    const revision = watchRevision();
+    const revision = watchRevision(key);
     const writing = { watching, pending: true, snapshots: new Set([snapshot]) };
     const isCurrentSession = () => {
       if (states.get(key) !== writing) return false;
@@ -187,7 +186,7 @@ export function WatchButton({ accountId, id, title, watched, snapshot }: {
       const confirmed = await setAuctionWatch(id, accountId, !watching);
       if (!isCurrentSession()) return;
       // Cross-tab changes can commit while this response is in transit.
-      publish(key, revision === watchRevision()
+      publish(key, revision === watchRevision(key)
         ? { watching: confirmed.watching, pending: false, snapshots: writing.snapshots }
         : undefined);
     } catch {
@@ -198,7 +197,7 @@ export function WatchButton({ accountId, id, title, watched, snapshot }: {
     }
     router.refresh();
     try {
-      window.localStorage.setItem(watchChangeKey, crypto.randomUUID());
+      window.localStorage.setItem(watchChangePrefix + key, crypto.randomUUID());
     } catch {
       // Other tabs can still read the saved state on their next navigation.
     }

@@ -34,7 +34,7 @@ export function FeaturedLots({ lots, watcher }: { lots: PublicLotCard[]; watcher
         </div>
         <div className="actions">
           <LotLink id={lot.auction_id} className="button primary">View auction</LotLink>
-          {watcher && <WatchButton key={lot.auction_id} accountId={watcher.accountId} id={lot.auction_id}
+          {watcher && <WatchButton key={watcher.accountId} accountId={watcher.accountId} id={lot.auction_id}
             title={lot.title} snapshot={watcher.snapshot} watched={watcher.watched.includes(lot.auction_id)} />}
           {lots.length > 1 && (
             <div className="actions feature-arrows">
