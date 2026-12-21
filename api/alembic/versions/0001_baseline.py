@@ -60,13 +60,35 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("DROP SCHEMA lotline_queue CASCADE")
-    for table in (
+    tables = (
         "worker_heartbeats",
         "proof_listings",
         "baseline_messages",
         "baseline_sessions",
         "baseline_records",
         "baseline_accounts",
-    ):
+    )
+    # Block writes to the protected tables until the checks and drops finish.
+    op.execute(
+        f"LOCK TABLE {', '.join(tables)}, lotline_queue.procrastinate_jobs IN ACCESS EXCLUSIVE MODE"
+    )
+    records = " UNION ALL ".join(f"SELECT 1 FROM {table}" for table in tables)  # noqa: S608
+    pending_jobs = "SELECT 1 FROM lotline_queue.procrastinate_jobs WHERE status IN ('todo', 'doing')"
+    op.execute(f"""
+        DO $$
+        BEGIN
+            IF EXISTS ({records}) THEN
+                RAISE EXCEPTION 'Cannot downgrade to base with baseline data'
+                    USING ERRCODE = '55000';
+            END IF;
+            IF EXISTS ({pending_jobs}) THEN
+                RAISE EXCEPTION 'Cannot downgrade to base with queued or running jobs'
+                    USING ERRCODE = '55000';
+            END IF;
+        END;
+        $$
+    """)
+
+    op.execute("DROP SCHEMA lotline_queue CASCADE")
+    for table in tables:
         op.drop_table(table)
