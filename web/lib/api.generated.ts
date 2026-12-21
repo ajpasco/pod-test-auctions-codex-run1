@@ -1477,6 +1477,15 @@ export interface components {
              */
             repeat_password: string;
         };
+        /** RegistrationProblems */
+        RegistrationProblems: {
+            /** Additional Errors */
+            additional_errors: components["schemas"]["Problem"][];
+            /** Code */
+            code: string;
+            /** Field */
+            field: string | null;
+        };
         /** RegistrationToken */
         RegistrationToken: {
             /**
@@ -3056,7 +3065,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/json": components["schemas"]["RegistrationProblems"] | components["schemas"]["Problem"];
                 };
             };
         };

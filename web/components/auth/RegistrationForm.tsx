@@ -31,7 +31,8 @@ export function RegistrationForm({ invite }: { invite: string }) {
   const [inviteState, setInviteState] = useState(invite ? "checking" : "unavailable");
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<{ field?: string; message: string }>();
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [failed, setFailed] = useState(false);
   const submitting = useRef(false);
   const errorHeading = useRef<HTMLHeadingElement>(null);
 
@@ -62,7 +63,8 @@ export function RegistrationForm({ invite }: { invite: string }) {
     const values = new FormData(form);
     submitting.current = true;
     setPending(true);
-    setError(undefined);
+    setFieldErrors({});
+    setFailed(false);
     try {
       await registerAccount({
         invite_token: invite,
@@ -75,12 +77,21 @@ export function RegistrationForm({ invite }: { invite: string }) {
     } catch (problem) {
       if (problem instanceof ApiRequestError && problem.code === "invite_unavailable") {
         setInviteState("unavailable");
-      } else if (problem instanceof ApiRequestError && problem.field && Object.hasOwn(fieldMessages, problem.code)) {
-        setError({ field: problem.field, message: fieldMessages[problem.code] });
-        const input = form.elements.namedItem(problem.field);
-        if (input instanceof HTMLInputElement) input.focus();
       } else {
-        setError({ message: retryMessage });
+        const errors: Record<string, string> = {};
+        if (problem instanceof ApiRequestError) {
+          for (const { field, code } of [problem, ...problem.additionalErrors]) {
+            if (field && Object.hasOwn(fieldMessages, code)) errors[field] = fieldMessages[code];
+          }
+        }
+        const firstField = fields.find(({ name }) => errors[name]);
+        if (firstField) {
+          setFieldErrors(errors);
+          const input = form.elements.namedItem(firstField.name);
+          if (input instanceof HTMLInputElement) input.focus();
+        } else {
+          setFailed(true);
+        }
       }
       submitting.current = false;
       setPending(false);
@@ -96,9 +107,10 @@ export function RegistrationForm({ invite }: { invite: string }) {
     );
   }
 
+  const hasFieldErrors = Object.keys(fieldErrors).length > 0;
   return (
     <div className="panel">
-      <h1>{error?.field ? "Registration error" : "Join Lotline"}</h1>
+      <h1>{hasFieldErrors ? "Registration error" : "Join Lotline"}</h1>
       {inviteState === "checking" && <p role="status">Checking your invitation…</p>}
       {inviteState === "retry" && (
         <>
@@ -113,9 +125,9 @@ export function RegistrationForm({ invite }: { invite: string }) {
       )}
       {inviteState === "available" && (
         <form className="registration-form" method="post" noValidate onSubmit={submit} aria-busy={pending}>
-          {error && !error.field && <p className="note warn" role="alert">{error.message}</p>}
+          {failed && <p className="note warn" role="alert">{retryMessage}</p>}
           {fields.map(({ name, label, type, autoComplete, hint }) => {
-            const invalid = error?.field === name;
+            const message = fieldErrors[name];
             return (
               <div className="field" key={name}>
                 <label htmlFor={name}>{label}</label>
@@ -126,17 +138,17 @@ export function RegistrationForm({ invite }: { invite: string }) {
                   autoComplete={autoComplete}
                   required
                   readOnly={pending}
-                  aria-invalid={invalid}
-                  aria-describedby={`${name}-hint${invalid ? ` ${name}-error` : ""}`}
+                  aria-invalid={Boolean(message)}
+                  aria-describedby={`${name}-hint${message ? ` ${name}-error` : ""}`}
                 />
                 <small id={`${name}-hint`}>{hint}</small>
-                {invalid && <small id={`${name}-error`} className="error" role="alert">{error.message}</small>}
+                {message && <small id={`${name}-error`} className="error" role="alert">{message}</small>}
               </div>
             );
           })}
           <div className="actions">
             <button type="submit" className={pending ? "primary pending" : "primary"} disabled={pending}>
-              {pending ? "Creating account…" : error ? "Try again" : "Create account"}
+              {pending ? "Creating account…" : failed || hasFieldErrors ? "Try again" : "Create account"}
             </button>
           </div>
         </form>

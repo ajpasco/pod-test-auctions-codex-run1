@@ -14,9 +14,15 @@ export class SampleApiError extends Error {
 }
 
 type Problem = components["schemas"]["Problem"];
+type RegistrationProblems = components["schemas"]["RegistrationProblems"];
 
 export class ApiRequestError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly field?: string | null) {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly field?: string | null,
+    readonly additionalErrors: Problem[] = [],
+  ) {
     super(retryMessage);
   }
 }
@@ -28,9 +34,9 @@ async function request(path: string | URL, options: RequestInit = {}, signal?: A
     signal: signal ?? AbortSignal.timeout(10_000),
   });
   if (!result.ok) {
-    const body: Partial<Problem> = await result.json().catch(() => ({}));
+    const body: Partial<RegistrationProblems> = await result.json().catch(() => ({}));
     if (body.code === "sample_account_missing") throw new SampleApiError(body.code);
-    throw new ApiRequestError(result.status, body.code ?? "unexpected_error", body.field);
+    throw new ApiRequestError(result.status, body.code ?? "unexpected_error", body.field, body.additional_errors);
   }
   return result;
 }

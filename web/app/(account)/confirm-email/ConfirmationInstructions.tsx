@@ -108,6 +108,7 @@ export function ConfirmationInstructions({ auction, catalogFailed }: {
   }
 
   const unconfirmed = account !== null && !account.email_confirmed;
+  const signInToRecover = checked && !failed && !account;
 
   return (
     <main>
@@ -121,6 +122,11 @@ export function ConfirmationInstructions({ auction, catalogFailed }: {
           </p>
           {(failed || catalogFailed || reissue === "retry") && <p className="note warn" role="alert">{retryMessage}</p>}
           {reissue === "done" && <p className="note" role="status">Check your inbox for your current confirmation link.</p>}
+          {(unconfirmed || signInToRecover) && (
+            <p className="note" id="confirmation-replacement">
+              We’ll send a replacement only after your current link expires.
+            </p>
+          )}
           <div className="actions">
             {failed && <button type="button" onClick={() => setAttempt(attempt + 1)}>Retry</button>}
             {catalogFailed && (
@@ -128,9 +134,19 @@ export function ConfirmationInstructions({ auction, catalogFailed }: {
                 {retryingCatalog ? "Loading auctions…" : "Retry auctions"}
               </button>
             )}
-            {checked && !failed && !account && <Link className="button primary" href="/sign-in?intent=confirm-email">Sign in to request a new link</Link>}
+            {signInToRecover && (
+              <Link className="button primary" href="/sign-in?intent=confirm-email" aria-describedby="confirmation-replacement">
+                Sign in to request a new link
+              </Link>
+            )}
             {unconfirmed && (
-              <button type="button" className="primary" onClick={requestConfirmation} disabled={reissue === "pending"}>
+              <button
+                type="button"
+                className="primary"
+                aria-describedby="confirmation-replacement"
+                onClick={requestConfirmation}
+                disabled={reissue === "pending"}
+              >
                 {reissue === "pending" ? "Requesting…" : "Request a new link"}
               </button>
             )}

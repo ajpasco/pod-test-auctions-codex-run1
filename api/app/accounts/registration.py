@@ -25,6 +25,12 @@ INVITE_TOKEN = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _hasher = PasswordHash.recommended()
 
 
+class RegistrationValidationError(ApiError):
+    def __init__(self, first: ApiError, additional: list[ApiError]):
+        super().__init__(first.status, first.code, first.field)
+        self.additional = additional
+
+
 def normalized_email(value: str) -> str:
     email = value.strip()
     if (
@@ -48,7 +54,7 @@ async def available_invite(db: AsyncSession, token: str, *, lock: bool = False) 
     return invite
 
 
-def validate_fields(name: str, email: str, invited_email: str, password: str, repeat: str) -> str:
+def validate_display_name(name: str) -> None:
     if not name:
         raise ApiError(422, "name_required", "display_name")
     letters_and_digits = name.replace(" ", "")
@@ -58,6 +64,9 @@ def validate_fields(name: str, email: str, invited_email: str, password: str, re
         and all(char.isalpha() or char.isdecimal() for char in letters_and_digits)
     ):
         raise ApiError(422, "name_invalid", "display_name")
+
+
+def validate_invited_email(email: str, invited_email: str) -> str:
     if not email.strip():
         raise ApiError(422, "email_required", "email")
     try:
@@ -66,6 +75,10 @@ def validate_fields(name: str, email: str, invited_email: str, password: str, re
         raise ApiError(422, "email_invalid", "email") from None
     if normalized != invited_email.lower():
         raise ApiError(422, "email_mismatch", "email")
+    return normalized
+
+
+def validate_password(password: str, repeat: str) -> None:
     if not password:
         raise ApiError(422, "password_required", "password")
     if not 12 <= len(password) <= 128:
@@ -76,6 +89,39 @@ def validate_fields(name: str, email: str, invited_email: str, password: str, re
         raise ApiError(422, "password_length", "repeat_password")
     if password != repeat:
         raise ApiError(422, "password_mismatch", "repeat_password")
+
+
+async def validate_fields(
+    db: AsyncSession, name: str, email: str, invited_email: str, password: str, repeat: str
+) -> str:
+    errors: list[ApiError] = []
+    normalized = email
+    try:
+        validate_display_name(name)
+    except ApiError as error:
+        errors.append(error)
+    try:
+        normalized = validate_invited_email(email, invited_email)
+    except ApiError as error:
+        errors.append(error)
+    try:
+        validate_password(password, repeat)
+    except ApiError as error:
+        if (
+            not errors
+            and await db.scalar(
+                select(users.c.id).where(func.lower(users.c.display_name) == func.lower(name))
+            )
+            is not None
+        ):
+            errors.append(ApiError(422, "name_taken", "display_name"))
+        errors.append(error)
+
+    if errors:
+        first, *additional = errors
+        if additional:
+            raise RegistrationValidationError(first, additional)
+        raise first
     return normalized
 
 
@@ -91,7 +137,7 @@ async def register(
     previous: str | None,
 ) -> tuple[RowMapping, str]:
     invite = await available_invite(db, invite_token, lock=True)
-    email = validate_fields(name, email, invite.email, password, repeat)
+    email = await validate_fields(db, name, email, invite.email, password, repeat)
     password_hash = await to_thread.run_sync(_hasher.hash, password)
     result = await db.execute(
         insert(users)

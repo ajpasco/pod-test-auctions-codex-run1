@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.accounts import registration
@@ -32,6 +33,10 @@ class RegistrationToken(BaseModel):
     token: str = ""
 
 
+class RegistrationProblems(Problem):
+    additional_errors: list[Problem]
+
+
 def validate_request(request: Request, settings: RuntimeSettings) -> None:
     check_csrf(request, settings)
     if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
@@ -48,23 +53,38 @@ async def check_invitation(
     await registration.available_invite(db, payload.token)
 
 
-@router.post("/auth/register", operation_id="registerAccount", responses=PROBLEMS)
+@router.post(
+    "/auth/register",
+    operation_id="registerAccount",
+    response_model=PrivateAccount,
+    responses={**PROBLEMS, 422: {"model": RegistrationProblems | Problem}},
+)
 async def register(
     payload: Register, request: Request, response: Response, settings: RuntimeSettings
-) -> PrivateAccount:
+) -> PrivateAccount | JSONResponse:
     validate_request(request, settings)
     async with sign_in_slots(request), database_session(request) as db:
-        account, token = await registration.register(
-            db,
-            payload.invite_token,
-            payload.display_name,
-            payload.email,
-            payload.password,
-            payload.repeat_password,
-            settings.app_host or request.headers["origin"],
-            settings,
-            session_token(request),
-        )
+        try:
+            account, token = await registration.register(
+                db,
+                payload.invite_token,
+                payload.display_name,
+                payload.email,
+                payload.password,
+                payload.repeat_password,
+                settings.app_host or request.headers["origin"],
+                settings,
+                session_token(request),
+            )
+        except registration.RegistrationValidationError as error:
+            problem = RegistrationProblems(
+                code=error.code,
+                field=error.field,
+                additional_errors=[
+                    Problem(code=item.code, field=item.field) for item in error.additional
+                ],
+            )
+            return JSONResponse(problem.model_dump(), status_code=error.status)
     set_session_cookie(response, token)
     return PrivateAccount.model_validate(dict(account))
 
