@@ -8,10 +8,11 @@ import { LotLink } from "../lots/LotLink";
 import { LotCountdown } from "./CatalogClock";
 import { LotPhoto } from "./LotPhoto";
 
-export function LotCard({ lot, guestWatch = false, accountId, watched = false }: {
+export function LotCard({ lot, guestWatch = false, accountId, snapshot, watched = false }: {
   lot: PublicLotCard;
   guestWatch?: boolean;
   accountId?: number;
+  snapshot?: string;
   watched?: boolean;
 }) {
   const status = { scheduled: "Scheduled", sold: "Sold", unsold: "Unsold", cancelled: "Cancelled" } as const;
@@ -26,8 +27,8 @@ export function LotCard({ lot, guestWatch = false, accountId, watched = false }:
             <Heart />
           </Link>
         )}
-        {accountId !== undefined && (
-          <WatchButton accountId={accountId} id={lot.auction_id} title={lot.title} watched={watched} />
+        {accountId !== undefined && snapshot && (
+          <WatchButton accountId={accountId} id={lot.auction_id} title={lot.title} watched={watched} snapshot={snapshot} />
         )}
         {label ? <span className="countdown">{label}</span> : <LotCountdown end={lot.effective_end_at} />}
       </div>

@@ -49,7 +49,7 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
   const viewer = account === "unavailable" ? null : account;
   const watchlist = viewer ? await currentWatchlist().catch(() => "unavailable" as const) : null;
   const watcher = viewer && watchlist && watchlist !== "unavailable"
-    ? { accountId: viewer.id, watched: watchlist.items.map((lot) => lot.auction_id) } : undefined;
+    ? { accountId: viewer.id, watched: watchlist.items.map((lot) => lot.auction_id), snapshot: watchlist.snapshot } : undefined;
 
   const isSearch = !invalid && Boolean(query.query || query.category ||
     typeof query.min_price_cents === "number" || typeof query.max_price_cents === "number");
@@ -88,7 +88,7 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
                 <p>No auctions match. Try fewer words or another category.</p>
               ) : (
                 <div className="grid">{data.items.map((lot) => <LotCard key={lot.auction_id} lot={lot} guestWatch={guestWatch}
-                  accountId={watcher?.accountId} watched={watcher?.watched.includes(lot.auction_id)} />)}</div>
+                  accountId={watcher?.accountId} snapshot={watcher?.snapshot} watched={watcher?.watched.includes(lot.auction_id)} />)}</div>
               )}
               {(page > 1 || data.has_more) && (
                 <CatalogNavigation className="actions pagination" label="Catalog pages" links={[
@@ -99,7 +99,7 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
             </>
           ) : <CatalogRetry />}
         </Clock>
-        {viewer && <><WatchSync /><footer className="actions"><SignOutButton /></footer></>}
+        {viewer && <><WatchSync accountId={viewer.id} /><footer className="actions"><SignOutButton /></footer></>}
       </section>
       {children}
     </main>

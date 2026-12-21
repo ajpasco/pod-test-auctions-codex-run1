@@ -34,7 +34,7 @@ export default async function WatchlistPage() {
   const watchlist = await currentWatchlist().catch(() => null);
   return (
     <>
-      <WatchSync />
+      <WatchSync accountId={account.id} />
       <PrivateDocument key={account.id} accountId={account.id} reloadOnAccountChange>
         <section className="page" aria-label="Watchlist">
           <AccountBar signedIn watchlistCurrent />
@@ -44,7 +44,7 @@ export default async function WatchlistPage() {
                 <CatalogClock>
                   <div className={`grid ${styles.cards}`}>
                     {watchlist.items.map((lot) => (
-                      <LotCard key={lot.auction_id} lot={lot} accountId={account.id} watched />
+                      <LotCard key={lot.auction_id} lot={lot} accountId={account.id} snapshot={watchlist.snapshot} watched />
                     ))}
                   </div>
                 </CatalogClock>

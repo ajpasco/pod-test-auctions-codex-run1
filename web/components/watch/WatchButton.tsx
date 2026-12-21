@@ -1,16 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { browserSessionRevision, onBrowserSessionChange, readBrowserAccount, retryMessage, setAuctionWatch } from "../../lib/api";
 
-type WatchState = { watching: boolean; pending: boolean };
+type WatchState = { watching: boolean } & ({ pending: true } | { pending: false; snapshot: string });
 
 const states = new Map<string, WatchState>();
 const watchChangeKey = "lotline:watch-change";
 const listeners = new Set<() => void>();
-// The initial server render supplies the viewer until a session change invalidates it.
-let verifiedAccount: number | null | undefined;
+let verifiedAccount: number | undefined;
+let syncCount = 0;
 let verification: AbortController | undefined;
 
 function watchRevision() {
@@ -34,13 +35,20 @@ function publish(key: string, state: WatchState | undefined) {
 
 const serverSnapshot = () => undefined;
 
-function verifyViewer() {
+function invalidateViewer() {
   verification?.abort();
+  verification = undefined;
+  verifiedAccount = undefined;
+  listeners.forEach((listener) => listener());
+}
+
+function verifyViewer() {
+  if (verification) return;
   const check = new AbortController();
   verification = check;
   const revision = browserSessionRevision();
 
-  function finish(accountId: number | null) {
+  function finish(accountId: number | undefined) {
     if (check.signal.aborted) return;
     verification = undefined;
     if (revision !== browserSessionRevision()) return;
@@ -49,14 +57,19 @@ function verifyViewer() {
   }
 
   void readBrowserAccount(check.signal).then(
-    (account) => finish(account?.id ?? null),
-    () => finish(null),
+    (account) => finish(account?.id),
+    () => finish(undefined),
   );
 }
 
-export function WatchSync() {
+export function WatchSync({ accountId }: { accountId: number }) {
   const router = useRouter();
+  const viewer = useSyncExternalStore(subscribe, () => verifiedAccount, serverSnapshot);
   useEffect(() => {
+    if (viewer !== undefined && viewer !== accountId) router.refresh();
+  }, [accountId, router, viewer]);
+  useLayoutEffect(() => {
+    syncCount += 1;
     function refreshWatches(event: StorageEvent) {
       if (event.key !== watchChangeKey) return;
       for (const [key, state] of states) {
@@ -67,23 +80,35 @@ export function WatchSync() {
     }
 
     const stop = onBrowserSessionChange(() => {
-      verifiedAccount = null;
       states.clear();
-      listeners.forEach((listener) => listener());
+      invalidateViewer();
       verifyViewer();
       router.refresh();
     });
-    // A sign-in can occur on a page that has no watch controls mounted.
-    if (verifiedAccount !== undefined && !verification) verifyViewer();
+    if (verifiedAccount === undefined) verifyViewer();
     function retryVerification() {
-      if (verifiedAccount === null && !verification) verifyViewer();
+      if (verifiedAccount === undefined) verifyViewer();
+    }
+    function hideBeforeFreeze(event: PageTransitionEvent) {
+      if (event.persisted) flushSync(invalidateViewer);
+    }
+    function verifyAfterRestore(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      verifyViewer();
+      router.refresh();
     }
     window.addEventListener("focus", retryVerification);
     window.addEventListener("storage", refreshWatches);
+    window.addEventListener("pagehide", hideBeforeFreeze);
+    window.addEventListener("pageshow", verifyAfterRestore);
     return () => {
+      syncCount -= 1;
+      if (syncCount === 0) invalidateViewer();
       stop();
       window.removeEventListener("focus", retryVerification);
       window.removeEventListener("storage", refreshWatches);
+      window.removeEventListener("pagehide", hideBeforeFreeze);
+      window.removeEventListener("pageshow", verifyAfterRestore);
     };
   }, [router]);
   return null;
@@ -97,34 +122,40 @@ export function Heart() {
   );
 }
 
-export function WatchButton({ accountId, id, title, watched }: {
+export function WatchButton({ accountId, id, title, watched, snapshot }: {
   accountId: number;
   id: number;
   title: string;
   watched: boolean;
+  snapshot: string;
 }) {
   const router = useRouter();
   const key = `${accountId}/${id}`;
   const state = useSyncExternalStore(subscribe, () => states.get(key), serverSnapshot);
   const viewer = useSyncExternalStore(subscribe, () => verifiedAccount, serverSnapshot);
-  const watching = state?.watching ?? watched;
+  // A confirmation bridges the refresh only for the server view that initiated it.
+  const watching = state && (state.pending || state.snapshot === snapshot) ? state.watching : watched;
   const pending = state?.pending ?? false;
   const [error, setError] = useState(false);
 
   async function toggle() {
-    if ((verifiedAccount !== undefined && verifiedAccount !== accountId) || states.get(key)?.pending) return;
+    if (verifiedAccount !== accountId || states.get(key)?.pending) return;
     const sessionRevision = browserSessionRevision();
     const revision = watchRevision();
-    const writing = { watching, pending: true };
-    const isCurrentSession = () =>
-      states.get(key) === writing && sessionRevision === browserSessionRevision();
+    const writing = { watching, pending: true } as const;
+    const isCurrentSession = () => {
+      if (states.get(key) !== writing) return false;
+      if (sessionRevision === browserSessionRevision()) return true;
+      publish(key, undefined);
+      return false;
+    };
     publish(key, writing);
     setError(false);
     try {
       const confirmed = await setAuctionWatch(id, accountId, !watching);
       if (!isCurrentSession()) return;
       // Cross-tab changes can commit while this response is in transit.
-      publish(key, revision === watchRevision() ? { watching: confirmed.watching, pending: false } : undefined);
+      publish(key, revision === watchRevision() ? { watching: confirmed.watching, pending: false, snapshot } : undefined);
     } catch {
       if (!isCurrentSession()) return;
       // The write may have committed. Let the refreshed server props replace the local override.
@@ -139,7 +170,7 @@ export function WatchButton({ accountId, id, title, watched }: {
     }
   }
 
-  if (viewer !== undefined && viewer !== accountId) return null;
+  if (viewer !== accountId) return null;
 
   return (
     <>
