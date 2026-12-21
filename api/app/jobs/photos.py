@@ -133,27 +133,41 @@ def delete_original(storage: PhotoStorage, key: str) -> None:
 
 
 async def recover_stalled_photo_jobs(engine: AsyncEngine) -> None:
-    # Retry the existing job so pending conversions and cleanup keys survive worker loss.
+    # Preserve cleanup keys through worker loss and storage outages.
     async with engine.begin() as db:
         await db.execute(text("SET LOCAL search_path TO lotline_queue"))
         await db.execute(
             text("""
-                WITH stalled AS MATERIALIZED (
+                WITH recoverable AS MATERIALIZED (
                     SELECT job.id
                     FROM procrastinate_jobs AS job
-                    WHERE job.queue_name = :queue AND job.status = 'doing'
+                    WHERE job.queue_name = :queue
                       AND job.task_name IN (
                           'convert_draft_photo', 'delete_draft_photo', 'delete_draft_original'
                       )
-                      AND NOT EXISTS (
-                          SELECT 1 FROM procrastinate_workers AS worker
-                          WHERE worker.id = job.worker_id
-                            AND worker.last_heartbeat >= now() - interval '1 minute'
+                      AND (
+                          (
+                              job.status = 'doing'
+                              AND NOT EXISTS (
+                                  SELECT 1 FROM procrastinate_workers AS worker
+                                  WHERE worker.id = job.worker_id
+                                    AND worker.last_heartbeat >= now() - interval '1 minute'
+                              )
+                          )
+                          OR (
+                              job.status = 'failed'
+                              AND NOT job.abort_requested
+                              AND job.task_name IN ('delete_draft_photo', 'delete_draft_original')
+                              AND (
+                                  SELECT max(event.at) FROM procrastinate_events AS event
+                                  WHERE event.job_id = job.id AND event.type = 'failed'
+                              ) <= now() - interval '5 minutes'
+                          )
                       )
                     FOR UPDATE OF job SKIP LOCKED
                 )
                 SELECT procrastinate_retry_job_v2(id, now(), NULL, NULL, NULL)
-                FROM stalled
+                FROM recoverable
             """),
             {"queue": PHOTO_QUEUE},
         )

@@ -28,7 +28,7 @@ export default async function SellPage() {
       <main>
         <section className="page" aria-label="List an item">
           <AccountBar signedIn confirmationDisplayName={account.display_name} />
-          <ListingForm seller={account.id} />
+          <ListingForm key={account.id} seller={account.id} />
         </section>
       </main>
     );

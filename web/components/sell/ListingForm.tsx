@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ApiRequestError, onBrowserSessionChange, readSellerDraft, retryMessage, saveSellerDraft,
   type DraftDetails,
@@ -76,6 +76,7 @@ export default function ListingForm({ seller }: { seller: number }) {
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<DraftDetails | null>(null);
+  const privateContent = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const editHeading = useRef<HTMLHeadingElement>(null);
@@ -95,7 +96,30 @@ export default function ListingForm({ seller }: { seller: number }) {
     return () => lifetime.abort();
   }, [seller, attempt]);
 
-  useEffect(() => onBrowserSessionChange(() => window.location.reload()), []);
+  useLayoutEffect(() => {
+    function hide() {
+      // Hide synchronously so a queued render cannot expose a cached private draft.
+      if (privateContent.current) privateContent.current.hidden = true;
+    }
+    function reload() {
+      hide();
+      window.location.reload();
+    }
+    function beforeFreeze(event: PageTransitionEvent) {
+      if (event.persisted) hide();
+    }
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) reload();
+    }
+    const stopWatching = onBrowserSessionChange(reload);
+    window.addEventListener("pagehide", beforeFreeze);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      stopWatching();
+      window.removeEventListener("pagehide", beforeFreeze);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, []);
 
   useEffect(() => {
     if (preview) previewHeading.current?.focus();
@@ -186,20 +210,22 @@ export default function ListingForm({ seller }: { seller: number }) {
 
   if (load !== "ready") {
     return (
-      <div className="panel">
-        <h1>List an item</h1>
-        {load === "loading" ? <p role="status">Loading draft…</p> : (
-          <>
-            <p role="alert">{retryMessage}</p>
-            <button type="button" onClick={() => { setLoad("loading"); setAttempt(attempt + 1); }}>Retry</button>
-          </>
-        )}
+      <div ref={privateContent}>
+        <div className="panel">
+          <h1>List an item</h1>
+          {load === "loading" ? <p role="status">Loading draft…</p> : (
+            <>
+              <p role="alert">{retryMessage}</p>
+              <button type="button" onClick={() => { setLoad("loading"); setAttempt(attempt + 1); }}>Retry</button>
+            </>
+          )}
+        </div>
       </div>
     );
   }
 
   return (
-    <>
+    <div ref={privateContent}>
       {!preview && <div className="panel">
         <h1 ref={editHeading} tabIndex={-1}>List an item</h1>
         <form ref={form} className="listing-form draft-form" noValidate onSubmit={submit}>
@@ -304,6 +330,6 @@ export default function ListingForm({ seller }: { seller: number }) {
           </button>
         </div>
       )}
-    </>
+    </div>
   );
 }

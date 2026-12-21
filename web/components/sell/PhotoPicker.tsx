@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   ApiRequestError, completeDraftPhoto, draftPhotoUrl, readDraftPhoto, removeDraftPhoto, retryMessage, uploadDraftPhoto,
   type DraftPhoto,
@@ -73,7 +73,15 @@ export function PhotoPicker({
   error?: string;
 }) {
   const [messages, setMessages] = useState<string[]>([]);
+  const [confirming, setConfirming] = useState<string | null>(null);
   const pendingAction = useRef(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const removalTrigger = useRef<HTMLButtonElement>(null);
+  const keepPhoto = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    if (confirming) keepPhoto.current?.focus();
+  }, [confirming]);
 
   async function process(selected: PhotoSelection[], queue: PhotoSelection[], initial: string[]) {
     if (pendingAction.current) return;
@@ -141,6 +149,8 @@ export function PhotoPicker({
     try {
       await removeDraftPhoto(seller, id);
       setPhotos(photos.filter((photo) => photo.id !== id));
+      setConfirming(null);
+      requestAnimationFrame(() => photoInput.current?.focus());
     } catch (failure) {
       setMessages([uploadMessage(failure)]);
     } finally {
@@ -153,8 +163,8 @@ export function PhotoPicker({
   return (
     <div className="field">
       <label htmlFor="listing-photos">Photos</label>
-      <input id="listing-photos" type="file" accept="image/jpeg,image/png,image/heic,.heic" multiple
-        disabled={disabled || busy} aria-invalid={errors.length > 0}
+      <input ref={photoInput} id="listing-photos" type="file" accept="image/jpeg,image/png,image/heic,.heic" multiple
+        disabled={disabled || busy || confirming !== null} aria-invalid={errors.length > 0}
         aria-describedby="listing-photo-hint listing-photo-errors"
         onChange={(event) => {
           if (event.currentTarget.files) select(event.currentTarget.files);
@@ -172,14 +182,33 @@ export function PhotoPicker({
             ) : <p role="status">{photo.file?.name ?? `Photo ${index + 1}`} · {busy ? "Checking…" : "Check photo"}</p>}
             <div className="actions">
               {photo.status !== "ready" && !busy && (
-                <button type="button" disabled={disabled} onClick={() => void process(photos, [photo], [])}>
+                <button type="button" disabled={disabled || confirming !== null}
+                  onClick={() => void process(photos, [photo], [])}>
                   Retry photo {index + 1}
                 </button>
               )}
-              <button type="button" disabled={disabled || busy} onClick={() => void remove(photo.id)}>
+              <button type="button" disabled={disabled || busy} aria-expanded={confirming === photo.id}
+                onClick={(event) => {
+                  removalTrigger.current = event.currentTarget;
+                  setConfirming(photo.id);
+                }}>
                 Remove photo {index + 1}
               </button>
             </div>
+            {confirming === photo.id && (
+              <div className="note" role="group" aria-labelledby={`remove-photo-${photo.id}`}>
+                <p id={`remove-photo-${photo.id}`}>Permanently remove photo {index + 1}?</p>
+                <div className="actions">
+                  <button ref={keepPhoto} type="button" disabled={disabled || busy} onClick={() => {
+                    setConfirming(null);
+                    removalTrigger.current?.focus();
+                  }}>Keep photo</button>
+                  <button type="button" disabled={disabled || busy} onClick={() => void remove(photo.id)}>
+                    {busy ? "Removing…" : "Confirm removal"}
+                  </button>
+                </div>
+              </div>
+            )}
           </li>
         ))}
       </ol>
