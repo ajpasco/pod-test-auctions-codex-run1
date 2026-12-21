@@ -1,0 +1,49 @@
+from collections.abc import Callable
+
+from sqlalchemy import Connection
+
+from app.sample_data import (
+    accounts,
+    admin,
+    auctions,
+    catalog,
+    delivery,
+    evidence,
+    listings,
+    notifications,
+    payments,
+    ratings,
+    sessions,
+    watchlist,
+)
+
+FEATURES: dict[str, tuple[Callable[[Connection], None], tuple[str, ...]]] = {
+    "accounts": (accounts.seed, ()),
+    "listings": (listings.seed, ("accounts",)),
+    "auctions": (auctions.seed, ("listings",)),
+    "catalog": (catalog.seed, ("auctions",)),
+    "sessions": (sessions.seed, ("accounts",)),
+    "watchlist": (watchlist.seed, ("auctions",)),
+    "payments": (payments.seed, ("auctions",)),
+    "notifications": (notifications.seed, ("payments",)),
+    "delivery": (delivery.seed, ()),
+    "ratings": (ratings.seed, ("payments",)),
+    "admin": (admin.seed, ("auctions",)),
+    "verification": (evidence.seed, ("auctions",)),
+}
+
+
+def seed_features(db: Connection, feature: str | None) -> None:
+    seeded: set[str] = set()
+
+    def seed(name: str) -> None:
+        if name in seeded:
+            return
+        write, dependencies = FEATURES[name]
+        for dependency in dependencies:
+            seed(dependency)
+        write(db)
+        seeded.add(name)
+
+    for name in FEATURES if feature is None else (feature,):
+        seed(name)

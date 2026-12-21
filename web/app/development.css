@@ -1,0 +1,4 @@
+/* Next.js mounts this development overlay with inline styles that CSP blocks. */
+nextjs-portal {
+  display: none;
+}

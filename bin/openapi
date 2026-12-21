@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+schema=$(mktemp -d)
+trap 'rm -rf "$schema"' EXIT
+bin/toolchain --uv-only uv run --directory api --locked python -c 'import json; from app.main import app; print(json.dumps(app.openapi(), sort_keys=True))' >"$schema/openapi.json"
+npm --prefix web run generate:api -- "$schema/openapi.json" -o "${1:-$PWD/web/lib/api.generated.ts}"
