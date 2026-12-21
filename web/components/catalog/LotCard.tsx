@@ -17,21 +17,24 @@ export function LotCard({ lot, guestWatch = false, accountId, snapshot, watched 
 }) {
   const status = { scheduled: "Scheduled", sold: "Sold", unsold: "Unsold", cancelled: "Cancelled" } as const;
   const label = lot.status === "live" ? undefined : status[lot.status];
+  const media = (
+    <>
+      <LotPhoto src={lot.photo_url} title={lot.title} />
+      {guestWatch && (
+        <Link className="button watch icon-button" href={signInForLot(String(lot.auction_id), "watch")}
+          aria-label={`Sign in to watch ${lot.title}`} prefetch={false}>
+          <Heart />
+        </Link>
+      )}
+      {label ? <span className="countdown">{label}</span> : <LotCountdown end={lot.effective_end_at} />}
+    </>
+  );
   return (
     <article className="card catalog-card">
-      <div className="media">
-        <LotPhoto src={lot.photo_url} title={lot.title} />
-        {guestWatch && (
-          <Link className="button watch icon-button" href={signInForLot(String(lot.auction_id), "watch")}
-            aria-label={`Sign in to watch ${lot.title}`} prefetch={false}>
-            <Heart />
-          </Link>
-        )}
-        {accountId !== undefined && snapshot && (
-          <WatchButton accountId={accountId} id={lot.auction_id} title={lot.title} watched={watched} snapshot={snapshot} />
-        )}
-        {label ? <span className="countdown">{label}</span> : <LotCountdown end={lot.effective_end_at} />}
-      </div>
+      {accountId !== undefined && snapshot ? (
+        <WatchButton accountId={accountId} id={lot.auction_id} title={lot.title} watched={watched}
+          snapshot={snapshot} media={media} />
+      ) : <div className="media">{media}</div>}
       <div className="card-copy">
         <h3><LotLink id={lot.auction_id}>{lot.title}</LotLink></h3>
         <p>

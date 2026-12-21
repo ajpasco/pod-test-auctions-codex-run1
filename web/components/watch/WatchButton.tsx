@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useLayoutEffect, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import {
   ApiRequestError, browserSessionRevision, clearLegacyWatchStorage, onBrowserSessionChange, readBrowserAccount,
@@ -22,7 +22,8 @@ const listeners = new Set<() => void>();
 let verifiedAccount: Viewer;
 let lastAccount: number | null | undefined;
 let lastSessionRevision: string | null | undefined;
-let syncCount = 0;
+const watchRefreshers = new Map<string, () => void>();
+let refreshOwner: string | undefined;
 let stopSync: (() => void) | undefined;
 let refreshWatchViews: (() => void) | undefined;
 let observingSession = false;
@@ -81,21 +82,33 @@ function verifyViewer(retry = false) {
 
 export function WatchSync({ accountId }: { accountId: number }) {
   const router = useRouter();
+  const id = useId();
+  const [refreshing, startTransition] = useTransition();
   const viewer = useSyncExternalStore(subscribe, () => verifiedAccount, serverSnapshot);
   useEffect(() => {
     if ((typeof viewer === "number" || viewer === null) && viewer !== accountId) router.refresh();
   }, [accountId, router, viewer]);
   useLayoutEffect(() => {
-    syncCount += 1;
+    if (!refreshing && refreshOwner === id) {
+      refreshOwner = undefined;
+      listeners.forEach((listener) => listener());
+    }
+  }, [id, refreshing]);
+  useLayoutEffect(() => {
+    watchRefreshers.set(id, () => startTransition(() => router.refresh()));
     if (!stopSync) stopSync = startWatchSync(() => router.refresh());
     return () => {
-      syncCount -= 1;
-      if (syncCount > 0) return;
+      watchRefreshers.delete(id);
+      if (watchRefreshers.size) {
+        if (refreshOwner === id) refreshAfterWatchChange();
+        return;
+      }
+      refreshOwner = undefined;
       stopSync?.();
       stopSync = undefined;
       invalidateViewer();
     };
-  }, [router]);
+  }, [id, router, startTransition]);
 
   if (viewer !== "failed" && viewer !== "retrying") return null;
   return (
@@ -108,6 +121,16 @@ export function WatchSync({ accountId }: { accountId: number }) {
       </div>
     </div>
   );
+}
+
+function refreshAfterWatchChange() {
+  const next = watchRefreshers.entries().next().value;
+  if (!next) return;
+  const [id, refresh] = next;
+  // The broadcast carries no lot ID, so every displayed heart awaits the refresh.
+  refreshOwner = id;
+  listeners.forEach((listener) => listener());
+  refresh();
 }
 
 function startWatchSync(refresh: () => void) {
@@ -129,7 +152,7 @@ function startWatchSync(refresh: () => void) {
     watchChannel = new BroadcastChannel("lotline:watch-change");
     watchChannel.onmessage = () => {
       watchRevision += 1;
-      refresh();
+      refreshAfterWatchChange();
     };
   }
 
@@ -167,18 +190,20 @@ export function Heart() {
   );
 }
 
-export function WatchButton({ accountId, id, title, watched, snapshot, showSharedError = false }: {
+export function WatchButton({ accountId, id, title, watched, snapshot, showSharedError = false, media }: {
   accountId: number;
   id: number;
   title: string;
   watched: boolean;
   snapshot: string;
   showSharedError?: boolean;
+  media?: ReactNode;
 }) {
   const router = useRouter();
   const key = `${accountId}/${id}`;
   const state = useSyncExternalStore(subscribe, () => states.get(key), serverSnapshot);
   const viewer = useSyncExternalStore(subscribe, () => verifiedAccount, serverSnapshot);
+  const refreshing = useSyncExternalStore(subscribe, () => refreshOwner, serverSnapshot) !== undefined;
   // Views displayed during a write can hold a server snapshot from before it committed.
   // Apply the confirmation to those views while fresh reads supply their own state.
   const watching = state && (state.pending || state.snapshots.has(snapshot)) ? state.watching : watched;
@@ -194,7 +219,7 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
   }, [key, snapshot, pending]);
 
   async function toggle(readOnly = false) {
-    if (verifiedAccount !== accountId || states.get(key)?.pending) return;
+    if (verifiedAccount !== accountId || refreshOwner !== undefined || states.get(key)?.pending) return;
     const sessionRevision = browserSessionRevision();
     const revision = watchRevision;
     let writing: WatchState = { watching, pending: true, snapshots: new Set([snapshot]) };
@@ -254,18 +279,26 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
     router.refresh();
   }
 
-  if (viewer !== accountId) return null;
+  const busy = pending || refreshing;
+  const button = viewer === accountId && (
+    <button type="button" className="watch icon-button" aria-label={`${watching ? "Unwatch" : "Watch"} ${title}`}
+      aria-pressed={watching} aria-busy={busy} disabled={busy || state?.needsRead} onClick={() => void toggle()}>
+      <Heart />
+    </button>
+  );
+  const feedback = viewer === accountId && (error || state?.needsRead) && (
+    <>
+      {error && <p className="note warn" role="alert">{retryMessage}</p>}
+      {state?.needsRead && (
+        <button type="button" className="button" disabled={busy} onClick={() => void toggle(true)}>Retry watch status</button>
+      )}
+    </>
+  );
 
   return (
     <>
-      <button type="button" className="watch icon-button" aria-label={`${watching ? "Unwatch" : "Watch"} ${title}`}
-        aria-pressed={watching} aria-busy={pending} disabled={pending || state?.needsRead} onClick={() => void toggle()}>
-        <Heart />
-      </button>
-      {error && <p className="note warn" role="alert">{retryMessage}</p>}
-      {state?.needsRead && (
-        <button type="button" className="button" onClick={() => void toggle(true)}>Retry watch status</button>
-      )}
+      {media ? <div className="media">{media}{button}</div> : button}
+      {media && feedback ? <div className="card-copy">{feedback}</div> : feedback}
     </>
   );
 }
