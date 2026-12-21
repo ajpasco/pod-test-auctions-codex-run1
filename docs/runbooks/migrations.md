@@ -32,6 +32,13 @@ baseline tables contain rows or if the queue contains queued or running jobs.
 The existing marketplace retention guard also applies. A refusal rolls back the
 whole downgrade, preserving the records, queued work and starting revision.
 
+Before downgrading past `0007`, stop admitting new password reset requests
+at ingress and keep the current worker running. Wait until
+`SELECT count(*) FROM password_reset_requests;` returns zero, then downgrade.
+Revision `0007` locks the table and refuses to drop it while requests remain.
+If the refusal persists, check worker health and the reset scan alerts
+before retrying. Already queued reset email stays with the delivery worker.
+
 CI exercises an empty baseline, reversal and reapplication. The retained-data
 test captures the previous revision's record IDs, account links, cents,
 sequence, UTC times and verified fingerprints before moving through the

@@ -22,8 +22,11 @@ def settings_for(request: Request) -> Settings:
 
 
 @asynccontextmanager
-async def database_session(request: Request) -> AsyncIterator[AsyncSession]:
-    engine = cast(AsyncEngine, request.state.engine)
+async def database_session(
+    request: Request, *, engine: AsyncEngine | None = None
+) -> AsyncIterator[AsyncSession]:
+    if engine is None:
+        engine = cast(AsyncEngine, request.state.engine)
     async with AsyncSession(engine) as session:
         yield session
 
