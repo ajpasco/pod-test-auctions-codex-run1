@@ -51,16 +51,21 @@ export function PrivateDocument({ children, accountId, adminPage, saveDenial }: 
       );
     };
 
-    const hideBeforeFreeze = (event: PageTransitionEvent) => {
-      if (!event.persisted) return;
+    const hidePrivateContent = () => {
       frozen = true;
       pending?.abort();
       // Keep this attribute outside React so a queued render cannot reveal the cached page.
       page.dataset.verified = "false";
     };
 
-    const recheckSessionOnRestore = (event: PageTransitionEvent) => {
-      if (event.persisted) window.location.reload();
+    const hideBeforeFreeze = (event: PageTransitionEvent) => {
+      if (event.persisted) hidePrivateContent();
+    };
+
+    const reloadOnRestore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      hidePrivateContent();
+      window.location.reload();
     };
 
     const recheckOnVisibility = () => {
@@ -72,7 +77,7 @@ export function PrivateDocument({ children, accountId, adminPage, saveDenial }: 
     window.addEventListener("focus", recheck);
     document.addEventListener("visibilitychange", recheckOnVisibility);
     window.addEventListener("pagehide", hideBeforeFreeze);
-    window.addEventListener("pageshow", recheckSessionOnRestore);
+    window.addEventListener("pageshow", reloadOnRestore);
     recheck();
     return () => {
       pending?.abort();
@@ -82,7 +87,7 @@ export function PrivateDocument({ children, accountId, adminPage, saveDenial }: 
       window.removeEventListener("focus", recheck);
       document.removeEventListener("visibilitychange", recheckOnVisibility);
       window.removeEventListener("pagehide", hideBeforeFreeze);
-      window.removeEventListener("pageshow", recheckSessionOnRestore);
+      window.removeEventListener("pageshow", reloadOnRestore);
     };
   }, [accountId, adminPage]);
 
