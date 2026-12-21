@@ -1,0 +1,59 @@
+import { expect, test, type Page } from "@playwright/test";
+
+async function signIn(page: Page, role: "admin" | "bidder") {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill(`demo-${role}@lotline.invalid`);
+  await page.getByLabel("Password").fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/browse$/);
+}
+
+test("open Settings and Audit hide private content until the current session is verified", async ({ page, context }) => {
+  const other = await context.newPage();
+  await signIn(other, "admin");
+
+  for (const { path, privateText, name } of [
+    { path: "/settings", privateText: "demo-admin@lotline.invalid", name: "settings" },
+    { path: "/admin/audit", privateText: "Sample ownership review", name: "audit" },
+  ]) {
+    await page.bringToFront();
+    await page.goto(path);
+    const privateContent = page.getByText(privateText);
+    await expect(privateContent).toBeVisible();
+
+    let checking = false;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/account", async (route) => {
+      checking = true;
+      await pending;
+      await route.continue();
+    });
+    try {
+      await other.bringToFront();
+      await signIn(other, "bidder");
+      await page.bringToFront();
+      await expect.soft.poll(() => checking, {
+        message: `${name} checks the current session`,
+        timeout: 2_000,
+      }).toBe(true);
+      const exposed = await privateContent.isVisible();
+      if (exposed) {
+        await page.screenshot({ path: `../.pod/screenshots/BUG-145/before-${name}.png` });
+      }
+      expect.soft(exposed, `${name} shows admin content before revalidation`).toBe(false);
+    } finally {
+      release();
+      await page.unrouteAll({ behavior: "wait" });
+    }
+    await expect.soft(privateContent, `${name} denies the bidder access to admin content`).toBeHidden();
+    if (path === "/admin/audit") {
+      expect((await other.request.get(path)).status()).toBe(404);
+    }
+
+    await other.bringToFront();
+    await signIn(other, "admin");
+    await page.bringToFront();
+    await expect(privateContent).toBeVisible();
+  }
+});
