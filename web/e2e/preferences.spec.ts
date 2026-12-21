@@ -8,12 +8,7 @@ async function startSaveBeforeSessionChange(page: Page) {
     await sessionChanged;
     // Deliver the pending write with the browser context's current session cookie.
     const response = await page.request.patch(request.url(), {
-      headers: {
-        Origin: new URL(request.url()).origin,
-        "Content-Type": "application/json",
-        "X-CSRF-Protection": request.headers()["x-csrf-protection"],
-        "X-Settings-Account": request.headers()["x-settings-account"],
-      },
+      headers: request.headers(),
       data: request.postData()!,
     });
     await route.fulfill({ response });
@@ -92,7 +87,7 @@ test("an open settings form cannot save into an account signed in from another t
   await expect(outbid).toBeHidden();
   save.release();
   expect((await save.response).status()).toBe(409);
-  await expect(page.getByRole("alert").filter({ hasText: "Your signed-in account changed." })).toHaveText("Your signed-in account changed. Reopen settings and try again.");
+  await expect(page.getByRole("alert")).toHaveText("Your signed-in account changed. Reopen settings and try again.");
   await expect(page.getByText(/demo-bidder@lotline\.invalid/)).toHaveCount(0);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   expect(await (await other.request.get("/api/account/settings")).json()).toEqual(before);
@@ -195,7 +190,7 @@ test("signing back into an expired session preserves the open draft", async ({ p
   await expect(lost).toBeHidden();
   pendingSave.release();
   expect((await pendingSave.response).status()).toBe(401);
-  await expect(page.getByRole("alert").filter({ hasText: "Your session expired." })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("Your session expired.");
   await expect(lost).toBeHidden();
   await expect(page.getByText(/demo-bidder@lotline\.invalid/)).toBeHidden();
 
