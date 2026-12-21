@@ -387,3 +387,108 @@ test("detail verifies a new session even when Browse was opened signed out", asy
   const dialog = page.getByRole("dialog", { name: title });
   await expect(dialog.getByRole("button", { name: `Watch ${title}`, exact: true })).toBeEnabled();
 });
+
+test("a different lot's cross-tab write preserves a delayed confirmation", async ({ page, context }) => {
+  await signIn(page, "seller");
+  const other = await context.newPage();
+  await other.goto("/browse");
+  const title = "1989 Porsche 911 Turbo";
+  const region = (tab: typeof page) => tab.getByRole("region", { name: "Featured auctions" });
+  await region(other).getByRole("button", { name: "Next featured lot" }).click();
+  const otherWatch = region(other).getByRole("button", { name: /^Watch / });
+  await expect(otherWatch).toBeEnabled();
+  const otherLabel = (await otherWatch.getAttribute("aria-label"))!;
+  expect(otherLabel).not.toBe(`Watch ${title}`);
+
+  let release!: () => void;
+  let committed!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const saved = new Promise<void>((resolve) => { committed = resolve; });
+  await page.route("**/api/account/watchlist/*", async (route) => {
+    const request = route.request();
+    const response = await context.request.put(request.url(), { headers: await request.allHeaders() });
+    expect(response.ok()).toBe(true);
+    committed();
+    await delayed;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  let refresh!: () => void;
+  const allowRefresh = new Promise<void>((resolve) => { refresh = resolve; });
+  await page.route((url) => url.searchParams.has("_rsc"), async (route) => {
+    await allowRefresh;
+    await route.continue();
+  });
+
+  const firstWatch = region(page).getByRole("button", { name: `Watch ${title}`, exact: true });
+  try {
+    await firstWatch.click();
+    await saved;
+    await otherWatch.click();
+    await expect(region(other).getByRole("button", { name: otherLabel.replace(/^Watch /, "Unwatch "), exact: true })).toHaveAttribute("aria-pressed", "true");
+    release();
+    await expect(region(page).getByRole("button", { name: `Unwatch ${title}`, exact: true })).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    release();
+    refresh();
+    await page.unrouteAll({ behavior: "wait" });
+    await page.goto("/watchlist");
+    for (const lot of [title, otherLabel.slice("Watch ".length)]) {
+      const remove = page.getByRole("button", { name: `Unwatch ${lot}`, exact: true });
+      await remove.click();
+      await expect(remove).toHaveCount(0);
+    }
+  }
+});
+
+test("focus hides old hearts and rechecks the session when storage is unavailable", async ({ page, context }) => {
+  await context.addInitScript(() => {
+    Storage.prototype.setItem = () => { throw new DOMException("Storage unavailable", "SecurityError"); };
+  });
+  await signIn(page, "bidder");
+  const title = "Sample Leica camera";
+  await page.goto(`/browse?query=${encodeURIComponent(title)}`);
+  const oldHeart = page.getByRole("button", { name: `Unwatch ${title}`, exact: true }).first();
+  await expect(oldHeart).toBeVisible();
+
+  let release!: () => void;
+  const stalled = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/account", async (route) => {
+    await stalled;
+    await route.continue();
+  });
+  const other = await context.newPage();
+  try {
+    await signIn(other, "seller");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(oldHeart).toHaveCount(0);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await expect(page.getByRole("button", { name: `Watch ${title}`, exact: true }).first()).toBeEnabled();
+});
+
+test("a featured watch failure is visible after advancing the carousel", async ({ page }) => {
+  await signIn(page, "seller");
+  const featured = page.getByRole("region", { name: "Featured auctions" });
+  const title = "1989 Porsche 911 Turbo";
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/account/watchlist/*", async (route) => {
+    await delayed;
+    await route.fulfill({ status: 503, json: { code: "database_unavailable" } });
+  }, { times: 1 });
+
+  const heart = featured.getByRole("button", { name: `Watch ${title}`, exact: true });
+  try {
+    await heart.click();
+    await expect(heart).toBeDisabled();
+    await featured.getByRole("button", { name: "Next featured lot" }).click();
+    await expect(heart).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(featured.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+  await featured.getByRole("button", { name: "Previous featured lot" }).click();
+  await expect(heart).toBeEnabled();
+});
