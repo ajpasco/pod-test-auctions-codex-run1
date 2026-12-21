@@ -662,3 +662,48 @@ def test_failed_intake_keeps_client_credit_for_recovery(
         assert client.post(REQUEST, json=payload, headers=HEADERS).status_code == 204
         issue_requests()
         assert len(queued(db, form["email"])) == 1
+
+
+@pytest.mark.usefixtures("scratch_database")
+def test_replacement_for_used_link_is_retained_during_intake_cooldown(db: Connection) -> None:
+    form = invitation(db)
+    email = form["email"]
+    unknown = f"{uuid4().hex}@lotline.invalid"
+    with TestClient(app) as client:
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        first = client.post(REQUEST, json={"email": email}, headers=HEADERS)
+        missing = client.post(REQUEST, json={"email": unknown}, headers=HEADERS)
+        assert first.status_code == missing.status_code == 204
+        issue_requests()
+        [message] = queued(db, email)
+        token = link_token(message)
+        assert client.post(CONFIRM, json=reset_form(token), headers=HEADERS).status_code == 204
+        assert client.post(CHECK, json={"token": token}, headers=HEADERS).status_code == 404
+
+    with TestClient(app) as client:
+        for address in (email, unknown, email):
+            response = client.post(REQUEST, json={"email": address}, headers=HEADERS)
+            assert response.status_code == 204
+            assert response.content == first.content
+        issue_requests()
+        assert queued(db, email) == [message]
+        assert queued(db, unknown) == []
+        retry_at = db.scalar(text("SELECT retry_at FROM password_reset_requests"))
+        assert retry_at is not None
+        db.execute(
+            text(
+                "UPDATE auth_tokens SET created_at = clock_timestamp() - interval '5 minutes' "
+                "WHERE kind = 'reset_password'"
+            )
+        )
+        db.execute(text("UPDATE password_reset_requests SET retry_at = clock_timestamp()"))
+        db.commit()
+        issue_requests()
+        issue_requests()
+        [replacement] = [entry for entry in queued(db, email) if entry != message]
+        assert (
+            client.post(CHECK, json={"token": link_token(replacement)}, headers=HEADERS).status_code
+            == 204
+        )
+        assert queued(db, unknown) == []
+        assert db.scalar(text("SELECT count(*) FROM password_reset_requests")) == 0

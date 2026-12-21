@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 
+import { featureMenu } from "../lib/features";
+
 const browserEmail = "demo-reset@lotline.invalid";
 const newPassword = "A new browser sample password";
 const confirmation = "If an account exists for this email, we sent a reset link.";
@@ -50,3 +52,24 @@ test("unknown emails receive the generic confirmation and invalid links offer a 
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByText(confirmation)).toBeVisible();
 });
+
+for (const width of [1280, 390]) {
+  test(`Reset shows enabled signed-out navigation at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto("/reset");
+    await expect(page.getByRole("link", { name: "Lotline" })).toHaveAttribute("href", "/browse");
+
+    const mobile = width === 390;
+    if (mobile) await page.getByText("Menu", { exact: true }).click();
+    const nav = page.getByRole("navigation", { name: mobile ? "Mobile marketplace" : "Marketplace", exact: true });
+    const verification = featureMenu.some(({ href, enabled }) => href === "/verify" && enabled);
+    const expected = verification
+      ? [["Browse", "/browse"], ["Verify a bid", "/verify"], ["Sign in", "/sign-in"]]
+      : [["Browse", "/browse"], ["Sign in", "/sign-in"]];
+
+    await expect(nav.getByRole("link")).toHaveText(expected.map(([label]) => label));
+    for (const [label, href] of expected) {
+      await expect(nav.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", href);
+    }
+  });
+}
