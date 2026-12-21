@@ -1,4 +1,9 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { expect, test } from "@playwright/test";
+import { sessionCookieName } from "../lib/api";
+import { browserTestSettings } from "../lib/env";
 
 test("the selected catalog lot opens over Browse and zoom returns focus in order", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
@@ -82,4 +87,98 @@ test("740px stacks the lot and 741px puts the bidding area alongside the photo",
   await expect(zoom).toBeFocused();
   expect((await zoom.boundingBox())?.width).toBeGreaterThanOrEqual(44);
   expect((await zoom.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+});
+
+test("phone details and wide photo zoom show navigation and magnify the image", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/browse");
+  await page.getByRole("link", { name: "1989 Porsche 911 Turbo" }).click();
+
+  const lot = page.getByRole("dialog", { name: "1989 Porsche 911 Turbo" });
+  await expect(lot.getByRole("link", { name: "Lotline" })).toBeVisible();
+  await lot.getByRole("button", { name: "Next photo" }).click();
+  const originalWidth = (await lot.getByRole("img").boundingBox())!.width;
+  await lot.getByRole("button", { name: "Zoom photo" }).click();
+
+  const zoom = page.getByRole("dialog", { name: "Enlarged lot photo" });
+  await expect(zoom.getByRole("link", { name: "Lotline" })).toBeVisible();
+  await expect(zoom.getByRole("img")).toHaveAttribute("src", "/design/placeholders/porsche-wide.svg");
+  expect((await zoom.getByRole("img").boundingBox())!.width).toBeGreaterThan(originalWidth);
+  expect(await zoom.evaluate((dialog) => dialog.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("scheduled and cancelled details explain their status", async ({ page }) => {
+  await page.goto("/lots/1000005");
+  await expect(page.getByText("Bidding opens at the scheduled start.")).toBeVisible();
+  await page.goto("/lots/1000002");
+  await expect(page.getByText("Sample ownership review", { exact: true })).toBeVisible();
+});
+
+test("a delayed lot link shows progress and restores focus to its activating card", async ({ page }) => {
+  await page.goto("/browse");
+  const link = page.getByRole("link", { name: "1989 Porsche 911 Turbo" });
+  const href = await link.getAttribute("href");
+  const { promise: release, resolve } = Promise.withResolvers<void>();
+  await page.route(`**${href}?*`, async (route) => {
+    await release;
+    await route.continue();
+  });
+  try {
+    await link.press("Enter");
+    await expect(page.getByText("Loading lot…", { exact: true })).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(link).not.toBeFocused();
+  } finally {
+    resolve();
+  }
+  await expect(page.getByRole("dialog", { name: "1989 Porsche 911 Turbo" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(link).toBeFocused();
+});
+
+test("lot and account read failures can retry in place", async ({ page, request, context }) => {
+  const { port, apiPort } = browserTestSettings();
+  const host = "127.0.0.1";
+  const webPort = port - 4;
+  const upstreamPort = port - 3;
+  const base = `http://${host}:${webPort}`;
+  let lotAvailable = false;
+  let accountAvailable = false;
+  const upstream = createServer(async ({ url }, response) => {
+    if ((url === "/auctions/1000004" && !lotAvailable) || (url === "/account" && !accountAvailable)) {
+      response.writeHead(503, { "Content-Type": "application/json" }).end('{"code":"database_unavailable"}');
+      return;
+    }
+    const result = await request.get(`http://${host}:${apiPort}${url}`);
+    response.writeHead(result.status(), { "Content-Type": "application/json" }).end(await result.text());
+  });
+  upstream.listen(upstreamPort, host);
+  await once(upstream, "listening");
+  const web = spawn("env", [
+    `API_INTERNAL_URL=http://${host}:${upstreamPort}`, process.execPath,
+    "node_modules/next/dist/bin/next", "start", "--hostname", host, "--port", String(webPort),
+  ], { stdio: "ignore" });
+  const exited = once(web, "exit");
+
+  try {
+    await expect.poll(async () => request.get(`${base}/healthz`).then((res) => res.ok()).catch(() => false)).toBe(true);
+    await context.addCookies([{ name: `${sessionCookieName}_local_${webPort}`, value: "x".repeat(43), domain: host, path: "/", secure: true }]);
+    const url = `${base}/lots/1000004`;
+    await page.goto(url);
+    const message = page.getByText("That didn’t go through. Try again.");
+    await expect(message).toBeVisible();
+    lotAvailable = true;
+    await page.getByRole("button", { name: "Retry lot" }).click();
+    await expect(page.getByRole("button", { name: "Zoom photo" })).toBeVisible();
+    await expect(message).toBeVisible();
+    accountAvailable = true;
+    await page.getByRole("button", { name: "Retry account" }).click();
+    await expect(page.getByRole("link", { name: "Sign in to bid" })).toBeVisible();
+    await expect(message).toHaveCount(0);
+    await expect(page).toHaveURL(url);
+  } finally {
+    web.kill();
+    await exited;
+    upstream.close();
+  }
 });

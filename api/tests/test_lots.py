@@ -40,3 +40,12 @@ def test_public_lot_read_distinguishes_missing_from_database_failure() -> None:
         assert failed.status_code == 503
         assert failed.json()["code"] == "database_unavailable"
         assert client.get("/auctions/1000005").status_code == 200
+
+
+def test_only_cancelled_lot_includes_its_public_reason() -> None:
+    with TestClient(app) as client:
+        cancelled = client.get("/auctions/1000002")
+        live = client.get("/auctions/1000004")
+    assert cancelled.status_code == live.status_code == 200
+    assert cancelled.json()["cancellation_reason"] == "Sample ownership review"
+    assert live.json()["cancellation_reason"] is None
