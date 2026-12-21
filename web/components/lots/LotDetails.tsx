@@ -116,7 +116,8 @@ async function LotContent({ lot, live, account, intent, id, overlay, header }: {
             <WatchSync accountId={account.id} />
             <div className="actions">
               <WatchButton accountId={account.id} id={lot.auction_id} title={lot.title}
-                snapshot={watchlist.snapshot} watched={watchlist.items.some((item) => item.auction_id === lot.auction_id)} />
+                snapshot={watchlist.snapshot} watched={watchlist.items.some((item) => item.auction_id === lot.auction_id)}
+                showSharedError />
             </div>
           </>
         )}

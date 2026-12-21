@@ -39,8 +39,14 @@ class PrivateWatch(BaseModel):
     watching: bool
 
 
-@router.get("/account/watchlist", operation_id="getWatchlist")
-async def watchlist(account: WatchViewer, db: Database) -> PublicLotPage:
+@router.get("/account/watchlist", operation_id="getWatchlist", responses={409: {"model": Problem}})
+async def watchlist(
+    account: WatchViewer,
+    db: Database,
+    expected_account: Annotated[str | None, Header(alias="X-Watch-Account")] = None,
+) -> PublicLotPage:
+    if expected_account is not None and expected_account != str(account.id):
+        raise ApiError(409, "watch_account_changed")
     try:
         items = await watched_lots(db, account.id)
     except OperationalError, PoolTimeout:

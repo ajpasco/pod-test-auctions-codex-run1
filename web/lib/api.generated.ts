@@ -1899,7 +1899,9 @@ export interface operations {
     getWatchlist: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Watch-Account"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1916,6 +1918,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -137,7 +137,18 @@ export function onBrowserSessionChange(listener: () => void) {
   };
 }
 
+export function clearLegacyWatchStorage() {
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith("lotline:watch-change:")) window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Some browsers disable storage entirely.
+  }
+}
+
 function notifyBrowserSessionChange() {
+  clearLegacyWatchStorage();
   try {
     // A change marker is enough to invalidate cached state across tabs.
     window.localStorage.setItem(browserSessionKey, crypto.randomUUID());
@@ -271,6 +282,13 @@ export async function readWatchlist(origin: URL, session: string) {
   return result.json() as Promise<operations["getWatchlist"]["responses"][200]["content"]["application/json"]>;
 }
 
+export async function readBrowserWatchlist(accountId: number, signal: AbortSignal) {
+  const result = await request(`/api/${watchlistPath}`, {
+    headers: { [watchAccountHeader]: String(accountId) },
+  }, signal);
+  return result.json() as Promise<PublicLotPage>;
+}
+
 export async function setAuctionWatch(id: number, accountId: number, watching: boolean) {
   const result = await request(`/api/${watchlistPath}/${id}`, {
     method: watching ? "PUT" : "DELETE",
@@ -280,7 +298,7 @@ export async function setAuctionWatch(id: number, accountId: number, watching: b
 }
 
 export function isSessionRoute(method: string, path: string): boolean {
-  return (method === "GET" && (path === "account" || path === "account/settings"))
+  return (method === "GET" && (path === "account" || path === "account/settings" || path === watchlistPath))
     || ((method === "PUT" || method === "DELETE") && watchPath.test(path))
     || (method === "PATCH" && path === "account/settings")
     || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites" || registrationPaths.includes(path)));
@@ -320,7 +338,7 @@ export async function forwardSession(
     if (!expectedAccount) return Response.json({ code: "invalid_input" }, { status: 422 });
     headers.set(settingsAccountHeader, expectedAccount);
   }
-  if (watchPath.test(path)) {
+  if (path === watchlistPath || watchPath.test(path)) {
     const expectedAccount = request.headers.get(watchAccountHeader);
     if (!expectedAccount) return Response.json({ code: "invalid_input" }, { status: 422 });
     headers.set(watchAccountHeader, expectedAccount);

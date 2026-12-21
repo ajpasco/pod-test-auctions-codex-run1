@@ -1,28 +1,34 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { browserSessionRevision, onBrowserSessionChange, readBrowserAccount, retryMessage, setAuctionWatch } from "../../lib/api";
+import {
+  ApiRequestError, browserSessionRevision, clearLegacyWatchStorage, onBrowserSessionChange, readBrowserAccount,
+  readBrowserWatchlist, retryMessage, setAuctionWatch,
+} from "../../lib/api";
 
-type WatchState = { watching: boolean; pending: boolean; snapshots: Set<string> };
+type WatchState = {
+  watching: boolean;
+  pending: boolean;
+  snapshots: Set<string>;
+  needsRead?: boolean;
+  failedBy?: string;
+};
 type Viewer = number | null | "failed" | "retrying" | undefined;
 
 const states = new Map<string, WatchState>();
-const watchChangePrefix = "lotline:watch-change:";
 const listeners = new Set<() => void>();
 let verifiedAccount: Viewer;
+let lastAccount: number | null | undefined;
+let lastSessionRevision: string | null | undefined;
 let syncCount = 0;
 let stopSync: (() => void) | undefined;
+let refreshWatchViews: (() => void) | undefined;
+let observingSession = false;
 let verification: AbortController | undefined;
-
-function watchRevision(key: string) {
-  try {
-    return window.localStorage.getItem(watchChangePrefix + key);
-  } catch {
-    return null;
-  }
-}
+let watchChannel: BroadcastChannel | undefined;
+let watchRevision = 0;
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -58,6 +64,11 @@ function verifyViewer(retry = false) {
     if (check.signal.aborted) return;
     verification = undefined;
     if (revision !== browserSessionRevision()) return;
+    if (typeof accountId === "number" || accountId === null) {
+      if (accountId !== lastAccount || revision !== lastSessionRevision) states.clear();
+      lastAccount = accountId;
+      lastSessionRevision = revision;
+    }
     verifiedAccount = accountId;
     listeners.forEach((listener) => listener());
   }
@@ -100,19 +111,28 @@ export function WatchSync({ accountId }: { accountId: number }) {
 }
 
 function startWatchSync(refresh: () => void) {
-  function refreshWatches(event: StorageEvent) {
-    if (!event.key?.startsWith(watchChangePrefix)) return;
-    const key = event.key.slice(watchChangePrefix.length);
-    if (!states.get(key)?.pending) publish(key, undefined);
-    refresh();
+  clearLegacyWatchStorage();
+  refreshWatchViews = refresh;
+  if (!observingSession) {
+    observingSession = true;
+    // Sign-out can happen on a route such as Settings with no watch controls mounted.
+    onBrowserSessionChange(() => {
+      states.clear();
+      invalidateViewer();
+      if (refreshWatchViews) {
+        verifyViewer();
+        refreshWatchViews();
+      }
+    });
+  }
+  if (typeof BroadcastChannel !== "undefined") {
+    watchChannel = new BroadcastChannel("lotline:watch-change");
+    watchChannel.onmessage = () => {
+      watchRevision += 1;
+      refresh();
+    };
   }
 
-  const stop = onBrowserSessionChange(() => {
-    states.clear();
-    invalidateViewer();
-    verifyViewer();
-    refresh();
-  });
   if (verifiedAccount === undefined) verifyViewer();
   function verifyOnFocus() {
     flushSync(invalidateViewer);
@@ -127,13 +147,13 @@ function startWatchSync(refresh: () => void) {
     refresh();
   }
   window.addEventListener("focus", verifyOnFocus);
-  window.addEventListener("storage", refreshWatches);
   window.addEventListener("pagehide", hideBeforeFreeze);
   window.addEventListener("pageshow", verifyAfterRestore);
   return () => {
-    stop();
+    refreshWatchViews = undefined;
     window.removeEventListener("focus", verifyOnFocus);
-    window.removeEventListener("storage", refreshWatches);
+    watchChannel?.close();
+    watchChannel = undefined;
     window.removeEventListener("pagehide", hideBeforeFreeze);
     window.removeEventListener("pageshow", verifyAfterRestore);
   };
@@ -147,12 +167,13 @@ export function Heart() {
   );
 }
 
-export function WatchButton({ accountId, id, title, watched, snapshot }: {
+export function WatchButton({ accountId, id, title, watched, snapshot, showSharedError = false }: {
   accountId: number;
   id: number;
   title: string;
   watched: boolean;
   snapshot: string;
+  showSharedError?: boolean;
 }) {
   const router = useRouter();
   const key = `${accountId}/${id}`;
@@ -162,18 +183,21 @@ export function WatchButton({ accountId, id, title, watched, snapshot }: {
   // Apply the confirmation to those views while fresh reads supply their own state.
   const watching = state && (state.pending || state.snapshots.has(snapshot)) ? state.watching : watched;
   const pending = state?.pending ?? false;
-  const [error, setError] = useState(false);
+  const view = useId();
+  const [lastAttempt, setLastAttempt] = useState(key);
+  const lastFailure = useSyncExternalStore(subscribe, () => states.get(lastAttempt)?.failedBy, serverSnapshot);
+  const error = lastFailure === view || (showSharedError && state?.failedBy !== undefined);
 
   useLayoutEffect(() => {
     const active = states.get(key);
     if (active?.pending) active.snapshots.add(snapshot);
   }, [key, snapshot, pending]);
 
-  async function toggle() {
+  async function toggle(readOnly = false) {
     if (verifiedAccount !== accountId || states.get(key)?.pending) return;
     const sessionRevision = browserSessionRevision();
-    const revision = watchRevision(key);
-    const writing = { watching, pending: true, snapshots: new Set([snapshot]) };
+    const revision = watchRevision;
+    let writing: WatchState = { watching, pending: true, snapshots: new Set([snapshot]) };
     const isCurrentSession = () => {
       if (states.get(key) !== writing) return false;
       if (sessionRevision === browserSessionRevision()) return true;
@@ -181,26 +205,53 @@ export function WatchButton({ accountId, id, title, watched, snapshot }: {
       return false;
     };
     publish(key, writing);
-    setError(false);
-    try {
-      const confirmed = await setAuctionWatch(id, accountId, !watching);
+    setLastAttempt(key);
+    let saved: boolean | undefined;
+    let failedBy: string | undefined;
+    if (!readOnly) {
+      try {
+        const confirmed = await setAuctionWatch(id, accountId, !watching);
+        saved = confirmed.watching;
+      } catch {
+        // A lost response can follow a committed write.
+        failedBy = view;
+      }
       if (!isCurrentSession()) return;
-      // Cross-tab changes can commit while this response is in transit.
-      publish(key, revision === watchRevision(key)
-        ? { watching: confirmed.watching, pending: false, snapshots: writing.snapshots }
-        : undefined);
-    } catch {
-      if (!isCurrentSession()) return;
-      // The write may have committed. Let the refreshed server props replace the local override.
-      publish(key, undefined);
-      setError(true);
+      if (failedBy) {
+        writing = { ...writing, failedBy };
+        publish(key, writing);
+      }
+      watchChannel?.postMessage(null);
     }
+    if (saved === undefined || revision !== watchRevision) {
+      // A concurrent change can supersede the write response. Keep the heart
+      // disabled until a read that spans no further invalidation has finished.
+      const deadline = AbortSignal.timeout(10_000);
+      try {
+        let readRevision: number;
+        do {
+          readRevision = watchRevision;
+          const list = await readBrowserWatchlist(accountId, deadline);
+          if (!isCurrentSession()) return;
+          saved = list.items.some((lot) => lot.auction_id === id);
+        } while (readRevision !== watchRevision);
+      } catch (error) {
+        if (!isCurrentSession()) return;
+        if (error instanceof ApiRequestError && (error.status === 401 || error.status === 409)) {
+          states.clear();
+          invalidateViewer();
+          verifyViewer();
+          router.refresh();
+          return;
+        }
+        saved = undefined;
+        failedBy = view;
+      }
+    }
+    publish(key, {
+      watching: saved ?? watching, pending: false, snapshots: writing.snapshots, needsRead: saved === undefined, failedBy,
+    });
     router.refresh();
-    try {
-      window.localStorage.setItem(watchChangePrefix + key, crypto.randomUUID());
-    } catch {
-      // Other tabs can still read the saved state on their next navigation.
-    }
   }
 
   if (viewer !== accountId) return null;
@@ -208,10 +259,13 @@ export function WatchButton({ accountId, id, title, watched, snapshot }: {
   return (
     <>
       <button type="button" className="watch icon-button" aria-label={`${watching ? "Unwatch" : "Watch"} ${title}`}
-        aria-pressed={watching} aria-busy={pending} disabled={pending} onClick={toggle}>
+        aria-pressed={watching} aria-busy={pending} disabled={pending || state?.needsRead} onClick={() => void toggle()}>
         <Heart />
       </button>
       {error && <p className="note warn" role="alert">{retryMessage}</p>}
+      {state?.needsRead && (
+        <button type="button" className="button" onClick={() => void toggle(true)}>Retry watch status</button>
+      )}
     </>
   );
 }
