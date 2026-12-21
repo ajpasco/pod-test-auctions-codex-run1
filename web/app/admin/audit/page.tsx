@@ -44,7 +44,7 @@ export default async function AdminAuditPage({ searchParams }: {
   }
 
   return (
-    <PrivateDocument key={admin.id} accountId={admin.id} adminOnly>
+    <PrivateDocument key={admin.id} accountId={admin.id} adminPage="admin log">
       <section className="page" aria-label="Admin log">
         <AccountBar signedIn adminInitials={initials} canInvite auditCurrent />
         {audit.status === "fulfilled" ? <AuditLog {...audit.value} /> : <AuditRetry />}
