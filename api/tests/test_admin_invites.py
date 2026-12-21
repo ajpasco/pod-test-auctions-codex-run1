@@ -197,6 +197,25 @@ def test_refused_invites_have_no_side_effects(db: Connection) -> None:
     )
 
 
+def test_invite_requires_the_expected_admin_when_supplied(
+    db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin_id, headers = actor(db)
+    issue = Mock(side_effect=AssertionError("Unexpected invitation issuance"))
+    monkeypatch.setattr("app.routers.admin_invites.issue_invite", issue)
+
+    with TestClient(app) as client:
+        response = client.post(
+            PATH,
+            json={"email": "draft@example.com", "expected_account_id": admin_id + 1},
+            headers=headers,
+        )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "invite_account_changed"
+    issue.assert_not_called()
+
+
 def freeze_invite_clock(monkeypatch: pytest.MonkeyPatch) -> datetime:
     now = datetime(2026, 12, 21, tzinfo=UTC)
     clock = Mock(wraps=invite_service.func)
