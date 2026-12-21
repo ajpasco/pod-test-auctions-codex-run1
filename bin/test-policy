@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+setting=$(awk '/^Full tests on:/ {print}' "${1:-docs/spec.md}")
+case $setting in
+  'Full tests on: GitHub') ;;
+  'Full tests on: this computer')
+    if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+      echo 'Slow tests skipped on GitHub; they run on this computer before each merge.'
+    fi
+    ;;
+  *) echo 'Expected one approved Full tests on: setting' >&2; exit 1 ;;
+esac

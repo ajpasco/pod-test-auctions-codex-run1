@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p web/public/design/placeholders
+cp docs/design/{lotline.css,geist-latin-wght-normal.woff2,Geist-LICENSE.txt} web/public/design/
+cp docs/design/placeholders/*.svg web/public/design/placeholders/

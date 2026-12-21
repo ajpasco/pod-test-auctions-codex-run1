@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export APP_ENV=${APP_ENV:-development}
+case $APP_ENV in
+  development|test) ;;
+  *) echo "Local developer commands require development or test" >&2; exit 1 ;;
+esac
+if [[ ${1:-} == seed-proof && $APP_ENV != test ]]; then
+  echo "seed-proof requires APP_ENV=test" >&2
+  exit 1
+fi
+# Always resolve the checkout's own container. Never trust an inherited hosted URL.
+DATABASE_URL=$(bin/db "$APP_ENV" url)
+export DATABASE_URL
+exec bin/toolchain uv run --directory api --locked python -m app.dev "$@"
