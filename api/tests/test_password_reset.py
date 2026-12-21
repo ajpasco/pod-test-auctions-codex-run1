@@ -1,10 +1,15 @@
 import asyncio
+import subprocess
+import sys
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from uuid import uuid4
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection, text
+from test_downgrade_to_base import scratch_database as scratch_database
 from test_registration import HEADERS, REGISTER, invitation, link_token
 from test_registration import db as db
 
@@ -226,3 +231,60 @@ def test_unreadable_reset_is_removed_and_reported(
         assert db.scalar(text("SELECT count(*) FROM password_reset_requests")) == 0
         assert '{"event": "password_reset_request_unreadable"}' in caplog.messages
         assert events == ["password_reset_request_unreadable"]
+
+
+def test_reset_intake_limits_database_access_before_checkout(
+    db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.main import password_reset as reset_router
+
+    form = invitation(db)
+    monkeypatch.setattr(reset_router, "RESET_BURST", 2, raising=False)
+    now = 0.0
+    monkeypatch.setattr(reset_router, "monotonic", lambda: now, raising=False)
+    original = reset_router.database_session
+    opened = 0
+
+    @asynccontextmanager
+    async def count_sessions(request):
+        nonlocal opened
+        opened += 1
+        async with original(request) as session:
+            yield session
+
+    monkeypatch.setattr(reset_router, "database_session", count_sessions)
+    with TestClient(app) as client:
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        for email in ("a@lotline.invalid", "b@lotline.invalid", form["email"]):
+            response = client.post(REQUEST, json={"email": email}, headers=HEADERS)
+            assert (response.status_code, response.content) == (204, b"")
+        invalid = client.post(REQUEST, json={"email": "maya@"}, headers=HEADERS)
+        assert invalid.status_code == 422
+        assert opened == 2
+        issue_requests()
+        assert queued(db, form["email"]) == []
+        now = 5.0
+        assert (
+            client.post(REQUEST, json={"email": form["email"]}, headers=HEADERS).status_code == 204
+        )
+        assert opened == 3
+        issue_requests()
+        assert len(queued(db, form["email"])) == 1
+
+
+def test_downgrade_refuses_pending_password_resets(scratch_database: psycopg.Connection) -> None:
+    db = scratch_database
+    settings_args = [sys.executable, "-m", "alembic", "downgrade", "0006"]
+    request = db.execute(
+        "INSERT INTO password_reset_requests (sealed_destination) VALUES ('sample') RETURNING *"
+    ).fetchone()
+    result = subprocess.run(settings_args, capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "Cannot downgrade with pending password reset requests" in result.stderr
+    assert db.execute("SELECT * FROM password_reset_requests").fetchall() == [request]
+    assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0007",)
+
+    issue_requests()
+    assert db.execute("SELECT * FROM password_reset_requests").fetchall() == []
+    subprocess.run(settings_args, capture_output=True, text=True, check=True)
+    assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0006",)
