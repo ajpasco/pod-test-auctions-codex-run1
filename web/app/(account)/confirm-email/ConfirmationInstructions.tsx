@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import { flushSync } from "react-dom";
 import { AccountBar } from "../../../components/auth/AccountBar";
+import { SellFromAuction } from "../../../components/auth/ConfirmationAuctionLinks";
 import {
   type Account,
   browserSessionRevision,
@@ -13,9 +15,12 @@ import {
   retryMessage,
 } from "../../../lib/api";
 
-export function ConfirmationInstructions({ auction }: {
+export function ConfirmationInstructions({ auction, catalogFailed }: {
   auction?: { id: number; title: string };
+  catalogFailed: boolean;
 }) {
+  const router = useRouter();
+  const [retryingCatalog, startCatalogRetry] = useTransition();
   const [account, setAccount] = useState<Account | null>(null);
   const [failed, setFailed] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -102,6 +107,8 @@ export function ConfirmationInstructions({ auction }: {
     }
   }
 
+  const unconfirmed = account !== null && !account.email_confirmed;
+
   return (
     <main>
       <section className="page" aria-label="Confirm your email">
@@ -112,21 +119,28 @@ export function ConfirmationInstructions({ auction }: {
             <span ref={privateAddress} hidden> {account && !account.email_confirmed && <>Open the link we sent to {account.email}. </>}</span>
             {account?.email_confirmed ? "Your email is confirmed." : "Confirm your email before bidding or selling."}
           </p>
-          {(failed || reissue === "retry") && <p className="note warn" role="alert">{retryMessage}</p>}
+          {(failed || catalogFailed || reissue === "retry") && <p className="note warn" role="alert">{retryMessage}</p>}
           {reissue === "done" && <p className="note" role="status">Check your inbox for your current confirmation link.</p>}
           <div className="actions">
             {failed && <button type="button" onClick={() => setAttempt(attempt + 1)}>Retry</button>}
+            {catalogFailed && (
+              <button type="button" disabled={retryingCatalog} onClick={() => startCatalogRetry(() => router.refresh())}>
+                {retryingCatalog ? "Loading auctions…" : "Retry auctions"}
+              </button>
+            )}
             {checked && !failed && !account && <Link className="button primary" href="/sign-in?intent=confirm-email">Sign in to request a new link</Link>}
-            {account && !account.email_confirmed && (
+            {unconfirmed && (
               <button type="button" className="primary" onClick={requestConfirmation} disabled={reissue === "pending"}>
                 {reissue === "pending" ? "Requesting…" : "Request a new link"}
               </button>
             )}
-            {account && !account.email_confirmed && auction ? (
+            {unconfirmed && auction ? (
               // Open the standalone bid gate through a document navigation.
               <a className="button" href={`/lots/${auction.id}?intent=bid`}>Open {auction.title}</a>
             ) : <Link className="button" href="/browse">Browse lots</Link>}
-            {account && !account.email_confirmed && <Link className="button" href="/sell">Sell an item</Link>}
+            {unconfirmed && (auction
+              ? <SellFromAuction lotId={String(auction.id)} bidIntent />
+              : <Link className="button" href="/sell">Sell an item</Link>)}
           </div>
         </div>
       </section>

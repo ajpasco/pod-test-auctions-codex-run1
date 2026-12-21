@@ -15,7 +15,12 @@ export default async function ConfirmEmailPage({
   if (token === undefined) {
     const catalog = await browseListings(webSettings().apiUrl, 1).catch(() => null);
     const auction = catalog?.items[0];
-    return <ConfirmationInstructions auction={auction && { id: auction.auction_id, title: auction.title }} />;
+    return (
+      <ConfirmationInstructions
+        auction={auction && { id: auction.auction_id, title: auction.title }}
+        catalogFailed={catalog === null}
+      />
+    );
   }
   const available = typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token);
   return (
