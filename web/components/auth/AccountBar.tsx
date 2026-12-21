@@ -8,6 +8,7 @@ const verificationEnabled = featureMenu.some(({ href, enabled }) => href === "/v
 export function AccountBar({
   signedIn, catalogPage, catalogTools, catalogDisplayName, adminInitials,
   confirmationDisplayName, sellLink, canInvite = false, auditCurrent = false, onInvite,
+  inviteLabel = auditCurrent ? "Invite" : "Invite a user",
 }: {
   signedIn: boolean | null;
   catalogPage?: number;
@@ -19,6 +20,7 @@ export function AccountBar({
   canInvite?: boolean;
   auditCurrent?: boolean;
   onInvite?: () => void;
+  inviteLabel?: string;
 }) {
   const admin = adminInitials !== undefined;
   // Leaving the audit page through a document navigation lets Back recheck the session.
@@ -44,8 +46,8 @@ export function AccountBar({
         <Link href="/admin/invite" onNavigate={(event) => {
           event.preventDefault();
           onInvite();
-        }}>Invite a user</Link>
-      ) : <NavigationLink href="/admin/invite">{auditCurrent ? "Invite" : "Invite a user"}</NavigationLink>)}
+        }}>{inviteLabel}</Link>
+      ) : <NavigationLink href="/admin/invite">{inviteLabel}</NavigationLink>)}
       {admin && (
         // eslint-disable-next-line @next/next/no-html-link-for-pages -- Load the private audit log through a fresh document request.
         <a href="/admin/audit" aria-current={auditCurrent ? "page" : undefined}>Admin log</a>

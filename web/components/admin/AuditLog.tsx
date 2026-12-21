@@ -35,7 +35,8 @@ export function AuditLog({ items, newer_than: newer, older_than: older }: AuditP
         <ul className="rows">
           {items.map((entry) => {
             const target = `${targetLabels[entry.target_kind] ?? entry.target_kind} #${entry.target_id}`;
-            const showTargetId = entry.target_kind === "listing" || entry.target_kind === "rating";
+            const showTargetId = entry.target_kind === "invite" || entry.target_kind === "listing"
+              || entry.target_kind === "rating";
             return (
               <li key={entry.id}>
                 <div className="row">

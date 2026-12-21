@@ -64,7 +64,13 @@ export function InviteForm({ adminInitials }: { adminInitials: string }) {
 
   return (
     <>
-      <AccountBar signedIn adminInitials={adminInitials} canInvite onInvite={limited ? () => setError(undefined) : undefined} />
+      <AccountBar
+        signedIn
+        adminInitials={adminInitials}
+        canInvite
+        inviteLabel={sentTo ? "Invite" : undefined}
+        onInvite={limited ? () => setError(undefined) : undefined}
+      />
       {sentTo && (
         <div className="panel">
           <h1 ref={resultHeading} tabIndex={-1}>Invite sent</h1>
