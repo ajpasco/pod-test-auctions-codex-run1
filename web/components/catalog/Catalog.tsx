@@ -1,15 +1,28 @@
-import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { browseListings, type CatalogQuery } from "../../lib/api";
 import { webSettings } from "../../lib/env";
+import { formatUsd } from "../../lib/format";
 import { currentAccount } from "../../lib/session";
 import { SignOutButton } from "../auth/SignOutButton";
 import { CatalogClock } from "./CatalogClock";
 import { CatalogControls } from "./CatalogControls";
+import { CatalogNavigation } from "./CatalogNavigation";
 import { CatalogRetry } from "./CatalogRetry";
 import { FeaturedLots } from "./FeaturedLots";
 import { LotCard } from "./LotCard";
 import { catalogHref, readFilters, validateFilters, views, type Filters } from "./search";
+
+function catalogHeading(view: Filters["view"], query: CatalogQuery, isSearch: boolean) {
+  const viewHeading = view === "ending_soon" ? views.ending_soon : `${views[view]} auctions`;
+  if (!isSearch) return viewHeading;
+
+  let heading = "Search results";
+  if (view !== "live") heading += ` · ${viewHeading}`;
+  else if (query.category && typeof query.max_price_cents === "number") {
+    heading = `${query.category} up to ${formatUsd(query.max_price_cents)}`;
+  }
+  return query.query ? `${heading} · “${query.query}”` : heading;
+}
 
 async function loadPage(page: number, query: CatalogQuery) {
   try {
@@ -32,7 +45,10 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
     currentAccount().catch(() => "unavailable" as const),
   ]);
   const viewer = account === "unavailable" ? null : account;
-  const heading = filters.view === "ending_soon" ? views.ending_soon : `${views[filters.view]} auctions`;
+  const isSearch = !invalid && Boolean(query.query || query.category ||
+    typeof query.min_price_cents === "number" || typeof query.max_price_cents === "number");
+  const heading = catalogHeading(filters.view, query, isSearch);
+  const guestWatch = account === null && (filters.view === "closed" || isSearch);
   const featured = page === 1 && !invalid ? data?.featured ?? [] : [];
   const timedView = filters.view === "live" || filters.view === "ending_soon";
   const Clock = timedView && (data?.items.length || featured.length) ? CatalogClock : Fragment;
@@ -63,13 +79,13 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
               {data.items.length === 0 ? (
                 <p>No auctions match. Try fewer words or another category.</p>
               ) : (
-                <div className="grid">{data.items.map((lot) => <LotCard key={lot.auction_id} lot={lot} />)}</div>
+                <div className="grid">{data.items.map((lot) => <LotCard key={lot.auction_id} lot={lot} guestWatch={guestWatch} />)}</div>
               )}
               {(page > 1 || data.has_more) && (
-                <nav className="actions pagination" aria-label="Catalog pages">
-                  {page > 1 && <Link className="button" rel="prev" href={catalogHref(applied, page - 1)} prefetch={false}>Previous page</Link>}
-                  {data.has_more && <Link className="button" rel="next" href={catalogHref(applied, page + 1)} prefetch={false}>Next page</Link>}
-                </nav>
+                <CatalogNavigation className="actions pagination" label="Catalog pages" links={[
+                  ...(page > 1 ? [{ label: "Previous page", rel: "prev" as const, href: catalogHref(applied, page - 1) }] : []),
+                  ...(data.has_more ? [{ label: "Next page", rel: "next" as const, href: catalogHref(applied, page + 1) }] : []),
+                ]} />
               )}
             </>
           ) : <CatalogRetry />}

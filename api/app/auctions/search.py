@@ -21,6 +21,8 @@ SORT_ORDER = {
 
 
 def text_match(query: str) -> ColumnElement[bool]:
+    # A copied "Lot 123" label names the same public ID as "123".
+    query = re.sub(r"\blot\s+#?(?=[0-9]+\b)", "", query, flags=re.IGNORECASE)
     terms = func.plainto_tsquery("simple", query)
     indexed_match = listings.c.search_vector.bool_op("@@")(terms)
     lot_numbers = {

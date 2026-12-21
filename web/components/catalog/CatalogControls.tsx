@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useLayoutEffect, useRef, useState, useTransition, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { AccountBar } from "../auth/AccountBar";
+import { CatalogNavigation } from "./CatalogNavigation";
 import { catalogHref, categories, readFilters, sorts, validateFilters, views, type FilterErrors, type Filters } from "./search";
 import styles from "./CatalogControls.module.css";
 
@@ -127,7 +128,7 @@ export function CatalogControls({ account, filters, applied, initialErrors, head
       } />
       {beforeHeading}
       <div className="catalog-heading">
-        {heading && <h2>{heading}</h2>}
+        {heading && <h2 className="wrap-text">{heading}</h2>}
         <button className={styles.desktopToggle} type="button" ref={desktopToggle}
           aria-expanded={desktopOpen} aria-controls={formId}
           onClick={(event) => toggleFilters(desktopOpen, event.currentTarget)}>Filters</button>
@@ -178,15 +179,11 @@ export function CatalogControls({ account, filters, applied, initialErrors, head
           }}>Clear filters</Link>
         </div>
       </form>
-      <nav className={`actions catalog-status ${styles.views}`} aria-label="Auction views">
-        {Object.entries(views).map(([view, label]) => (
-          <Link key={view} className={view === filters.view ? "button primary" : "button"}
-            href={catalogHref({ ...applied, view: view as Filters["view"] })}
-            aria-current={view === filters.view ? "page" : undefined} prefetch={false}>
-            {label}
-          </Link>
-        ))}
-      </nav>
+      <CatalogNavigation className={`actions catalog-status ${styles.views}`} label="Auction views"
+        links={Object.entries(views).map(([view, label]) => ({
+          label, current: view === filters.view,
+          href: catalogHref({ ...applied, view: view as Filters["view"] }),
+        }))} />
     </>
   );
 }
