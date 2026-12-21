@@ -367,10 +367,11 @@ test("Browse and standalone detail allow retry after session verification fails"
   const card = page.locator(".catalog-card").filter({ has: page.getByRole("link", { name: title }) });
   const href = (await card.getByRole("link", { name: title }).getAttribute("href"))!;
   for (const path of ["/browse", href]) {
-    await page.route("**/api/account", (route) => route.fulfill({ status: 503 }), { times: 1 });
+    await page.route("**/api/account", (route) => route.fulfill({ status: 503 }));
     await page.goto(path);
     await expect(page.locator("main").getByRole("alert")).toHaveText("That didn’t go through. Try again.");
     await expect(page.getByRole("button", { name: `Watch ${title}`, exact: true })).toHaveCount(0);
+    await page.unroute("**/api/account");
     await page.getByRole("button", { name: "Retry account" }).click();
     await expect(page.getByRole("button", { name: `Watch ${title}`, exact: true }).first()).toBeEnabled();
   }
