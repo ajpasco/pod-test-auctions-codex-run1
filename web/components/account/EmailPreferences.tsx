@@ -20,7 +20,7 @@ export function EmailPreferences({ account, initials, initial, expectedAccount }
   expectedAccount: string;
 }) {
   const [draft, setDraft] = useState(initial);
-  const [status, setStatus] = useState<"idle" | "pending" | "failed" | "saved">("idle");
+  const [status, setStatus] = useState<"idle" | "pending" | "failed" | "expired" | "saved">("idle");
   const [failureMessage, setFailureMessage] = useState(retryMessage);
   const saving = useRef(false);
   const confirmation = useRef<HTMLHeadingElement>(null);
@@ -38,6 +38,10 @@ export function EmailPreferences({ account, initials, initial, expectedAccount }
       await saveEmailSettings(draft, expectedAccount);
       setStatus("saved");
     } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 401) {
+        setStatus("expired");
+        return;
+      }
       setFailureMessage(error instanceof ApiRequestError && error.code === "settings_account_changed"
         ? "Your signed-in account changed. Reopen settings and try again."
         : retryMessage);
@@ -71,7 +75,6 @@ export function EmailPreferences({ account, initials, initial, expectedAccount }
           <label className="check" key={name}>
             <input
               type="checkbox"
-              name={name}
               checked={draft[name]}
               disabled={pending}
               onChange={(event) => setDraft({ ...draft, [name]: event.currentTarget.checked })}
@@ -81,6 +84,18 @@ export function EmailPreferences({ account, initials, initial, expectedAccount }
         ))}
         <p className="note">Won, sold, listing removed, unpaid-order and account access messages stay on.</p>
         {status === "failed" && <p className="note warn" role="alert">{failureMessage}</p>}
+        {status === "expired" && (
+          <>
+            <p className="note warn" role="alert">
+              Your session expired. Sign in to the same account, then return here to save your changes.
+            </p>
+            <div className="actions">
+              <a className="button" href="/sign-in" target="_blank" rel="noopener">
+                Sign in again (opens in a new tab)
+              </a>
+            </div>
+          </>
+        )}
         <div className="actions">
           <button className="primary" type="submit" disabled={pending}>
             {pending ? "Saving…" : "Save preferences"}
