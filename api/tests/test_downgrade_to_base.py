@@ -122,3 +122,45 @@ def test_downgrade_to_base_preserves_job_committed_while_waiting_for_lock(
     assert "Cannot downgrade to base with queued or running jobs" in stderr
     assert db.execute(job_query).fetchall() == queued_jobs
     assert db.execute(version_query).fetchall() == starting_version
+
+
+@pytest.mark.parametrize("record", ["draft", "photo"])
+def test_downgrade_preserves_seller_draft_data(
+    scratch_database: psycopg.Connection, record: str
+) -> None:
+    db = scratch_database
+    seller = db.execute(
+        "INSERT INTO users (email, display_name, password_hash) "
+        "VALUES ('draft-migration@example.invalid', 'Draft migration', 'fixture') RETURNING id"
+    ).fetchone()
+    assert seller is not None
+    if record == "draft":
+        db.execute(
+            "INSERT INTO seller_drafts "
+            "(seller_id, title, description, category, starting_price_cents, duration_days, photo_ids) "
+            "VALUES (%s, 'Camera', 'With finder', 'Cameras', 100, 1, '{}')",
+            seller,
+        )
+    else:
+        db.execute(
+            "INSERT INTO seller_draft_photos (id, seller_id, content_type, original) "
+            "VALUES (%s, %s, 'image/png', %s)",
+            (uuid4(), seller[0], b"pending photo bytes"),
+        )
+
+    queries = (
+        "SELECT * FROM seller_drafts",
+        "SELECT * FROM seller_draft_photos",
+        "SELECT version_num FROM alembic_version",
+    )
+    before = [db.execute(query).fetchall() for query in queries]
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "downgrade", "0006"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode != 0, "Downgrade succeeded with seller draft data"
+    assert "ObjectNotInPrerequisiteState" in result.stderr
+    assert [db.execute(query).fetchall() for query in queries] == before

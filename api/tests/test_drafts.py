@@ -40,13 +40,17 @@ def test_photo_upload_requires_a_seller_and_enforces_size() -> None:
         )
         assert oversized.status_code == 422
         assert oversized.json()["code"] == "invalid_photo"
-        pending = client.post(
-            photo, content=b"corrupt", headers={**HEADERS, "Content-Type": "image/png"}
-        )
-        assert pending.status_code == 200
-        assert pending.json()["status"] == "pending"
-        sign_in(client, "bidder")
-        assert client.get(photo).status_code == 404
+        try:
+            pending = client.post(
+                photo, content=b"corrupt", headers={**HEADERS, "Content-Type": "image/png"}
+            )
+            assert pending.status_code == 200
+            assert pending.json()["status"] == "pending"
+            with TestClient(app, base_url="https://testserver") as other:
+                sign_in(other, "bidder")
+                assert other.get(photo).status_code == 404
+        finally:
+            assert client.delete(photo, headers=HEADERS).status_code == 204
 
 
 def test_start_window_uses_the_local_instant_and_preserves_draft() -> None:
