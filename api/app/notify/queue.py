@@ -36,15 +36,21 @@ def notification_insert(
     subject: str,
     recipient: str,
     body: str,
+    html: str | None = None,
     user_id: int | None = None,
     seal_key: Fernet | None = None,
     submission_id: UUID | None = None,
 ) -> Insert:
     payload = {"recipient": recipient}
-    if seal_key is None:
-        payload["body"] = body
-    else:
-        payload["sealed_body"] = seal_key.encrypt(body.encode()).decode()
+    parts = {"body": body}
+    if html is not None:
+        parts["html"] = html
+    if seal_key is not None:
+        parts = {
+            f"sealed_{part}": seal_key.encrypt(value.encode()).decode()
+            for part, value in parts.items()
+        }
+    payload.update(parts)
     if submission_id is not None:
         payload["submission_id"] = str(submission_id)
     return (
@@ -70,6 +76,7 @@ async def enqueue_notification(
     subject: str,
     recipient: str,
     body: str,
+    html: str | None = None,
     user_id: int | None = None,
     seal_key: Fernet | None = None,
     submission_id: UUID | None = None,
@@ -83,6 +90,7 @@ async def enqueue_notification(
             subject=subject,
             recipient=recipient,
             body=body,
+            html=html,
             user_id=user_id,
             seal_key=seal_key,
             submission_id=submission_id,
@@ -176,13 +184,14 @@ async def mark_submitted(engine: AsyncEngine, claim: Claim, scope: str) -> datet
 
 
 def sent_payload() -> ColumnElement[object]:
+    without_sealed = columns.payload.delete_path(["sealed_body"]).delete_path(["sealed_html"])
     return case(
         # Clear plaintext bodies for invitations queued by the previous API too.
         (
             and_(columns.kind == "invite", columns.event_id.like("invite:%")),
-            columns.payload.delete_path(["body"]).delete_path(["sealed_body"]),
+            without_sealed.delete_path(["body"]).delete_path(["html"]),
         ),
-        else_=columns.payload.delete_path(["sealed_body"]),
+        else_=without_sealed,
     )
 
 

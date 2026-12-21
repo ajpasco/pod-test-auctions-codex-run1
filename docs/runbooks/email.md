@@ -60,6 +60,20 @@ seed or restarting the worker leaves a single sink entry. Development and test
 use the checkout's PostgreSQL sink, which reserves one row per notification and
 stores only the subject.
 
+## Recover an unreadable email payload
+
+`email_payload_decryption_failed` means the worker could not open a sealed
+message. The worker keeps the payload for retry after one minute and makes no
+provider request on that attempt. Check that the API and all workers in the
+target environment use the same `SEAL_KEY`. Restore the key used when the
+message was queued from that environment's secret store and restart the affected
+processes. Keep the sealing key stable until the old queue has drained.
+
+Use the notification's `submitted_at` to determine whether a prior delivery
+needs provider evidence. With no submission timestamp, the restored worker can
+send directly. If a submission timestamp exists, follow the provider
+reconciliation steps below for that original attempt.
+
 ## Reconcile an alert
 
 `email_reconciliation_required` identifies an unresolved outcome.

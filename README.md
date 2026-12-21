@@ -137,7 +137,8 @@ using `BACKUP_DB_ROOT_CERT`. Leave `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` uns
   operator command for recording confirmed provider outcomes. [Email runbook](docs/runbooks/email.md)
   Give the API and worker the same high-entropy `SEAL_KEY` within each
   environment, stored separately from database backups. Deploy workers with
-  invite decryption before enabling the API that queues sealed invitations.
+  invite decryption and HTML delivery before enabling the API that queues
+  sealed invitation emails. See [Email delivery and recovery](docs/runbooks/email.md).
   Keep the key stable while sealed messages are pending. Local API and worker
   processes share an automatically created key in a checkout-local ignored file.
 - **Operator backup** uses the production database, a PostgreSQL server CA,

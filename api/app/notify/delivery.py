@@ -11,6 +11,10 @@ from app.notify.queue import Claim, claim_delivery, finish_delivery, mark_submit
 from app.telemetry import log_event, report_error
 
 
+class PayloadDecryptionError(ValueError):
+    pass
+
+
 async def deliver_one(
     engine: AsyncEngine,
     provider: Provider,
@@ -34,7 +38,15 @@ async def deliver_one(
 async def deliver_claim(
     engine: AsyncEngine, provider: Provider, claim: Claim, seal_key: Fernet | None
 ) -> None:
-    message = delivery_message(claim, seal_key)
+    try:
+        message = delivery_message(claim, seal_key)
+    except PayloadDecryptionError:
+        if await finish_delivery(
+            engine, claim, "pending" if claim.submitted_at is None else "reconcile"
+        ):
+            log_event("email_payload_decryption_failed")
+            report_error("email_payload_decryption_failed")
+        return
     if message is None:
         await record_outcome(engine, claim, DeliveryResult("unknown"))
         return
@@ -54,15 +66,8 @@ async def deliver_claim(
 def delivery_message(claim: Claim, seal_key: Fernet | None) -> Delivery | None:
     if isinstance(claim.payload, dict):
         recipient = claim.payload.get("recipient")
-        body = claim.payload.get("body")
-        if "sealed_body" in claim.payload:
-            sealed = claim.payload["sealed_body"]
-            if seal_key is None or not isinstance(sealed, str):
-                return None
-            try:
-                body = seal_key.decrypt(sealed.encode()).decode()
-            except InvalidToken, UnicodeDecodeError:
-                return None
+        body = message_part(claim.payload, "body", seal_key)
+        html = message_part(claim.payload, "html", seal_key)
         if isinstance(recipient, str) and recipient and isinstance(body, str) and body:
             return Delivery(
                 claim.notification_id,
@@ -72,8 +77,22 @@ def delivery_message(claim: Claim, seal_key: Fernet | None) -> Delivery | None:
                 body,
                 claim.submitted_at,
                 claim.submission_scope,
+                html=html if isinstance(html, str) else None,
             )
     return None
+
+
+def message_part(payload: dict[str, object], part: str, seal_key: Fernet | None) -> object:
+    sealed_part = f"sealed_{part}"
+    if sealed_part not in payload:
+        return payload.get(part)
+    sealed = payload[sealed_part]
+    if seal_key is None or not isinstance(sealed, str):
+        raise PayloadDecryptionError
+    try:
+        return seal_key.decrypt(sealed.encode()).decode()
+    except (InvalidToken, UnicodeDecodeError) as error:
+        raise PayloadDecryptionError from error
 
 
 async def record_outcome(engine: AsyncEngine, claim: Claim, result: DeliveryResult) -> None:

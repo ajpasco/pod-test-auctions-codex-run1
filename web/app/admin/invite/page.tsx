@@ -11,8 +11,12 @@ export default async function AdminInvitePage() {
   return (
     <main>
       <section className="page" aria-label="Invite a user">
-        <AccountBar signedIn canInvite={account !== "unavailable"} />
-        {account === "unavailable" ? <CatalogRetry accountOnly /> : <InviteForm />}
+        {account === "unavailable" ? (
+          <>
+            <AccountBar signedIn />
+            <CatalogRetry accountOnly />
+          </>
+        ) : <InviteForm />}
       </section>
     </main>
   );

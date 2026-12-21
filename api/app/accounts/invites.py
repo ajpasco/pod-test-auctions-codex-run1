@@ -76,6 +76,7 @@ async def issue_invite(
     )
     invite = result.mappings().one()
     connection = await db.connection()
+    body, html = invite_message(origin, token, email)
     await enqueue_notification(
         connection,
         event_id=f"invite:{invite.id}",
@@ -83,7 +84,8 @@ async def issue_invite(
         kind="invite",
         subject=SUBJECT,
         recipient=email,
-        body=invite_message(origin, token),
+        body=body,
+        html=html,
         seal_key=seal_key,
         submission_id=submission_id,
     )

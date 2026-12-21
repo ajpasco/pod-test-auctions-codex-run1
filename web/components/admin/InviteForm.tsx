@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiRequestError, createInvite, retryMessage } from "../../lib/api";
+import { AccountBar } from "../auth/AccountBar";
 
 const limitMessage = "Invite limit reached. Try again tomorrow.";
 
@@ -14,17 +16,18 @@ export function InviteForm() {
   const running = useRef(false);
   const submission = useRef<{ address: string; id: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const confirmation = useRef<HTMLHeadingElement>(null);
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  const limited = error === limitMessage;
 
   useEffect(() => {
-    if (sentTo) confirmation.current?.focus();
-  }, [sentTo]);
+    if (sentTo || limited) resultHeading.current?.focus();
+  }, [sentTo, limited]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (running.current || !input.current) return;
 
-    const address = email.trim();
+    const address = email.trim().toLowerCase();
     setError(undefined);
     setFieldError(undefined);
     if (!address || input.current.validity.typeMismatch || address.length > 254) {
@@ -59,51 +62,60 @@ export function InviteForm() {
     }
   }
 
-  if (sentTo) {
-    return (
-      <div className="panel">
-        <h1 ref={confirmation} tabIndex={-1}>Invite sent</h1>
-        <p className="note good">{sentTo} can use the invite once in the next seven days.</p>
-        <div className="actions">
-          <button type="button" onClick={() => {
-            setEmail("");
-            setSentTo(undefined);
-          }}>Send another invitation</button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="panel">
-      <h1>{error === limitMessage ? "Daily invite limit reached" : "Invite a user"}</h1>
-      {error && <p className="note warn" role="alert">{error}</p>}
-      <form method="post" noValidate onSubmit={submit} aria-busy={pending}>
-        <div className="field">
-          <label htmlFor="invite-email">Email</label>
-          <input
-            ref={input}
-            id="invite-email"
-            name="email"
-            type="email"
-            autoComplete="off"
-            maxLength={254}
-            required
-            readOnly={pending}
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            aria-invalid={!!fieldError}
-            aria-describedby={fieldError ? "invite-email-error invite-email-hint" : "invite-email-hint"}
-          />
-          {fieldError && <small className="error" role="alert" id="invite-email-error">{fieldError}</small>}
-          <small id="invite-email-hint">Use an email address up to 254 characters.</small>
+    <>
+      <AccountBar signedIn canInvite onInvite={limited ? () => setError(undefined) : undefined} />
+      {sentTo ? (
+        <div className="panel">
+          <h1 ref={resultHeading} tabIndex={-1}>Invite sent</h1>
+          <p className="note good">{sentTo} can use the invite once in the next seven days.</p>
+          <div className="actions">
+            <button type="button" onClick={() => {
+              setEmail("");
+              setSentTo(undefined);
+            }}>Send another invitation</button>
+          </div>
         </div>
-        <div className="actions">
-          <button className={pending ? "primary pending" : "primary"} type="submit" disabled={pending}>
-            {pending ? "Sending invitation…" : "Send invitation"}
-          </button>
+      ) : limited ? (
+        <div className="panel">
+          <h1 ref={resultHeading} tabIndex={-1}>Daily invite limit reached</h1>
+          <p className="note warn" role="alert">{limitMessage}</p>
+          <div className="actions">
+            <Link href="/admin" className="button">Return to admin</Link>
+          </div>
         </div>
-      </form>
-    </div>
+      ) : (
+        <div className="panel">
+          <h1>Invite a user</h1>
+          {error && <p className="note warn" role="alert">{error}</p>}
+          <form method="post" noValidate onSubmit={submit} aria-busy={pending}>
+            <div className="field">
+              <label htmlFor="invite-email">Email</label>
+              <input
+                ref={input}
+                id="invite-email"
+                name="email"
+                type="email"
+                autoComplete="off"
+                maxLength={254}
+                required
+                readOnly={pending}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                aria-invalid={!!fieldError}
+                aria-describedby={fieldError ? "invite-email-error invite-email-hint" : "invite-email-hint"}
+              />
+              {fieldError && <small className="error" role="alert" id="invite-email-error">{fieldError}</small>}
+              <small id="invite-email-hint">Use an email address up to 254 characters.</small>
+            </div>
+            <div className="actions">
+              <button className={pending ? "primary pending" : "primary"} type="submit" disabled={pending}>
+                {pending ? "Sending invitation…" : "Send invitation"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </>
   );
 }
