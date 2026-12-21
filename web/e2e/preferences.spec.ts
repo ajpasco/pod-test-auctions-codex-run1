@@ -94,3 +94,69 @@ test("the private settings proxy returns the account header required for a save"
   await expect(saved).toBeOK();
   expect(await saved.json()).toEqual(choices);
 });
+
+test("native form submission keeps private choices out of the URL", async ({ browser, page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-bidder@lotline.invalid");
+  await page.getByLabel("Password").fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/browse$/);
+
+  const context = await browser.newContext({
+    javaScriptEnabled: false,
+    storageState: await page.context().storageState(),
+  });
+  try {
+    const settings = await context.newPage();
+    const url = new URL("/settings", page.url());
+    await settings.goto(url.href);
+    await settings.getByRole("checkbox", { name: "Outbid" }).check();
+    const submitted = settings.waitForRequest((request) => request.isNavigationRequest());
+    await settings.getByRole("button", { name: "Save preferences" }).click();
+    const request = await submitted;
+    expect(new URL(request.url()).search).toBe("");
+    expect(request.postData()).toBeNull();
+  } finally {
+    await context.close();
+  }
+});
+
+test("signing back into an expired session preserves the open draft", async ({ page, context }) => {
+  const signIn = async (tab: typeof page) => {
+    await tab.getByLabel("Email").fill("demo-bidder@lotline.invalid");
+    await tab.getByLabel("Password").fill("Lotline sample account 2026");
+    await tab.getByRole("button", { name: "Sign in" }).click();
+    await expect(tab).toHaveURL(/\/browse$/);
+  };
+
+  await page.goto("/sign-in");
+  await signIn(page);
+  await page.goto("/settings");
+  const lost = page.getByRole("checkbox", { name: "Lost", exact: true });
+  const initial = await lost.isChecked();
+  await lost.setChecked(!initial);
+  const other = await context.newPage();
+  await other.goto("/settings");
+  await other.getByRole("button", { name: "Sign out" }).click();
+  await expect(other).toHaveURL(/\/browse$/);
+
+  const save = page.getByRole("button", { name: "Save preferences" });
+  const form = page.getByRole("form", { name: "Email preferences" });
+  await save.click();
+  await expect(form.getByRole("alert")).toContainText("Your session expired.");
+  await expect(lost).toBeChecked({ checked: !initial });
+
+  const opened = page.waitForEvent("popup");
+  await form.getByRole("link", { name: "Sign in again (opens in a new tab)", exact: true }).click();
+  const signInTab = await opened;
+  await signIn(signInTab);
+  await signInTab.close();
+  await expect(lost).toBeChecked({ checked: !initial });
+  await save.click();
+  await expect(page.getByRole("heading", { name: "Preferences saved" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to settings" }).click();
+  await expect(lost).toBeChecked({ checked: !initial });
+  await lost.setChecked(initial);
+  await save.click();
+  await expect(page.getByRole("heading", { name: "Preferences saved" })).toBeVisible();
+});
