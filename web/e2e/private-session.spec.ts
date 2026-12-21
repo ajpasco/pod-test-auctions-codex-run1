@@ -22,14 +22,30 @@ test("open Settings and Audit hide private content until the current session is 
     await expect(privateContent).toBeVisible();
 
     let checking = false;
+    let releaseOld!: () => void;
+    const oldCheckPending = new Promise<void>((resolve) => { releaseOld = resolve; });
+    let oldCheckCaptured = false;
+    let oldCheckDelivered = false;
+    let holdOldCheck = true;
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
     await page.route("**/api/account", async (route) => {
+      if (holdOldCheck) {
+        holdOldCheck = false;
+        const response = await route.fetch();
+        oldCheckCaptured = response.ok();
+        await oldCheckPending;
+        await route.fulfill({ response });
+        oldCheckDelivered = true;
+        return;
+      }
       checking = true;
       await pending;
       await route.continue();
     });
     try {
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect.soft.poll(() => oldCheckCaptured, { timeout: 2_000 }).toBe(true);
       await other.bringToFront();
       await signIn(other, "bidder");
       await page.bringToFront();
@@ -41,8 +57,15 @@ test("open Settings and Audit hide private content until the current session is 
       if (exposed) {
         await page.screenshot({ path: `../.pod/screenshots/BUG-145/before-${name}.png` });
       }
+      if (!exposed) {
+        await page.screenshot({ path: `../.pod/screenshots/BUG-145/pending-${name}.png` });
+      }
+      releaseOld();
+      await expect.soft.poll(() => oldCheckDelivered, { timeout: 2_000 }).toBe(true);
+      await expect.soft(privateContent, `${name} stays hidden after the old account responds`).toBeHidden();
       expect.soft(exposed, `${name} shows admin content before revalidation`).toBe(false);
     } finally {
+      releaseOld();
       release();
       await page.unrouteAll({ behavior: "wait" });
     }
@@ -54,6 +77,14 @@ test("open Settings and Audit hide private content until the current session is 
     await other.bringToFront();
     await signIn(other, "admin");
     await page.bringToFront();
+    await expect(privateContent).toBeVisible();
+
+    await page.route("**/api/account", (route) => route.fulfill({ status: 503 }));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+    await expect(privateContent).toBeHidden();
+    await page.unrouteAll({ behavior: "wait" });
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
     await expect(privateContent).toBeVisible();
   }
 });
