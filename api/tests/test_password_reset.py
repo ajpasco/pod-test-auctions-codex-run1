@@ -2,11 +2,13 @@ import asyncio
 import subprocess
 import sys
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import timedelta
 from uuid import uuid4
 
 import psycopg
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection, text
 from test_downgrade_to_base import scratch_database as scratch_database
@@ -22,13 +24,15 @@ SIGN_IN = "/auth/sign-in"
 NEW_CREDENTIAL = "A new sample password"
 
 
-def issue_requests() -> None:
+def issue_requests(seal_key: Fernet | None = None) -> None:
     from app.accounts.password_reset import issue_pending_resets
     from app.db.engine import make_engine
     from app.settings import load_settings
 
     async def run() -> None:
         settings = load_settings("worker")
+        if seal_key is not None:
+            settings = replace(settings, seal_key=seal_key)
         engine = make_engine(settings.database_connect_args)
         try:
             await issue_pending_resets(engine, settings)
@@ -207,7 +211,7 @@ def test_reset_queue_has_shared_capacity(db: Connection, monkeypatch: pytest.Mon
         assert len(queued(db, form["email"])) == 1
 
 
-def test_unreadable_reset_is_removed_and_reported(
+def test_unreadable_reset_is_quarantined_reported_and_expires(
     db: Connection, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app import telemetry
@@ -228,9 +232,51 @@ def test_unreadable_reset_is_removed_and_reported(
         )
         issue_requests()
         assert len(queued(db, form["email"])) == 1
+        assert (
+            db.scalar(text("SELECT count(*) FROM password_reset_requests WHERE retry_at > now()"))
+            == 1
+        )
+        db.execute(text("UPDATE password_reset_requests SET created_at = now() - interval '1 hour'"))
+        db.commit()
+        issue_requests()
         assert db.scalar(text("SELECT count(*) FROM password_reset_requests")) == 0
         assert '{"event": "password_reset_request_unreadable"}' in caplog.messages
         assert events == ["password_reset_request_unreadable"]
+
+
+def test_reset_worker_recovers_after_restoring_sealing_key(
+    db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.accounts import password_reset
+
+    monkeypatch.setattr(password_reset, "MAX_PENDING_RESETS", 1)
+    first = invitation(db)
+    later = invitation(db)
+    with TestClient(app) as client:
+        for form in (first, later):
+            assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        assert (
+            client.post(REQUEST, json={"email": first["email"]}, headers=HEADERS).status_code == 204
+        )
+        issue_requests(Fernet(Fernet.generate_key()))
+        assert queued(db, first["email"]) == []
+
+        assert (
+            client.post(REQUEST, json={"email": later["email"]}, headers=HEADERS).status_code == 204
+        )
+        issue_requests()
+        assert len(queued(db, later["email"])) == 1
+        assert queued(db, first["email"]) == []
+
+        db.execute(text("UPDATE password_reset_requests SET retry_at = now()"))
+        db.commit()
+        issue_requests()
+        issue_requests()
+        [message] = queued(db, first["email"])
+        assert (
+            client.post(CHECK, json={"token": link_token(message)}, headers=HEADERS).status_code
+            == 204
+        )
 
 
 def test_reset_intake_limits_database_access_before_checkout(
@@ -282,8 +328,16 @@ def test_downgrade_refuses_pending_password_resets(scratch_database: psycopg.Con
     assert result.returncode != 0
     assert "Cannot downgrade with pending password reset requests" in result.stderr
     assert db.execute("SELECT * FROM password_reset_requests").fetchall() == [request]
-    assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0007",)
+    assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0008",)
 
+    issue_requests()
+    result = subprocess.run(settings_args, capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert "Cannot downgrade with pending password reset requests" in result.stderr
+    assert db.execute(
+        "SELECT count(*) FROM password_reset_requests WHERE retry_at > now()"
+    ).fetchone() == (1,)
+    db.execute("UPDATE password_reset_requests SET created_at = now() - interval '1 hour'")
     issue_requests()
     assert db.execute("SELECT * FROM password_reset_requests").fetchall() == []
     subprocess.run(settings_args, capture_output=True, text=True, check=True)
