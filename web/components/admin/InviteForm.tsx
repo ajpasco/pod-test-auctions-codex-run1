@@ -64,8 +64,8 @@ export function InviteForm() {
 
   return (
     <>
-      <AccountBar signedIn canInvite onInvite={limited ? () => setError(undefined) : undefined} />
-      {sentTo ? (
+      <AccountBar signedIn showAdmin canInvite onInvite={limited ? () => setError(undefined) : undefined} />
+      {sentTo && (
         <div className="panel">
           <h1 ref={resultHeading} tabIndex={-1}>Invite sent</h1>
           <p className="note good">{sentTo} can use the invite once in the next seven days.</p>
@@ -76,7 +76,8 @@ export function InviteForm() {
             }}>Send another invitation</button>
           </div>
         </div>
-      ) : limited ? (
+      )}
+      {limited && (
         <div className="panel">
           <h1 ref={resultHeading} tabIndex={-1}>Daily invite limit reached</h1>
           <p className="note warn" role="alert">{limitMessage}</p>
@@ -84,10 +85,11 @@ export function InviteForm() {
             <Link href="/admin" className="button">Return to admin</Link>
           </div>
         </div>
-      ) : (
-        <div className="panel">
+      )}
+      {!sentTo && (
+        <div className="panel" hidden={limited}>
           <h1>Invite a user</h1>
-          {error && <p className="note warn" role="alert">{error}</p>}
+          {error && !limited && <p className="note warn" role="alert">{error}</p>}
           <form method="post" noValidate onSubmit={submit} aria-busy={pending}>
             <div className="field">
               <label htmlFor="invite-email">Email</label>

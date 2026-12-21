@@ -80,3 +80,57 @@ test("retry after a lost response reuses the confirmed invitation", async ({ pag
   expect(submissions[0]).toMatch(/^[\da-f-]{36}$/);
   expect(submissions[1]).toBe(submissions[0]);
 });
+
+test("an admin can reopen the limited form or return to the admin landing", async ({ page }) => {
+  await signIn(page, "admin");
+  await page.route("**/api/admin/invites", (route) => route.fulfill({
+    status: 429,
+    json: { code: "invite_limit_reached", field: null },
+  }));
+  await page.goto("/admin/invite");
+  const email = page.getByLabel("Email");
+  const submit = page.getByRole("button", { name: "Send invitation" });
+  const navigation = page.getByRole("navigation", { name: "Marketplace", exact: true });
+  const limitHeading = page.getByRole("heading", { name: "Daily invite limit reached" });
+
+  await email.fill("limit@example.com");
+  await submit.click();
+  await expect(limitHeading).toBeFocused();
+  await expect(email).toBeHidden();
+  await navigation.getByRole("link", { name: "Invite a user" }).click();
+  await expect(email).toBeVisible();
+  await expect(email).toHaveValue("limit@example.com");
+  await submit.click();
+  await page.getByRole("link", { name: "Return to admin" }).click();
+  await expect(page.getByRole("heading", { name: "Marketplace admin" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Invite a user" }).click();
+  await navigation.getByRole("link", { name: "Admin", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Marketplace admin" })).toBeVisible();
+});
+
+test("editing only the address case preserves the submission ID", async ({ page }) => {
+  await signIn(page, "admin");
+  const submissions: string[] = [];
+  await page.route("**/api/admin/invites", async (route) => {
+    submissions.push(route.request().postDataJSON().submission_id);
+    if (submissions.length === 1) {
+      await route.abort();
+    } else {
+      await route.continue();
+    }
+  });
+  await page.goto("/admin/invite");
+  const recipient = `case-retry-${crypto.randomUUID()}@example.com`;
+  const email = page.getByLabel("Email");
+  const submit = page.getByRole("button", { name: "Send invitation" });
+  await email.fill(recipient);
+  await submit.click();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+  await email.fill(recipient.toUpperCase());
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "Invite sent" })).toBeVisible();
+  expect(submissions).toHaveLength(2);
+  expect(submissions[0]).toMatch(/^[\da-f-]{36}$/);
+  expect(submissions[1]).toBe(submissions[0]);
+});
