@@ -3,11 +3,17 @@ import type { PublicLotCard } from "../../lib/api";
 import { formatUsd } from "../../lib/format";
 import { signInForLot } from "../../lib/session";
 import { LocalTime } from "../LocalTime";
+import { Heart, WatchButton } from "../watch/WatchButton";
 import { LotLink } from "../lots/LotLink";
 import { LotCountdown } from "./CatalogClock";
 import { LotPhoto } from "./LotPhoto";
 
-export function LotCard({ lot, guestWatch }: { lot: PublicLotCard; guestWatch: boolean }) {
+export function LotCard({ lot, guestWatch = false, accountId, watched = false }: {
+  lot: PublicLotCard;
+  guestWatch?: boolean;
+  accountId?: number;
+  watched?: boolean;
+}) {
   const status = { scheduled: "Scheduled", sold: "Sold", unsold: "Unsold", cancelled: "Cancelled" } as const;
   const label = lot.status === "live" ? undefined : status[lot.status];
   return (
@@ -17,10 +23,11 @@ export function LotCard({ lot, guestWatch }: { lot: PublicLotCard; guestWatch: b
         {guestWatch && (
           <Link className="button watch icon-button" href={signInForLot(String(lot.auction_id), "watch")}
             aria-label={`Sign in to watch ${lot.title}`} prefetch={false}>
-            <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M20.8 8.7c0 4.1-8.8 9.6-8.8 9.6s-8.8-5.5-8.8-9.6c0-4.1 5.2-6.5 8.8-2.1 3.6-4.4 8.8-2 8.8 2.1Z" />
-            </svg>
+            <Heart />
           </Link>
+        )}
+        {accountId !== undefined && (
+          <WatchButton accountId={accountId} id={lot.auction_id} title={lot.title} watched={watched} />
         )}
         {label ? <span className="countdown">{label}</span> : <LotCountdown end={lot.effective_end_at} />}
       </div>

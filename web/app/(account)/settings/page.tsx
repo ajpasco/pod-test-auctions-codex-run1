@@ -7,7 +7,7 @@ import { featureMenu } from "../../../lib/features";
 import { currentSession } from "../../../lib/session";
 import { SettingsHeader } from "./SettingsHeader";
 
-const settingsNavigation = ["/browse", "/my-bids", "/watchlist", "/verify", "/my-listings", "/sell", "/settings"];
+const settingsNavigation = ["/browse", "/my-bids", "/verify", "/my-listings", "/sell", "/settings"];
 
 async function loadSettings(session: string) {
   const { apiUrl } = webSettings();

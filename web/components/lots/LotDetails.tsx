@@ -9,6 +9,8 @@ import { AccountBar } from "../auth/AccountBar";
 import { SellFromAuction } from "../auth/ConfirmationAuctionLinks";
 import { CatalogClock, LotCountdown } from "../catalog/CatalogClock";
 import { LocalTime } from "../LocalTime";
+import { currentWatchlist } from "../watch/read";
+import { WatchButton, WatchSync } from "../watch/WatchButton";
 import { LotDialog } from "./LotDialog";
 import { LotGallery } from "./LotGallery";
 import { LotRetry } from "./LotRetry";
@@ -43,7 +45,7 @@ export async function LotDetails({ params, searchParams, overlay = false }: LotP
   const showConfirmation = !overlay && intent === "bid" && unconfirmed;
   const confirmationTitle = "Confirm your email to bid";
   const header = (
-    <AccountBar signedIn={account === "failed" ? null : account !== null}
+    <AccountBar signedIn={account === "failed" ? null : account !== null} showWatchlist={!showConfirmation}
       confirmationDisplayName={showConfirmation ? showConfirmation.display_name : undefined}
       sellLink={showConfirmation && <SellFromAuction lotId={id} bidIntent navigation />}
     />
@@ -72,13 +74,14 @@ export async function LotDetails({ params, searchParams, overlay = false }: LotP
     <main>
       <section className={`page ${styles.direct}`} aria-label={showConfirmation ? confirmationTitle : "Lot details"}>
         {header}
+        {account && account !== "failed" && <WatchSync />}
         <div className="panel">{content}</div>
       </section>
     </main>
   );
 }
 
-function LotContent({ lot, live, account, intent, id, overlay, header }: {
+async function LotContent({ lot, live, account, intent, id, overlay, header }: {
   lot: NonNullable<Awaited<ReturnType<typeof readPublicLot>>>;
   live: boolean;
   account: Awaited<ReturnType<typeof currentAccount>> | "failed";
@@ -87,6 +90,8 @@ function LotContent({ lot, live, account, intent, id, overlay, header }: {
   overlay: boolean;
   header: ReactNode;
 }) {
+  const watchlist = account && account !== "failed"
+    ? await currentWatchlist().catch(() => "failed" as const) : null;
   const status = lot.status;
   const priceLabel = status === "sold" ? "Sold for"
     : status === "cancelled" ? "Price at cancellation"
@@ -107,6 +112,13 @@ function LotContent({ lot, live, account, intent, id, overlay, header }: {
           {" · Lot "}{id}{" · "}{lot.category}
         </p>
         <h1>{lot.title}</h1>
+        {account && account !== "failed" && watchlist && watchlist !== "failed" && (
+          <div className="actions">
+            <WatchButton accountId={account.id} id={lot.auction_id} title={lot.title}
+              watched={watchlist.items.some((item) => item.auction_id === lot.auction_id)} />
+          </div>
+        )}
+        {watchlist === "failed" && <LotRetry account />}
         <p className="muted">{priceLabel}</p>
         <p className="money">{formatUsd(lot.price_cents)}</p>
         <p>{lot.bid_count} {lot.bid_count === 1 ? "bid" : "bids"}</p>

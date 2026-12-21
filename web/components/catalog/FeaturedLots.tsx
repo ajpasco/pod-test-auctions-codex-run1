@@ -3,6 +3,8 @@
 import { useState } from "react";
 import type { PublicLotCard } from "../../lib/api";
 import { formatUsd } from "../../lib/format";
+import type { WatchViewer } from "../watch/read";
+import { WatchButton } from "../watch/WatchButton";
 import { LotLink } from "../lots/LotLink";
 import { LotCountdown } from "./CatalogClock";
 import { LotPhoto } from "./LotPhoto";
@@ -13,7 +15,7 @@ const widePhoto = new Map([
   ["/design/placeholders/eames.svg", "/design/placeholders/eames-wide.svg"],
 ]);
 
-export function FeaturedLots({ lots }: { lots: PublicLotCard[] }) {
+export function FeaturedLots({ lots, watcher }: { lots: PublicLotCard[]; watcher?: WatchViewer }) {
   const [activeId, setActiveId] = useState(lots[0]?.auction_id);
   const index = Math.max(0, lots.findIndex((lot) => lot.auction_id === activeId));
   const lot = lots[index];
@@ -32,6 +34,8 @@ export function FeaturedLots({ lots }: { lots: PublicLotCard[] }) {
         </div>
         <div className="actions">
           <LotLink id={lot.auction_id} className="button primary">View auction</LotLink>
+          {watcher && <WatchButton key={lot.auction_id} accountId={watcher.accountId} id={lot.auction_id}
+            title={lot.title} watched={watcher.watched.includes(lot.auction_id)} />}
           {lots.length > 1 && (
             <div className="actions feature-arrows">
               {([-1, 1] as const).map((step) => (

@@ -3,6 +3,8 @@ import { browseListings, type CatalogQuery } from "../../lib/api";
 import { webSettings } from "../../lib/env";
 import { formatUsd } from "../../lib/format";
 import { currentAccount } from "../../lib/session";
+import { WatchSync } from "../watch/WatchButton";
+import { currentWatchlist } from "../watch/read";
 import { SignOutButton } from "../auth/SignOutButton";
 import { CatalogClock } from "./CatalogClock";
 import { CatalogControls } from "./CatalogControls";
@@ -45,6 +47,10 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
     currentAccount().catch(() => "unavailable" as const),
   ]);
   const viewer = account === "unavailable" ? null : account;
+  const watchlist = viewer ? await currentWatchlist().catch(() => "unavailable" as const) : null;
+  const watcher = viewer && watchlist && watchlist !== "unavailable"
+    ? { accountId: viewer.id, watched: watchlist.items.map((lot) => lot.auction_id) } : undefined;
+
   const isSearch = !invalid && Boolean(query.query || query.category ||
     typeof query.min_price_cents === "number" || typeof query.max_price_cents === "number");
   const heading = catalogHeading(filters.view, query, isSearch);
@@ -62,6 +68,7 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
             account={{
               signedIn: account === "unavailable" ? null : viewer !== null,
               canInvite: viewer?.is_admin,
+              showWatchlist: true,
               catalogPage: page,
               catalogDisplayName: viewer?.display_name,
             }}
@@ -71,7 +78,8 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
             heading={data ? (page > 1 ? `${heading} · Page ${page}` : heading) : undefined}
             beforeHeading={<>
               {data && account === "unavailable" && <CatalogRetry accountOnly />}
-              {featured.length > 0 && <FeaturedLots lots={featured} />}
+              {watchlist === "unavailable" && <CatalogRetry accountOnly />}
+              {featured.length > 0 && <FeaturedLots lots={featured} watcher={watcher} />}
             </>}
           />
           {data ? (
@@ -79,7 +87,8 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
               {data.items.length === 0 ? (
                 <p>No auctions match. Try fewer words or another category.</p>
               ) : (
-                <div className="grid">{data.items.map((lot) => <LotCard key={lot.auction_id} lot={lot} guestWatch={guestWatch} />)}</div>
+                <div className="grid">{data.items.map((lot) => <LotCard key={lot.auction_id} lot={lot} guestWatch={guestWatch}
+                  accountId={watcher?.accountId} watched={watcher?.watched.includes(lot.auction_id)} />)}</div>
               )}
               {(page > 1 || data.has_more) && (
                 <CatalogNavigation className="actions pagination" label="Catalog pages" links={[
@@ -90,7 +99,7 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
             </>
           ) : <CatalogRetry />}
         </Clock>
-        {viewer && <footer className="actions"><SignOutButton /></footer>}
+        {viewer && <><WatchSync /><footer className="actions"><SignOutButton /></footer></>}
       </section>
       {children}
     </main>

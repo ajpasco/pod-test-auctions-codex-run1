@@ -1,4 +1,6 @@
-from sqlalchemy import asc, desc, literal, select
+from typing import Any
+
+from sqlalchemy import Select, asc, desc, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auctions.search import SORT_ORDER, CatalogSearch
@@ -8,35 +10,37 @@ PAGE_SIZE = 24
 FEATURED_SIZE = 3
 
 
+_cover_photo = (
+    select(listing_photos.c.public_key)
+    .where(
+        listing_photos.c.listing_id == listings.c.id,
+        listing_photos.c.status == "ready",
+        listing_photos.c.public_key.is_not(None),
+    )
+    .order_by(listing_photos.c.position)
+    .limit(1)
+    .scalar_subquery()
+)
+
+
+def lot_cards() -> Select[Any]:
+    return select(
+        auctions.c.id.label("auction_id"),
+        listings.c.title,
+        listings.c.category,
+        auctions.c.status,
+        auctions.c.current_price_cents.label("price_cents"),
+        auctions.c.bid_count,
+        auctions.c.starts_at,
+        auctions.c.effective_end_at,
+        _cover_photo.label("photo_url"),
+    ).select_from(auctions.join(listings, auctions.c.listing_id == listings.c.id))
+
+
 async def read_catalog(
     session: AsyncSession, page: int, search: CatalogSearch
 ) -> tuple[list[dict[str, object]], list[dict[str, object]], bool]:
-    cover_photo = (
-        select(listing_photos.c.public_key)
-        .where(
-            listing_photos.c.listing_id == listings.c.id,
-            listing_photos.c.status == "ready",
-            listing_photos.c.public_key.is_not(None),
-        )
-        .order_by(listing_photos.c.position)
-        .limit(1)
-        .scalar_subquery()
-    )
-    matching = (
-        select(
-            auctions.c.id.label("auction_id"),
-            listings.c.title,
-            listings.c.category,
-            auctions.c.status,
-            auctions.c.current_price_cents.label("price_cents"),
-            auctions.c.bid_count,
-            auctions.c.starts_at,
-            auctions.c.effective_end_at,
-            cover_photo.label("photo_url"),
-        )
-        .select_from(auctions.join(listings, auctions.c.listing_id == listings.c.id))
-        .where(*search.conditions())
-    )
+    matching = lot_cards().where(*search.conditions())
     sort_column, descending = SORT_ORDER[search.sort]
     order = desc if descending else asc
     page_rows = (
@@ -51,7 +55,7 @@ async def read_catalog(
 
     featured_rows = (
         matching.add_columns(literal(True).label("featured"), sort_column.label("sort_value"))
-        .where(cover_photo.is_not(None))
+        .where(_cover_photo.is_not(None))
         .order_by(auctions.c.current_price_cents.desc(), auctions.c.id)
         .limit(FEATURED_SIZE)
         .subquery()

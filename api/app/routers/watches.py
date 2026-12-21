@@ -1,9 +1,26 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Header, Request
 from pydantic import BaseModel
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
-from app.routers.listings import PublicLotPage
-from app.routers.stubs import feature_router, unavailable
+from app.auctions.watches import set_watch, watched_lots
+from app.dependencies import CurrentAccount, Database, RuntimeSettings
+from app.errors import ApiError, Problem
+from app.routers.listings import PublicLotCard, PublicLotPage
+from app.routers.sessions import check_csrf
 
-router = feature_router("watchlist")
+router = APIRouter(
+    tags=["watchlist"],
+    responses={401: {"model": Problem}, 422: {"model": Problem}, 503: {"model": Problem}},
+)
+write_responses: dict[int | str, dict[str, type[Problem]]] = {
+    403: {"model": Problem},
+    404: {"model": Problem},
+    409: {"model": Problem},
+}
+WatchAccount = Annotated[str, Header(alias="X-Watch-Account")]
 
 
 class PrivateWatch(BaseModel):
@@ -12,15 +29,65 @@ class PrivateWatch(BaseModel):
 
 
 @router.get("/account/watchlist", operation_id="getWatchlist")
-async def watchlist() -> PublicLotPage:
-    unavailable()
+async def watchlist(account: CurrentAccount, db: Database) -> PublicLotPage:
+    try:
+        items = await watched_lots(db, account.id)
+    except OperationalError, PoolTimeout:
+        raise ApiError(503, "database_unavailable") from None
+    return PublicLotPage(
+        items=[PublicLotCard.model_validate(row) for row in items],
+        featured=[],
+        page=1,
+        has_more=False,
+    )
 
 
-@router.put("/account/watchlist/{auction_id}", operation_id="watchAuction")
-async def watch(auction_id: int) -> PrivateWatch:
-    unavailable()
+async def update_watch(
+    auction_id: int,
+    watching: bool,
+    request: Request,
+    account: CurrentAccount,
+    db: Database,
+    settings: RuntimeSettings,
+    expected_account: WatchAccount,
+) -> PrivateWatch:
+    check_csrf(request, settings)
+    if request.query_params:
+        raise ApiError(422, "invalid_input")
+    if expected_account != str(account.id):
+        raise ApiError(409, "watch_account_changed")
+    try:
+        found = await set_watch(db, account.id, auction_id, watching)
+    except OperationalError, PoolTimeout:
+        raise ApiError(503, "database_unavailable") from None
+    if not found:
+        raise ApiError(404, "not_found")
+    return PrivateWatch(auction_id=auction_id, watching=watching)
 
 
-@router.delete("/account/watchlist/{auction_id}", operation_id="unwatchAuction")
-async def unwatch(auction_id: int) -> PrivateWatch:
-    unavailable()
+@router.put(
+    "/account/watchlist/{auction_id}", operation_id="watchAuction", responses=write_responses
+)
+async def watch(
+    auction_id: int,
+    request: Request,
+    account: CurrentAccount,
+    db: Database,
+    settings: RuntimeSettings,
+    expected_account: WatchAccount,
+) -> PrivateWatch:
+    return await update_watch(auction_id, True, request, account, db, settings, expected_account)
+
+
+@router.delete(
+    "/account/watchlist/{auction_id}", operation_id="unwatchAuction", responses=write_responses
+)
+async def unwatch(
+    auction_id: int,
+    request: Request,
+    account: CurrentAccount,
+    db: Database,
+    settings: RuntimeSettings,
+    expected_account: WatchAccount,
+) -> PrivateWatch:
+    return await update_watch(auction_id, False, request, account, db, settings, expected_account)

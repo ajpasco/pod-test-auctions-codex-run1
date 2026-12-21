@@ -105,6 +105,9 @@ export async function forwardSample(request: Request, segments: string[], origin
 }
 
 const csrfHeader = "x-csrf-protection";
+const watchAccountHeader = "x-watch-account";
+const watchlistPath = "account/watchlist";
+const watchPath = /^account\/watchlist\/[0-9]+$/;
 const settingsAccountHeader = "x-settings-account";
 const browserSessionKey = "lotline:session-change";
 export const sessionCookieName = "__Host-lotline_session";
@@ -260,8 +263,25 @@ export async function readPublicLot(origin: URL, id: string) {
   }
 }
 
+export async function readWatchlist(origin: URL, session: string) {
+  const result = await request(new URL(watchlistPath, origin), {
+    headers: { Cookie: `${sessionCookieName}=${session}` },
+    redirect: "error",
+  });
+  return result.json() as Promise<operations["getWatchlist"]["responses"][200]["content"]["application/json"]>;
+}
+
+export async function setAuctionWatch(id: number, accountId: number, watching: boolean) {
+  const result = await request(`/api/${watchlistPath}/${id}`, {
+    method: watching ? "PUT" : "DELETE",
+    headers: { [csrfHeader]: "1", [watchAccountHeader]: String(accountId) },
+  });
+  return result.json() as Promise<components["schemas"]["PrivateWatch"]>;
+}
+
 export function isSessionRoute(method: string, path: string): boolean {
   return (method === "GET" && (path === "account" || path === "account/settings"))
+    || ((method === "PUT" || method === "DELETE") && watchPath.test(path))
     || (method === "PATCH" && path === "account/settings")
     || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites" || registrationPaths.includes(path)));
 }
@@ -300,8 +320,13 @@ export async function forwardSession(
     if (!expectedAccount) return Response.json({ code: "invalid_input" }, { status: 422 });
     headers.set(settingsAccountHeader, expectedAccount);
   }
+  if (watchPath.test(path)) {
+    const expectedAccount = request.headers.get(watchAccountHeader);
+    if (!expectedAccount) return Response.json({ code: "invalid_input" }, { status: 422 });
+    headers.set(watchAccountHeader, expectedAccount);
+  }
   const url = new URL(path, apiOrigin);
-  if (path === "account/settings") url.search = request.nextUrl.search;
+  if (path === "account/settings" || watchPath.test(path)) url.search = request.nextUrl.search;
   const response = await proxyResponse(url, {
     method: request.method,
     body: hasJsonBody ? await request.text() : undefined,
