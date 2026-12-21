@@ -172,3 +172,28 @@ def test_sort_only_keeps_featured_and_preserves_grid_order(sort: str) -> None:
     assert {lot["auction_id"] for lot in first["items"]}.isdisjoint(
         lot["auction_id"] for lot in second["items"]
     )
+
+
+def test_camera_example_matches_hasselblad_with_category_and_price() -> None:
+    with TestClient(app) as client:
+        response = client.get(
+            "/listings",
+            params={"query": "camera", "category": "Cameras", "max_price_cents": 260_000},
+        )
+
+    assert response.status_code == 200
+    results = response.json()
+    assert results["featured"] == []
+    assert any(
+        item["title"] == "Hasselblad 500C/M" and item["price_cents"] == 242_500
+        for item in results["items"]
+    )
+
+
+@pytest.mark.parametrize("query", ["1000101", "Lot 1000101", "lot #1000101", "Cameras Lot 1000101"])
+def test_search_matches_the_displayed_lot_label(query: str) -> None:
+    with TestClient(app) as client:
+        response = client.get("/listings", params={"query": query})
+
+    assert response.status_code == 200
+    assert [item["auction_id"] for item in response.json()["items"]] == [1_000_101]

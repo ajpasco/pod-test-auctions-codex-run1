@@ -248,3 +248,115 @@ test("expanded filters preserve the submitted draft while results load", async (
   }
   await expect(clear).toBeEnabled();
 });
+
+for (const width of [1280, 390]) {
+  test(`camera search keeps its result and context with filters collapsed at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/browse?query=camera&category=Cameras&maxPrice=2600");
+    const heading = page.getByRole("heading", { name: /Cameras up to \$2,600\.00.*camera/ });
+    const filters = page.getByRole("button", { name: "Filters", exact: true });
+    if (await filters.getAttribute("aria-expanded") === "true") await filters.click();
+    await expect(heading).toBeInViewport();
+    await expect(page.getByLabel("Search lots (optional)")).toBeHidden();
+    const card = page.locator(".catalog-card").filter({ has: page.getByRole("heading", { name: "Hasselblad 500C/M", exact: true }) });
+    await expect(card.getByText("$2,425.00")).toBeInViewport();
+    await expect(page.getByRole("region", { name: "Featured auctions" })).toHaveCount(0);
+
+    const lotLink = card.getByRole("link", { name: "Hasselblad 500C/M", exact: true });
+    await lotLink.click();
+    const dialog = page.getByRole("dialog");
+    const label = (await dialog.getByText(/Lot \d+ · Cameras/).innerText()).match(/Lot \d+/)![0];
+    await page.goto(`/browse?query=${encodeURIComponent(label)}`);
+    await expect(page.locator(".catalog-card")).toHaveCount(1);
+    await expect(card).toBeVisible();
+  });
+
+  test(`closed guest watch action is distinct from opening the lot at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/browse?view=closed");
+    const lot = "Sample Technics turntable";
+    const card = page.locator(".catalog-card").filter({ has: page.getByRole("heading", { name: lot }) });
+    const openLot = card.getByRole("link", { name: lot, exact: true });
+    const lotPath = (await openLot.getAttribute("href"))!;
+    const signIn = card.getByRole("link", { name: `Sign in to watch ${lot}` });
+    await expect(signIn).toBeVisible();
+    expect(await signIn.getAttribute("aria-pressed")).toBeNull();
+    const target = await signIn.boundingBox();
+    expect(target?.width).toBeGreaterThanOrEqual(44);
+    expect(target?.height).toBeGreaterThanOrEqual(44);
+
+    if (width === 390) {
+      await signIn.focus();
+      await page.keyboard.press("Tab");
+      await expect(openLot).toBeFocused();
+      await page.keyboard.press("Shift+Tab");
+      await expect(signIn).toBeFocused();
+      await page.keyboard.press("Enter");
+    } else {
+      await openLot.click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.goto("/browse?view=closed");
+      await signIn.click();
+    }
+    await expect(page).toHaveURL(new RegExp(`/sign-in\\?lot=${lotPath.split("/").at(-1)}&intent=watch$`));
+    await page.getByLabel("Email").fill("demo-bidder@lotline.invalid");
+    await page.getByLabel("Password").fill("Lotline sample account 2026");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(new RegExp(`${lotPath}$`));
+    await expect(page.getByRole("heading", { name: lot })).toBeVisible();
+  });
+}
+
+test("watch sign-in validates the lot return destination", async ({ page }) => {
+  await page.goto("/sign-in?lot=invalid&intent=watch");
+  await page.getByLabel("Email").fill("demo-bidder@lotline.invalid");
+  await page.getByLabel("Password").fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/browse$/);
+});
+
+for (const { name, param, heading, width } of [
+  { name: "Scheduled", param: "view", heading: "Scheduled auctions", width: 390 },
+  { name: "Next page", param: "page", heading: "Live auctions · Page 2", width: 1280 },
+]) {
+  test(`${name} shows loading feedback before the catalog updates`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/browse");
+    const { promise, resolve } = Promise.withResolvers<void>();
+    await page.route((url) => url.pathname === "/browse" && url.searchParams.has(param), async (route) => {
+      await promise;
+      await route.continue();
+    });
+    const link = page.getByRole("link", { name, exact: true });
+    try {
+      await link.click();
+      await expect(page.getByText("Loading auctions…", { exact: true })).toBeInViewport();
+      await expect(page.getByRole("heading", { name: "Live auctions", exact: true })).toBeVisible();
+    } finally {
+      resolve();
+    }
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await expect(page.getByText("Loading auctions…", { exact: true })).toBeHidden();
+  });
+}
+
+test("signed-in Browse keeps the account and active search across pagination and validation", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-bidder@lotline.invalid");
+  await page.getByLabel("Password").fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/browse$/);
+  await page.goto("/browse?query=sample+live+catalog");
+  await expect(page.locator(".catalog-card")).toHaveCount(24);
+  await page.getByRole("link", { name: "Next page" }).click();
+  await expect(page.locator(".catalog-card")).toHaveCount(4);
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Search lots (optional)")).toHaveValue("sample live catalog");
+  await page.getByLabel("Min price (optional)").fill("-1");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page.getByText("Enter a valid USD price", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/page=2$/);
+  await expect(page.locator(".catalog-card")).toHaveCount(4);
+});
