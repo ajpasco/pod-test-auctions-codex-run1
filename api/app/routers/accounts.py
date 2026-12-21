@@ -59,14 +59,6 @@ class PrivateAccount(BaseModel):
     suspended: bool
 
 
-class PrivateSettings(BaseModel):
-    outbid: bool
-    ending_soon: bool
-    lost: bool
-    unsold: bool
-    payment_received: bool
-
-
 @router.post("/auth/register", operation_id="registerAccount")
 async def register(_input: Register) -> PrivateAccount:
     unavailable()
@@ -84,16 +76,6 @@ async def request_password_reset(_input: ResetRequest) -> None:
 
 @router.post("/auth/password-reset/confirm", operation_id="resetPassword", status_code=204)
 async def reset_password(_input: PasswordReset) -> None:
-    unavailable()
-
-
-@router.get("/account/settings", operation_id="getSettings")
-async def settings() -> PrivateSettings:
-    unavailable()
-
-
-@router.patch("/account/settings", operation_id="updateSettings")
-async def update_settings(_input: PrivateSettings) -> PrivateSettings:
     unavailable()
 
 

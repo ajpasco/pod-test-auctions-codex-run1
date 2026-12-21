@@ -95,10 +95,35 @@ export async function forwardSample(request: Request, segments: string[], origin
 }
 
 const csrfHeader = "x-csrf-protection";
+const settingsAccountHeader = "x-settings-account";
 export const sessionCookieName = "__Host-lotline_session";
 export const sessionTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 type Credentials = components["schemas"]["SignIn"];
 export type Account = components["schemas"]["PrivateAccount"];
+export type EmailSettings = components["schemas"]["PrivateSettings"];
+
+export async function readEmailSettings(origin: URL, session: string) {
+  const result = await request(new URL("account/settings", origin), {
+    headers: { Cookie: `${sessionCookieName}=${session}` },
+    redirect: "error",
+  });
+  const expectedAccount = result.headers.get(settingsAccountHeader);
+  if (!expectedAccount) throw new Error(retryMessage);
+  const choices = await result.json() as EmailSettings;
+  return { expectedAccount, choices };
+}
+
+export async function saveEmailSettings(settings: EmailSettings, expectedAccount: string) {
+  await request("/api/account/settings", {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      [csrfHeader]: "1",
+      [settingsAccountHeader]: expectedAccount,
+    },
+    body: JSON.stringify(settings),
+  });
+}
 
 export async function signIn(credentials: Credentials) {
   await request("/api/auth/sign-in", {
@@ -145,7 +170,8 @@ export async function readPublicLot(origin: URL, id: string) {
 }
 
 export function isSessionRoute(method: string, path: string): boolean {
-  return (method === "GET" && path === "account")
+  return (method === "GET" && (path === "account" || path === "account/settings"))
+    || (method === "PATCH" && path === "account/settings")
     || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites"));
 }
 
@@ -162,8 +188,8 @@ export async function forwardSession(
     headers.set("cookie", `${sessionCookieName}=${token}`);
   }
 
-  const hasJsonBody = path === "auth/sign-in" || path === "admin/invites";
-  if (request.method === "POST") {
+  const hasJsonBody = path === "auth/sign-in" || path === "admin/invites" || request.method === "PATCH";
+  if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     const fetchSite = request.headers.get("sec-fetch-site");
     if (origin !== webOrigin || (fetchSite && fetchSite !== "same-origin") || request.headers.get(csrfHeader) !== "1") {
@@ -178,11 +204,18 @@ export async function forwardSession(
       headers.set("content-type", "application/json");
     }
   }
-  const response = await proxyResponse(new URL(path, apiOrigin), {
+  if (request.method === "PATCH") {
+    const expectedAccount = request.headers.get(settingsAccountHeader);
+    if (!expectedAccount) return Response.json({ code: "invalid_input" }, { status: 422 });
+    headers.set(settingsAccountHeader, expectedAccount);
+  }
+  const url = new URL(path, apiOrigin);
+  if (path === "account/settings") url.search = request.nextUrl.search;
+  const response = await proxyResponse(url, {
     method: request.method,
     body: hasJsonBody ? await request.text() : undefined,
     headers,
-  });
+  }, path === "account/settings" && request.method === "GET" ? [settingsAccountHeader] : []);
   const setCookie = response.headers.get("set-cookie");
   if (cookieName !== sessionCookieName && setCookie?.startsWith(`${sessionCookieName}=`)) {
     response.headers.set("set-cookie", cookieName + setCookie.slice(sessionCookieName.length));
@@ -190,7 +223,7 @@ export async function forwardSession(
   return response;
 }
 
-async function proxyResponse(url: URL, options: RequestInit) {
+async function proxyResponse(url: URL, options: RequestInit, additionalHeaders: string[] = []) {
   const next = await fetch(url, {
     ...options,
     redirect: "error",
@@ -198,7 +231,7 @@ async function proxyResponse(url: URL, options: RequestInit) {
     signal: AbortSignal.timeout(10_000),
   });
   const responseHeaders = new Headers({ "Cache-Control": "no-store" });
-  for (const name of ["content-type", "x-request-id", "set-cookie"]) {
+  for (const name of ["content-type", "x-request-id", "set-cookie", ...additionalHeaders]) {
     const value = next.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }

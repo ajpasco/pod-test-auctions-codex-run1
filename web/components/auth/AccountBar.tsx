@@ -18,6 +18,8 @@ export function AccountBar({ signedIn, catalogPage, adminInitials, canInvite = f
         <>
           <Link href="/browse" aria-current={catalogPage === 1 ? "page" : undefined}>Browse</Link>
           {verificationEnabled && <Link href="/verify">Verify a bid</Link>}
+          {/* Load private settings through a fresh document request. */}
+          {signedIn && <a href="/settings">Account settings</a>}
         </>
       )}
       {canInvite && <Link href="/admin/invite" onNavigate={onInvite && ((event) => {

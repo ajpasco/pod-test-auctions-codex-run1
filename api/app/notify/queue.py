@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.db.domain import notifications
+from app.notify.preferences import delivery_eligible
 
 LEASE = text("interval '30 seconds'")
 RETRY_DELAY = text("interval '1 minute'")
@@ -81,7 +82,9 @@ async def enqueue_notification(
     seal_key: Fernet | None = None,
     submission_id: UUID | None = None,
 ) -> int | None:
-    """Write to the caller's transaction. Return None for a previously queued event."""
+    """Write eligible mail in the caller's transaction. Skip opt-outs and duplicate events."""
+    if not await delivery_eligible(db, kind, user_id):
+        return None
     identifier: int | None = await db.scalar(
         notification_insert(
             event_id=event_id,

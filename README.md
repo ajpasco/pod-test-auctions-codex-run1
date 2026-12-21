@@ -62,6 +62,10 @@ Use the documented loopback address during development so the browser accepts
 the Secure session cookie. Each local web port has its own session. Sign in
 again if your browser still has a session from before this change.
 
+To try email preferences, sign in as the sample seller and open **Account
+settings**. A fresh seed has Outbid and Ending within an hour turned off for
+the seller. Change a choice, save, then return to settings to see it persisted.
+
 To try invitations, sign in with the sample admin from Browse and choose
 **Invite a user**. Send to a sample address such as `jordan@example.com`.
 With the local worker running, `bin/sent-messages` shows the invitation email
