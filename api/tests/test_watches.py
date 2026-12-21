@@ -110,3 +110,23 @@ def test_watchlist_reconciliation_refuses_a_changed_account() -> None:
         other_account = client.get("/account/watchlist", headers={"X-Watch-Account": str(BUYER)})
         assert other_account.status_code == 409
         assert other_account.json()["code"] == "watch_account_changed"
+
+
+def test_watch_operation_replay_does_not_undo_a_newer_confirmed_write() -> None:
+    from uuid import uuid4
+
+    path = f"/account/watchlist/{SOLD}"
+    with TestClient(app, base_url=ORIGIN) as client:
+        headers = sign_in(client, "seller", SELLER)
+        operation = {**headers, "X-Watch-Operation": str(uuid4())}
+        reversal = {**headers, "X-Watch-Operation": str(uuid4())}
+        try:
+            assert client.put(path, headers=operation).json()["watching"] is True
+            assert client.delete(path, headers=reversal).json()["watching"] is False
+            assert client.put(path, headers=operation).json()["watching"] is True
+            assert client.delete(path, headers=operation).status_code == 409
+            assert SOLD not in {
+                item["auction_id"] for item in client.get("/account/watchlist").json()["items"]
+            }
+        finally:
+            client.delete(path, headers=headers)

@@ -836,3 +836,61 @@ test("a stalled cross-tab refresh displays an actionable error", async ({ page, 
     await expect(empty).toBeVisible();
   }
 });
+
+for (const dropResponse of [false, true]) {
+  test(`a ${dropResponse ? "lost" : "stalled"} watch response can be retried safely`, async ({ page, context }) => {
+    await signIn(page, "seller");
+    const title = "1989 Porsche 911 Turbo";
+    const other = await context.newPage();
+    await other.goto("/browse");
+    const featured = page.getByRole("region", { name: "Featured auctions" });
+    const heart = (tab: typeof page) => tab.getByRole("region", { name: "Featured auctions" })
+      .getByRole("button", { name: new RegExp(`^(Unwatch|Watch) ${title}$`) });
+    await expect(heart(other)).toBeEnabled();
+
+    const original = Promise.withResolvers<{ url: string; headers: Record<string, string> }>();
+    const release = Promise.withResolvers<void>();
+    let intercepted = 0;
+    await page.route("**/api/account/watchlist/*", async (route) => {
+      if (intercepted++ === 0) {
+        original.resolve({ url: route.request().url(), headers: await route.request().allHeaders() });
+        if (!dropResponse) await release.promise;
+      }
+      await route.abort().catch(() => {});
+    }, { times: dropResponse ? 2 : 1 });
+
+    try {
+      await heart(page).click();
+      const initial = await original.promise;
+      await expect(featured.getByRole("alert")).toHaveText("That didn’t go through. Try again.", { timeout: 15_000 });
+      const retry = featured.getByRole("button", { name: "Retry watch status" });
+      await expect(retry).toBeEnabled();
+      await expect(heart(page)).toBeDisabled();
+      await expect(heart(page)).toHaveAttribute("aria-pressed", "false");
+      await expect(heart(other)).toHaveAttribute("aria-pressed", "false");
+      const resubmitted = page.waitForRequest((request) => request.url() === initial.url && request.method() === "PUT");
+      await retry.click();
+      const replay = await resubmitted;
+      expect(initial.headers["x-watch-operation"]).toBeTruthy();
+      expect((await replay.allHeaders())["x-watch-operation"]).toBe(initial.headers["x-watch-operation"]);
+      await expect(heart(page)).toHaveAttribute("aria-pressed", "true");
+      await expect(heart(other)).toHaveAttribute("aria-pressed", "true");
+      await heart(other).click();
+      await expect(heart(page)).toHaveAttribute("aria-pressed", "false");
+
+      // The original request can still reach the API after confirmation and reversal.
+      expect((await context.request.put(initial.url, { headers: initial.headers })).ok()).toBe(true);
+      await other.reload();
+      await expect(heart(other)).toHaveAttribute("aria-pressed", "false");
+    } finally {
+      release.resolve();
+      await page.unrouteAll({ behavior: "wait" });
+      await other.goto("/watchlist");
+      const remove = other.getByRole("button", { name: `Unwatch ${title}` });
+      const empty = other.getByRole("heading", { name: "Empty watchlist" });
+      await expect(remove.or(empty)).toBeVisible();
+      if (await remove.count()) await remove.click();
+      await expect(empty).toBeVisible();
+    }
+  });
+}
