@@ -34,6 +34,10 @@ export function webSettings() {
   if (apiUrl.username || apiUrl.password || apiUrl.pathname !== "/" || apiUrl.search || apiUrl.hash) {
     throw new Error("API_INTERNAL_URL must be an origin");
   }
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(apiUrl.hostname);
+  if (apiUrl.protocol === "http:" && (hosted || !loopback)) {
+    throw new Error("API_INTERNAL_URL must use HTTPS except for loopback in development and test");
+  }
   return { apiUrl, appHost, environment, hosted, sentryDsn: monitoringDsn };
 }
 

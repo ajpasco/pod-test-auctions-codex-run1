@@ -113,8 +113,10 @@ default and reject any other explicit mode. Use `sslrootcert` for the
 database CA bundle if needed. The backup hook always verifies the server
 using `BACKUP_DB_ROOT_CERT`. Leave `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` unset.
 
-- **Web** uses `APP_HOST`, `API_INTERNAL_URL` and `SENTRY_DSN_WEB`. Use the
-  web project's HTTPS Sentry DSN, including the public key and project ID.
+- **Web** uses `APP_HOST`, `API_INTERNAL_URL` and `SENTRY_DSN_WEB`. Set
+  `API_INTERNAL_URL` to an HTTPS origin. Development and test also accept
+  HTTP on `localhost`, `127.0.0.1` or `[::1]`. Use the web project's HTTPS
+  Sentry DSN, including the public key and project ID.
   Next.js sends scrubbed server errors to Sentry. Browser-only errors show
   a retry action in the page.
 - **API** uses `APP_HOST`, `API_HOST`, `DATABASE_URL`, `RESOURCE_NAMESPACE`,
