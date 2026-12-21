@@ -1,7 +1,5 @@
 import re
-from typing import cast
 
-from anyio import CapacityLimiter
 from fastapi import APIRouter, Request, Response
 from pydantic import AnyHttpUrl, ValidationError
 
@@ -13,15 +11,13 @@ from app.dependencies import (
     RuntimeSettings,
     database_session,
     session_token,
+    sign_in_slots,
 )
 from app.errors import ApiError, Problem
-from app.routers.accounts import PrivateAccount, SignIn
+from app.routers.accounts import PrivateAccount, SignIn, normalized_email
 
 router = APIRouter(tags=["accounts"])
 
-EMAIL_ATOM = r"[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+"
-EMAIL_LABEL = r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
-EMAIL_ADDRESS = re.compile(rf"{EMAIL_ATOM}(?:\.{EMAIL_ATOM})*@{EMAIL_LABEL}(?:\.{EMAIL_LABEL})+")
 LOCAL_ORIGIN = re.compile(r"https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?")
 
 
@@ -61,16 +57,18 @@ async def create_session(
     settings: RuntimeSettings,
 ) -> PrivateAccount:
     check_csrf(request, settings)
-    email = payload.email.strip()
-    if EMAIL_ADDRESS.fullmatch(email) is None or len(email.split("@", 1)[0]) > 64:
-        raise ApiError(422, "invalid_input", "email")
+    email = normalized_email(payload.email)
     if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
         raise ApiError(415, "invalid_input")
 
     # Keep queued sign-ins out of the shared database pool.
-    slots = cast(CapacityLimiter, request.app.state.sign_in_slots)
-    async with slots, database_session(request) as db:
-        account, token = await sign_in(db, email.lower(), payload.password, session_token(request))
+    async with sign_in_slots(request), database_session(request) as db:
+        account, token = await sign_in(db, email, payload.password, session_token(request))
+    set_session_cookie(response, token)
+    return PrivateAccount.model_validate(dict(account))
+
+
+def set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
         key=MARKETPLACE_SESSION_COOKIE,
         value=token,
@@ -79,7 +77,6 @@ async def create_session(
         httponly=True,
         samesite="lax",
     )
-    return PrivateAccount.model_validate(dict(account))
 
 
 @router.post(

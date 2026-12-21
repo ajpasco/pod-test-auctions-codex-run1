@@ -3,8 +3,12 @@ from hashlib import sha256
 
 from sqlalchemy import Connection
 
-from app.db.domain import auth_tokens, invites, rate_limits, sessions, user_settings, users
+from app.db.domain import auth_tokens, invites, rate_limits, sessions, users
+from app.sample_data import preferences
 from app.sample_data.common import ADMIN, BUYER, CLOSED_AT, DEMO, SELLER, database_time, put
+
+SAMPLE_EMAIL = "demo-invite@lotline.invalid"
+SAMPLE_INVITE = "lotline-sample-invite"
 
 # Argon2id hash of the documented, public local sample password.
 DEMO_ARGON2_DIGEST = (
@@ -33,15 +37,15 @@ def seed(db: Connection) -> None:
             email_confirmed_at=confirmed_at,
             is_admin=identifier == ADMIN,
         )
-        put(db, user_settings, user_id=identifier)
+        preferences.seed(db, identifier)
 
     put(
         db,
         invites,
         id=DEMO,
         issuer_id=ADMIN,
-        email="demo-invite@lotline.invalid",
-        token_hash=digest("lotline-sample-invite"),
+        email=SAMPLE_EMAIL,
+        token_hash=digest(SAMPLE_INVITE),
         expires_at=now + timedelta(days=7),
     )
     put(

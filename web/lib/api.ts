@@ -4,6 +4,7 @@ import type { components, operations } from "./api.generated";
 export type SampleRecord = components["schemas"]["Record"];
 export type SampleAccount = components["schemas"]["DemoLogin"]["account"];
 export type PublicLotCard = components["schemas"]["PublicLotCard"];
+export type CatalogQuery = NonNullable<operations["browseListings"]["parameters"]["query"]>;
 export type PublicLotPage = operations["browseListings"]["responses"][200]["content"]["application/json"];
 export const retryMessage = "That didn’t go through. Try again.";
 
@@ -14,9 +15,15 @@ export class SampleApiError extends Error {
 }
 
 type Problem = components["schemas"]["Problem"];
+type RegistrationProblems = components["schemas"]["RegistrationProblems"];
 
 export class ApiRequestError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly field?: string | null) {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly field?: string | null,
+    readonly additionalErrors: Problem[] = [],
+  ) {
     super(retryMessage);
   }
 }
@@ -28,16 +35,19 @@ async function request(path: string | URL, options: RequestInit = {}, signal?: A
     signal: signal ?? AbortSignal.timeout(10_000),
   });
   if (!result.ok) {
-    const body: Partial<Problem> = await result.json().catch(() => ({}));
+    const body: Partial<RegistrationProblems> = await result.json().catch(() => ({}));
     if (body.code === "sample_account_missing") throw new SampleApiError(body.code);
-    throw new ApiRequestError(result.status, body.code ?? "unexpected_error", body.field);
+    throw new ApiRequestError(result.status, body.code ?? "unexpected_error", body.field, body.additional_errors);
   }
   return result;
 }
 
-export async function browseListings(origin: URL, page: number): Promise<PublicLotPage> {
+export async function browseListings(origin: URL, page: number, filters: CatalogQuery = {}): Promise<PublicLotPage> {
   const url = new URL("/listings", origin);
   url.searchParams.set("page", String(page));
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined) url.searchParams.set(key, String(value));
+  }
   const result = await request(url.toString());
   return result.json() as Promise<PublicLotPage>;
 }
@@ -95,10 +105,67 @@ export async function forwardSample(request: Request, segments: string[], origin
 }
 
 const csrfHeader = "x-csrf-protection";
+const settingsAccountHeader = "x-settings-account";
+const browserSessionKey = "lotline:session-change";
 export const sessionCookieName = "__Host-lotline_session";
 export const sessionTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 type Credentials = components["schemas"]["SignIn"];
 export type Account = components["schemas"]["PrivateAccount"];
+export type EmailSettings = components["schemas"]["PrivateSettings"];
+
+export function browserSessionRevision() {
+  try {
+    return window.localStorage.getItem(browserSessionKey);
+  } catch {
+    return null;
+  }
+}
+
+export function onBrowserSessionChange(listener: () => void) {
+  function onStorage(event: StorageEvent) {
+    if (event.key === browserSessionKey) listener();
+  }
+
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(browserSessionKey, listener);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(browserSessionKey, listener);
+  };
+}
+
+function notifyBrowserSessionChange() {
+  try {
+    // A change marker is enough to invalidate cached state across tabs.
+    window.localStorage.setItem(browserSessionKey, crypto.randomUUID());
+  } catch {
+    // Focus and visibility checks still refresh the session when storage is unavailable.
+  }
+  window.dispatchEvent(new Event(browserSessionKey));
+}
+
+export async function readEmailSettings(origin: URL, session: string) {
+  const result = await request(new URL("account/settings", origin), {
+    headers: { Cookie: `${sessionCookieName}=${session}` },
+    redirect: "error",
+  });
+  const expectedAccount = result.headers.get(settingsAccountHeader);
+  if (!expectedAccount) throw new Error(retryMessage);
+  const choices = await result.json() as EmailSettings;
+  return { expectedAccount, choices };
+}
+
+export async function saveEmailSettings(settings: EmailSettings, expectedAccount: string) {
+  await request("/api/account/settings", {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      [csrfHeader]: "1",
+      [settingsAccountHeader]: expectedAccount,
+    },
+    body: JSON.stringify(settings),
+  });
+}
 
 export async function signIn(credentials: Credentials) {
   await request("/api/auth/sign-in", {
@@ -106,23 +173,81 @@ export async function signIn(credentials: Credentials) {
     headers: { "Content-Type": "application/json", [csrfHeader]: "1" },
     body: JSON.stringify(credentials),
   });
+  notifyBrowserSessionChange();
+}
+
+const registrationPaths = ["auth/invite/check", "auth/register", "auth/confirm-email", "auth/confirm-email/reissue"];
+
+function postRegistration(path: string, payload: components["schemas"]["Register"] | { token?: string }, signal?: AbortSignal) {
+  return request(`/api/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", [csrfHeader]: "1" },
+    body: JSON.stringify(payload),
+  }, signal);
+}
+
+export async function checkInvitation(token: string, signal: AbortSignal) {
+  await postRegistration("auth/invite/check", { token }, signal);
+}
+
+export async function registerAccount(payload: components["schemas"]["Register"]) {
+  await postRegistration("auth/register", payload);
+  notifyBrowserSessionChange();
+}
+
+export async function confirmEmail(token: string) {
+  await postRegistration("auth/confirm-email", { token });
+  notifyBrowserSessionChange();
+}
+
+export async function reissueConfirmation(signal: AbortSignal) {
+  await postRegistration(
+    "auth/confirm-email/reissue", {}, AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+  );
+}
+
+export async function createInvite(payload: components["schemas"]["InviteInput"]) {
+  const result = await request("/api/admin/invites", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", [csrfHeader]: "1" },
+    body: JSON.stringify(payload),
+  });
+  return await result.json() as components["schemas"]["AdminInvite"];
+}
+
+export async function readAdminActions(origin: URL, session: string, cursor: URLSearchParams) {
+  const url = new URL("admin/actions", origin);
+  url.search = cursor.toString();
+  const result = await request(url, {
+    headers: { Cookie: `${sessionCookieName}=${session}` },
+    redirect: "error",
+  });
+  return await result.json() as components["schemas"]["AdminAuditPage"];
 }
 
 export async function signOut() {
   await request("/api/auth/sign-out", { method: "POST", headers: { [csrfHeader]: "1" } });
+  notifyBrowserSessionChange();
 }
 
-export async function readAccount(origin: URL, session: string): Promise<Account | null> {
+async function requestAccount(path: string | URL, options: RequestInit, signal?: AbortSignal): Promise<Account | null> {
   try {
-    const result = await request(new URL("account", origin), {
-      headers: { Cookie: `${sessionCookieName}=${session}` },
-      redirect: "error",
-    });
+    const result = await request(path, { ...options, redirect: "error" }, signal);
     return await result.json() as Account;
   } catch (error) {
     if (error instanceof ApiRequestError && error.status === 401) return null;
     throw error;
   }
+}
+
+export function readAccount(origin: URL, session: string) {
+  return requestAccount(new URL("account", origin), {
+    headers: { Cookie: `${sessionCookieName}=${session}` },
+  });
+}
+
+export function readBrowserAccount(signal: AbortSignal) {
+  return requestAccount("/api/account", {}, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
 }
 
 export async function readPublicLot(origin: URL, id: string) {
@@ -136,8 +261,9 @@ export async function readPublicLot(origin: URL, id: string) {
 }
 
 export function isSessionRoute(method: string, path: string): boolean {
-  return (method === "GET" && path === "account")
-    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out"));
+  return (method === "GET" && (path === "account" || path === "account/settings"))
+    || (method === "PATCH" && path === "account/settings")
+    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites" || registrationPaths.includes(path)));
 }
 
 export async function forwardSession(
@@ -153,8 +279,8 @@ export async function forwardSession(
     headers.set("cookie", `${sessionCookieName}=${token}`);
   }
 
-  const isSignIn = path === "auth/sign-in";
-  if (request.method === "POST") {
+  const hasJsonBody = path === "auth/sign-in" || path === "admin/invites" || registrationPaths.includes(path) || request.method === "PATCH";
+  if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     const fetchSite = request.headers.get("sec-fetch-site");
     if (origin !== webOrigin || (fetchSite && fetchSite !== "same-origin") || request.headers.get(csrfHeader) !== "1") {
@@ -162,18 +288,25 @@ export async function forwardSession(
     }
     headers.set("origin", origin);
     headers.set(csrfHeader, "1");
-    if (isSignIn) {
+    if (hasJsonBody) {
       if (request.headers.get("content-type")?.split(";")[0] !== "application/json") {
         return Response.json({ code: "invalid_input" }, { status: 415 });
       }
       headers.set("content-type", "application/json");
     }
   }
-  const response = await proxyResponse(new URL(path, apiOrigin), {
+  if (request.method === "PATCH") {
+    const expectedAccount = request.headers.get(settingsAccountHeader);
+    if (!expectedAccount) return Response.json({ code: "invalid_input" }, { status: 422 });
+    headers.set(settingsAccountHeader, expectedAccount);
+  }
+  const url = new URL(path, apiOrigin);
+  if (path === "account/settings") url.search = request.nextUrl.search;
+  const response = await proxyResponse(url, {
     method: request.method,
-    body: isSignIn ? await request.text() : undefined,
+    body: hasJsonBody ? await request.text() : undefined,
     headers,
-  });
+  }, path === "account/settings" && request.method === "GET" ? [settingsAccountHeader] : []);
   const setCookie = response.headers.get("set-cookie");
   if (cookieName !== sessionCookieName && setCookie?.startsWith(`${sessionCookieName}=`)) {
     response.headers.set("set-cookie", cookieName + setCookie.slice(sessionCookieName.length));
@@ -181,7 +314,7 @@ export async function forwardSession(
   return response;
 }
 
-async function proxyResponse(url: URL, options: RequestInit) {
+async function proxyResponse(url: URL, options: RequestInit, additionalHeaders: string[] = []) {
   const next = await fetch(url, {
     ...options,
     redirect: "error",
@@ -189,7 +322,7 @@ async function proxyResponse(url: URL, options: RequestInit) {
     signal: AbortSignal.timeout(10_000),
   });
   const responseHeaders = new Headers({ "Cache-Control": "no-store" });
-  for (const name of ["content-type", "x-request-id", "set-cookie"]) {
+  for (const name of ["content-type", "x-request-id", "set-cookie", ...additionalHeaders]) {
     const value = next.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }

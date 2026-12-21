@@ -2,23 +2,13 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from app.routers.accounts import Email, PrivateAccount
+from app.routers.accounts import PrivateAccount
+from app.routers.admin_invites import AdminInvite
 from app.routers.listings import PublicLotPage
 from app.routers.ratings import PublicRating
 from app.routers.stubs import feature_router, unavailable
 
 router = feature_router("admin", "/admin")
-
-
-class InviteInput(BaseModel):
-    email: Email
-
-
-class AdminInvite(BaseModel):
-    id: int
-    email: Email
-    expires_at: datetime
-    used_at: datetime | None
 
 
 class ModerationInput(BaseModel):
@@ -36,21 +26,10 @@ class AdminAuditEntry(BaseModel):
     created_at: datetime
 
 
-class AdminAuditPage(BaseModel):
-    items: list[AdminAuditEntry]
-    page: int
-    has_more: bool
-
-
 class AdminRating(PublicRating):
     order_id: int
     author_id: int | None
     rated_user_id: int | None
-
-
-@router.post("/invites", operation_id="createInvite")
-async def create_invite(_input: InviteInput) -> AdminInvite:
-    unavailable()
 
 
 @router.get("/invites", operation_id="getInvites")
@@ -90,9 +69,4 @@ async def rating(rating_id: int) -> AdminRating:
 
 @router.post("/ratings/{rating_id}/remove", operation_id="removeRating")
 async def remove_rating(rating_id: int, _input: ModerationInput) -> AdminAuditEntry:
-    unavailable()
-
-
-@router.get("/actions", operation_id="getAdminActions")
-async def actions(page: int = 1) -> AdminAuditPage:
     unavailable()

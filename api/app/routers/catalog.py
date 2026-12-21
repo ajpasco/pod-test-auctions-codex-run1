@@ -1,20 +1,23 @@
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import Query
 from sqlalchemy.exc import OperationalError
 
 from app.auctions.catalog import read_catalog
+from app.auctions.search import CatalogSearch, CatalogSort, CatalogView
 from app.dependencies import Database
 from app.errors import ApiError, Problem
 from app.routers.listings import Category, PublicLotCard, PublicLotPage
-from app.routers.stubs import feature_router, unavailable
+from app.routers.stubs import feature_router
 
 router = feature_router("listings")
-CatalogView = Literal["live", "ending_soon", "scheduled", "closed"]
-CatalogSort = Literal["ending_soon", "newest", "most_bids", "price_low", "price_high"]
 
 
-@router.get("/listings", operation_id="browseListings", responses={503: {"model": Problem}})
+@router.get(
+    "/listings",
+    operation_id="browseListings",
+    responses={422: {"model": Problem}, 503: {"model": Problem}},
+)
 async def browse(
     session: Database,
     query: Annotated[str | None, Query(max_length=100)] = None,
@@ -26,13 +29,16 @@ async def browse(
     page: Annotated[int, Query(ge=1, le=2_147_483_647)] = 1,
 ) -> PublicLotPage:
     if (
-        view != "live"
-        or sort != "ending_soon"
-        or any(value is not None for value in (query, category, min_price_cents, max_price_cents))
+        min_price_cents is not None
+        and max_price_cents is not None
+        and max_price_cents < min_price_cents
     ):
-        unavailable()
+        raise ApiError(422, "reversed_price_bounds", "max_price_cents")
+    search = CatalogSearch(
+        view, sort, (query or "").strip(), category, min_price_cents, max_price_cents
+    )
     try:
-        items, featured, has_more = await read_catalog(session, page)
+        items, featured, has_more = await read_catalog(session, page, search)
     except OperationalError:
         raise ApiError(503, "database_unavailable") from None
     return PublicLotPage(

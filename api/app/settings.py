@@ -2,10 +2,16 @@ from __future__ import annotations
 
 import os
 import re
+from base64 import urlsafe_b64encode
+from contextlib import suppress
 from dataclasses import dataclass, field
+from hashlib import sha256
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Literal
 from urllib.parse import parse_qsl, urlsplit
 
+from cryptography.fernet import Fernet
 from psycopg import ProgrammingError
 from psycopg.conninfo import conninfo_to_dict
 
@@ -34,6 +40,7 @@ API_KEYS = (
 )
 WORKER_KEYS = (
     "APP_HOST",
+    "SEAL_KEY",
     "MAIL_FROM",
     "RESEND_API_KEY",
     "R2_ACCOUNT_ID",
@@ -57,6 +64,9 @@ class Settings:
     sentry_dsn: str | None
     mail_from: str | None = field(default=None, repr=False)
     resend_api_key: str | None = field(default=None, repr=False)
+    seal_key: Fernet | None = field(default=None, repr=False)
+
+    admin_email: str | None = field(default=None, repr=False)
 
     @property
     def local(self) -> bool:
@@ -125,6 +135,19 @@ def database_connect_args(database_url: str, *, hosted: bool) -> dict[str, str]:
     return connection
 
 
+def local_seal_key(mode: str) -> Fernet:
+    # Keep the random key outside PostgreSQL and share it between local processes.
+    path = Path(__file__).resolve().parents[2] / f".env.invite-seal-{mode}"
+    if not path.exists():
+        with NamedTemporaryFile(dir=path.parent, prefix=".env.invite-seal-") as temporary:
+            temporary.write(Fernet.generate_key())
+            temporary.flush()
+            # Publish the complete file atomically if another process hasn't won.
+            with suppress(FileExistsError):
+                os.link(temporary.name, path)
+    return Fernet(path.read_bytes())
+
+
 def load_settings(process: Process) -> Settings:
     mode = environment()
     hosted = mode in HOSTED
@@ -164,6 +187,13 @@ def load_settings(process: Process) -> Settings:
                     raise ValueError(f"{key} must use HTTPS")
     else:
         namespace = f"{mode}-{connection['dbname']}"
+    seal_key = None
+    if process in {"api", "worker"}:
+        if hosted:
+            secret = values["SEAL_KEY"].encode()
+            seal_key = Fernet(urlsafe_b64encode(sha256(secret).digest()))
+        else:
+            seal_key = local_seal_key(mode)
     return Settings(
         mode,
         database_url,
@@ -173,6 +203,8 @@ def load_settings(process: Process) -> Settings:
         values.get("SENTRY_DSN_API"),
         values.get("MAIL_FROM"),
         values.get("RESEND_API_KEY"),
+        seal_key,
+        values.get("ADMIN_EMAIL") or (os.environ.get("ADMIN_EMAIL") if not hosted else None),
     )
 
 

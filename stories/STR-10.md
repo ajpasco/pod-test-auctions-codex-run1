@@ -29,3 +29,9 @@ Search load execution and watched-state storage.
 Needs STR-8.
 
 Use the persistent controls and error alignment checks from [BUG-8](BUG-8.md).
+
+### Verifying the existing Closed view and search examples
+
+On the signed-out Closed cards, the heart shown in the mockup links to the enabled STR-2 sign-in flow. Check that keyboard and pointer users can distinguish the sign-in action from opening the card. Verify a validated return to that same lot. STR-1 still hides disabled destinations. STR-11 owns watch toggles and saved state. A guest sign-in link must neither write watch data nor suggest a saved state.
+
+Compare the approved search and Closed views at both widths. Include the camera example in Cameras up to $2,600, the displayed lot label as well as its number, the active search heading with filters collapsed, and feedback during delayed view and page changes. Retain the signed-in Browse controls, pagination and validation checks. Keep the existing locked assertions.

@@ -4,9 +4,11 @@ from uuid import UUID
 
 from fastapi import WebSocket
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app.auctions.public import public_lot
-from app.dependencies import Database
+from app.dependencies import ConfirmedAccount, Database
 from app.errors import ApiError, Problem
 from app.routers.listings import PublicLotCard
 from app.routers.stubs import feature_router, unavailable
@@ -18,6 +20,8 @@ class PublicAuction(PublicLotCard):
     description: str
     photo_urls: list[str]
     starts_at: datetime
+    closed_at: datetime | None
+    cancellation_reason: str | None
     observed_at: datetime
     revision: int
     minimum_cents: int | None
@@ -51,10 +55,17 @@ class PrivateSocketTicket(BaseModel):
     expires_at: datetime
 
 
-@router.get("/auctions/{auction_id}", operation_id="getAuction", responses={404: {"model": Problem}})
+@router.get(
+    "/auctions/{auction_id}",
+    operation_id="getAuction",
+    responses={404: {"model": Problem}, 503: {"model": Problem}},
+)
 async def auction(auction_id: int, db: Database) -> PublicAuction:
     if 0 < auction_id <= 2**63 - 1:
-        lot = await public_lot(db, auction_id)
+        try:
+            lot = await public_lot(db, auction_id)
+        except OperationalError, PoolTimeout:
+            raise ApiError(503, "database_unavailable") from None
         if lot is not None:
             return PublicAuction.model_validate(lot)
     raise ApiError(404, "not_found")
@@ -65,8 +76,12 @@ async def position(auction_id: int) -> PrivatePosition:
     unavailable()
 
 
-@router.post("/auctions/{auction_id}/bids", operation_id="submitBid")
-async def submit_bid(auction_id: int, _input: BidInput) -> PrivateBid:
+@router.post(
+    "/auctions/{auction_id}/bids",
+    operation_id="submitBid",
+    responses={401: {"model": Problem}, 403: {"model": Problem}},
+)
+async def submit_bid(auction_id: int, _input: BidInput, _account: ConfirmedAccount) -> PrivateBid:
     unavailable()
 
 

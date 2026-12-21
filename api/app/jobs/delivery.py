@@ -6,6 +6,7 @@ from contextlib import suppress
 from typing import Literal
 from uuid import UUID
 
+from cryptography.fernet import Fernet
 from procrastinate import App, JobContext, exceptions
 from psycopg import OperationalError
 from sqlalchemy import text
@@ -45,9 +46,11 @@ async def discard_stalled_delivery_jobs(engine: AsyncEngine) -> None:
         )
 
 
-async def drain_deliveries(engine: AsyncEngine, provider: Provider) -> None:
+async def drain_deliveries(
+    engine: AsyncEngine, provider: Provider, *, seal_key: Fernet | None = None
+) -> None:
     for _ in range(20):
-        if not await deliver_one(engine, provider):
+        if not await deliver_one(engine, provider, seal_key=seal_key):
             return
 
 
@@ -79,11 +82,13 @@ async def schedule_email_scans(queue: App) -> None:
         await asyncio.sleep(5)
 
 
-def register_delivery_jobs(queue: App, engine: AsyncEngine, provider: Provider) -> None:
+def register_delivery_jobs(
+    queue: App, engine: AsyncEngine, provider: Provider, *, seal_key: Fernet | None = None
+) -> None:
     @queue.task(name="deliver_notification", queue=EMAIL_QUEUE, pass_context=True)
     async def deliver_notification(context: JobContext, notification_id: int) -> None:
         if context.job.queue == EMAIL_QUEUE:
-            await deliver_one(engine, provider, notification_id=notification_id)
+            await deliver_one(engine, provider, notification_id=notification_id, seal_key=seal_key)
 
     @queue.task(
         name=SCAN_TASK,
@@ -95,7 +100,7 @@ def register_delivery_jobs(queue: App, engine: AsyncEngine, provider: Provider) 
     async def scan_email_deliveries(context: JobContext, timestamp: int) -> None:
         # The new scanner also recovers rows behind jobs queued by older workers.
         if context.job.queue == EMAIL_QUEUE:
-            await drain_deliveries(engine, provider)
+            await drain_deliveries(engine, provider, seal_key=seal_key)
 
 
 async def apply_operator_resolution(

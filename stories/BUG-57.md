@@ -17,3 +17,5 @@ Show the hints at weight 650 on both widths. Verify that the form, messages and 
 ## Notes
 
 [STR-2 QA](../.pod/reports/STR-2-qa-20261220T191829Z.md) compares qa-sign-in-390.png and qa-mockup-sign-in-390.png.
+
+[Development startup QA](../.pod/reports/BUG-158-qa-20261221T212338Z.md) confirmed the hint weight at both widths.
