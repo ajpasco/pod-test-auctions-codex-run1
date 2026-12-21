@@ -49,3 +49,34 @@ test("a signed-out visitor and a bidder cannot reach the invite form", async ({ 
     await expect(page.getByRole("button", { name: "Send invitation" })).toHaveCount(0);
   }
 });
+
+test("retry after a lost response reuses the confirmed invitation", async ({ page }) => {
+  await signIn(page, "admin");
+  const submissions: string[] = [];
+  await page.route("**/api/admin/invites", async (route) => {
+    submissions.push(route.request().postDataJSON().submission_id);
+    if (submissions.length === 1) {
+      const original = route.request();
+      const response = await page.request.post(original.url(), {
+        headers: await original.allHeaders(),
+        data: original.postDataJSON(),
+      });
+      expect(response.ok()).toBe(true);
+      await route.abort();
+    } else {
+      await route.continue();
+    }
+  });
+  await page.goto("/admin/invite");
+  const recipient = `retry-${crypto.randomUUID()}@example.com`;
+  await page.getByLabel("Email").fill(recipient);
+  const submit = page.getByRole("button", { name: "Send invitation" });
+  await submit.click();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+  await expect(page.getByLabel("Email")).toHaveValue(recipient);
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "Invite sent" })).toBeVisible();
+  expect(submissions).toHaveLength(2);
+  expect(submissions[0]).toMatch(/^[\da-f-]{36}$/);
+  expect(submissions[1]).toBe(submissions[0]);
+});

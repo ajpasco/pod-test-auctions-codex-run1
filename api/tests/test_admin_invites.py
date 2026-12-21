@@ -1,18 +1,24 @@
+import asyncio
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from hashlib import sha256
 from secrets import token_urlsafe
-from threading import Barrier
+from time import monotonic, sleep
+from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Connection, text
+from sqlalchemy import Connection, literal, text
 
-from app.db.engine import make_sync_engine
+from app.accounts import invites as invite_service
+from app.db.engine import make_engine, make_sync_engine
 from app.main import app, lifespan, request_metadata
+from app.notify.delivery import deliver_one
+from app.notify.provider import Delivery, DeliveryResult
 from app.settings import load_settings
 
 PATH = "/admin/invites"
@@ -50,6 +56,34 @@ def actor(db: Connection, *, admin: bool = True) -> tuple[int, dict[str, str]]:
     return identifier, {**WRITE_HEADERS, "Cookie": f"__Host-lotline_session={token}"}
 
 
+class CapturingProvider:
+    submission_scope = "test-invite"
+
+    def __init__(self) -> None:
+        self.messages: list[Delivery] = []
+
+    async def submit(self, message: Delivery) -> DeliveryResult:
+        self.messages.append(message)
+        return DeliveryResult("accepted", str(message.delivery_id))
+
+    async def lookup(self, message: Delivery) -> DeliveryResult:
+        raise AssertionError("Unexpected email replay")
+
+
+async def send_queued_message(identifier: int) -> Delivery:
+    settings = load_settings("worker")
+    engine = make_engine(settings.database_connect_args)
+    provider = CapturingProvider()
+    try:
+        assert await deliver_one(
+            engine, provider, notification_id=identifier, seal_key=settings.seal_key
+        )
+    finally:
+        await engine.dispose()
+    (message,) = provider.messages
+    return message
+
+
 def test_admin_invites_queue_required_email_and_append_audit(db: Connection) -> None:
     admin_id, headers = actor(db)
     recipient = f"{uuid4().hex}@example.com"
@@ -75,19 +109,30 @@ def test_admin_invites_queue_required_email_and_append_audit(db: Connection) -> 
         assert invite.used_at is None
         message = db.execute(
             text(
-                "SELECT kind, subject, status, payload FROM notifications WHERE payload->>'recipient' = :email"
+                "SELECT id, kind, subject, status, payload FROM notifications WHERE payload->>'recipient' = :email"
             ),
             {"email": invite.email},
         ).one()
         assert message.kind == "invite"
         assert message.subject == "You’re invited to Lotline"
         assert message.status == "pending"
-        link = next(word for word in message.payload["body"].split() if word.startswith("http"))
+        queued_payload = message.payload
+        assert "body" not in queued_payload
+        delivered = asyncio.run(send_queued_message(message.id))
+        assert delivered.recipient == invite.email
+        link = next(word for word in delivered.body.split() if word.startswith("http"))
         parsed = urlsplit(link)
         assert parsed.netloc == "localhost"
         assert parsed.path == "/join"
         (token,) = parse_qs(parsed.query)["token"]
         assert sha256(token.encode()).hexdigest() == invite.token_hash
+        assert token not in str(queued_payload)
+        stored = db.execute(
+            text("SELECT status, payload FROM notifications WHERE id = :id"), {"id": message.id}
+        ).one()
+        assert stored.status == "sent"
+        assert "sealed_body" not in stored.payload
+        assert token not in str(stored.payload)
         links.append(link)
         assert (
             db.execute(
@@ -146,35 +191,113 @@ def test_refused_invites_have_no_side_effects(db: Connection) -> None:
     )
 
 
-def test_two_replicas_contend_for_twentieth_invite(db: Connection) -> None:
+def freeze_invite_clock(monkeypatch: pytest.MonkeyPatch) -> datetime:
+    now = datetime(2026, 12, 21, tzinfo=UTC)
+    clock = Mock(wraps=invite_service.func)
+    clock.clock_timestamp.return_value = literal(now)
+    monkeypatch.setattr(invite_service, "func", clock)
+    return now
+
+
+def test_retry_recovers_the_same_invite_and_only_charges_once(
+    db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = freeze_invite_clock(monkeypatch)
+    admin_id, headers = actor(db)
+    recipient = f"{uuid4().hex}@example.com"
+    submission_id = str(uuid4())
+    payload = {"email": recipient, "submission_id": submission_id}
+    with TestClient(app) as client:
+        first = client.post(PATH, json=payload, headers=headers)
+        assert first.status_code == 200
+        identifier = db.scalar(
+            text("SELECT id FROM notifications WHERE event_id = :event"),
+            {"event": f"invite:{first.json()['id']}"},
+        )
+        assert isinstance(identifier, int)
+        db.commit()
+        asyncio.run(send_queued_message(identifier))
+        db.execute(
+            text(
+                "INSERT INTO invites (email, issuer_id, token_hash, expires_at, created_at) "
+                "SELECT :email, :id, :prefix || n, CAST(:now AS timestamptz) + interval '7 days', :now "
+                "FROM generate_series(1, 19) n"
+            ),
+            {"email": recipient, "id": admin_id, "prefix": uuid4().hex, "now": now},
+        )
+        db.commit()
+        retry = client.post(PATH, json=payload, headers=headers)
+        assert retry.status_code == 200
+        assert retry.json() == first.json()
+        conflict = client.post(
+            PATH, json={**payload, "email": f"other-{recipient}"}, headers=headers
+        )
+        assert conflict.status_code == 409
+
+    assert (
+        db.scalar(text("SELECT count(*) FROM invites WHERE issuer_id = :id"), {"id": admin_id}) == 20
+    )
+    assert (
+        db.scalar(text("SELECT count(*) FROM admin_actions WHERE admin_id = :id"), {"id": admin_id})
+        == 1
+    )
+    assert (
+        db.scalar(
+            text("SELECT count(*) FROM notifications WHERE payload->>'recipient' = :email"),
+            {"email": recipient},
+        )
+        == 1
+    )
+
+
+def test_two_replicas_contend_for_twentieth_invite(
+    db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
     admin_id, headers = actor(db)
     other_id, other_headers = actor(db)
     prefix = uuid4().hex
+    now = freeze_invite_clock(monkeypatch)
     db.execute(
         text(
             "INSERT INTO invites (email, issuer_id, token_hash, expires_at, created_at) "
-            "SELECT :address, :id, :prefix || n, clock_timestamp() + interval '7 days', "
-            "clock_timestamp() - CASE WHEN n = 0 THEN interval '1 day' ELSE interval '0' END "
+            "SELECT :address, :id, :prefix || n, CAST(:now AS timestamptz) + interval '7 days', "
+            "CAST(:now AS timestamptz) - CASE WHEN n = 0 THEN interval '1 microsecond' ELSE interval '0' END "
             "FROM generate_series(0, 19) n"
         ),
-        {"address": f"prior-{prefix}@example.com", "id": admin_id, "prefix": prefix},
+        {"address": f"prior-{prefix}@example.com", "id": admin_id, "prefix": prefix, "now": now},
     )
     db.commit()
 
     replica = FastAPI(lifespan=lifespan, exception_handlers=app.exception_handlers)
     replica.middleware("http")(request_metadata)
     replica.include_router(app.router)
-    barrier = Barrier(2)
 
     def submit(client: TestClient, suffix: str) -> tuple[int, str | None]:
-        barrier.wait(timeout=5)
         response = client.post(
             PATH, json={"email": f"{prefix}-{suffix}@example.com"}, headers=headers
         )
         return response.status_code, response.json().get("code")
 
     with TestClient(app) as first, TestClient(replica) as second, ThreadPoolExecutor(2) as pool:
+        db.execute(text("SELECT id FROM users WHERE id = :id FOR NO KEY UPDATE"), {"id": admin_id})
         attempts = [pool.submit(submit, first, "one"), pool.submit(submit, second, "two")]
+        try:
+            deadline = monotonic() + 5
+            with db.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as observer:
+                while monotonic() < deadline:
+                    blocked = observer.scalar(
+                        text(
+                            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                            "AND query LIKE '%FROM users%FOR UPDATE%' AND wait_event_type = 'Lock'"
+                        )
+                    )
+                    if blocked == 2:
+                        break
+                    sleep(0.02)
+                else:
+                    pytest.fail("Both replicas must wait on the issuer row before checking quota")
+        finally:
+            db.rollback()
         assert sorted(attempt.result(timeout=10) for attempt in attempts) == [
             (200, None),
             (429, "invite_limit_reached"),
