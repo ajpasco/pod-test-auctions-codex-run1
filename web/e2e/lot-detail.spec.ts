@@ -167,10 +167,11 @@ test("a delayed lot link shows progress and restores focus to its activating car
 
 test("lot and account read failures can retry in place", async ({ page, request, context }) => {
   const { port, apiPort } = browserTestSettings();
-  const host = "127.0.0.1";
-  const webPort = port - 4;
-  const upstreamPort = port - 3;
-  const base = `http://${host}:${webPort}`;
+  // Keep the fault servers on the test ports without sharing the catalog retry's IPv4 listeners.
+  const host = "::1";
+  const webPort = port + 4;
+  const upstreamPort = port + 5;
+  const base = `http://[${host}]:${webPort}`;
   let lotAvailable = false;
   let accountAvailable = false;
   const upstream = createServer(async ({ url }, response) => {
@@ -178,20 +179,22 @@ test("lot and account read failures can retry in place", async ({ page, request,
       response.writeHead(503, { "Content-Type": "application/json" }).end('{"code":"database_unavailable"}');
       return;
     }
-    const result = await request.get(`http://${host}:${apiPort}${url}`);
+    const result = await request.get(`http://127.0.0.1:${apiPort}${url}`);
     response.writeHead(result.status(), { "Content-Type": "application/json" }).end(await result.text());
   });
   upstream.listen(upstreamPort, host);
   await once(upstream, "listening");
   const web = spawn("env", [
-    `API_INTERNAL_URL=http://${host}:${upstreamPort}`, process.execPath,
+    `API_INTERNAL_URL=http://[${host}]:${upstreamPort}`, process.execPath,
     "node_modules/next/dist/bin/next", "start", "--hostname", host, "--port", String(webPort),
   ], { stdio: "ignore" });
   const exited = once(web, "exit");
 
   try {
     await expect.poll(async () => request.get(`${base}/healthz`).then((res) => res.ok()).catch(() => false)).toBe(true);
-    await context.addCookies([{ name: `${sessionCookieName}_local_${webPort}`, value: "x".repeat(43), domain: host, path: "/", secure: true }]);
+    await context.addCookies([{
+      name: `${sessionCookieName}_local_default`, value: "x".repeat(43), domain: `[${host}]`, path: "/", secure: true,
+    }]);
     const url = `${base}/lots/1000004`;
     await page.goto(url);
     const message = page.getByText("That didn’t go through. Try again.");

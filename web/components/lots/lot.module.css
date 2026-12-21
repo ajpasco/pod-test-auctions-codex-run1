@@ -49,9 +49,31 @@
   width: min(840px, calc(100% - 24px));
 }
 
+.zoom[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.zoom > :not(.zoomPhoto) {
+  flex-shrink: 0;
+}
+
+.zoomPhoto {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 .dialog.zoom :global(figure.art.photo) {
+  display: block;
+  aspect-ratio: auto;
+  height: auto;
   border-radius: var(--radius);
-  height: min(65dvh, 600px);
+}
+
+.zoomPhoto :global(.photo) img {
+  position: static;
+  height: auto;
 }
 
 .zoomPhoto:focus-visible {
@@ -96,21 +118,8 @@
     margin: -12px -12px 8px;
   }
 
-  .zoomPhoto {
-    overflow: auto;
-    max-height: 55dvh;
-  }
-
   .dialog.zoom :global(figure.art.photo) {
-    display: block;
     width: 140%;
-    aspect-ratio: auto;
-    height: auto;
-  }
-
-  .zoomPhoto :global(.photo) img {
-    position: static;
-    height: auto;
   }
 
   .detail .photo :global(.photo) {

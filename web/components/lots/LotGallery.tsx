@@ -6,6 +6,7 @@ import styles from "./lot.module.css";
 
 export function LotGallery({ photos, title, header }: { photos: string[]; title: string; header: ReactNode }) {
   const [index, setIndex] = useState(0);
+  const trigger = useRef<HTMLButtonElement>(null);
   const zoom = useRef<HTMLDialogElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -17,10 +18,13 @@ export function LotGallery({ photos, title, header }: { photos: string[]; title:
       <div className={styles.photo}>
         <LotPhoto src={photo} title={title} />
         {photo && (
-          <button type="button" className="icon-button lot-zoom" aria-label="Zoom photo" onClick={() => {
+          <button ref={trigger} type="button" className="icon-button lot-zoom" aria-label="Zoom photo" onClick={() => {
             zoom.current?.showModal();
             const frame = viewport.current;
-            if (frame) frame.scrollLeft = (frame.scrollWidth - frame.clientWidth) / 2;
+            if (frame) {
+              frame.scrollLeft = (frame.scrollWidth - frame.clientWidth) / 2;
+              frame.scrollTop = (frame.scrollHeight - frame.clientHeight) / 2;
+            }
             back.current?.focus({ preventScroll: true });
           }}>
             <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -39,7 +43,8 @@ export function LotGallery({ photos, title, header }: { photos: string[]; title:
         </div>
       )}
       {photo && (
-        <dialog ref={zoom} className={`lot-modal ${styles.dialog} ${styles.zoom}`} aria-label="Enlarged lot photo">
+        <dialog ref={zoom} className={`lot-modal ${styles.dialog} ${styles.zoom}`} aria-label="Enlarged lot photo"
+          onClose={() => trigger.current?.focus({ preventScroll: true })}>
           {header}
           <h2>{title} · Photo</h2>
           <div ref={viewport} className={styles.zoomPhoto} role="region" aria-label="Photo inspection" tabIndex={0}>
