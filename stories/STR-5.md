@@ -29,3 +29,9 @@ Password reset and account deletion.
 ## Notes
 
 Needs STR-2, STR-3 and STR-4.
+
+### Checking the existing registration states
+
+For the second matrix row, use a valid invite, a display name already in use and mismatched passwords together. On the first submission, the approved sign-up error view shows both field messages. Check that the inputs remain, the invitation stays unused and no account or confirmation email is created until successful retry. Preserve the unavailable-invite response and privacy for invalid, used or expired invitations.
+
+Compare the approved Join, field error, unavailable invite, confirmation instructions and email confirmation views together at 1280 and 390 pixels. Check entered name and email weight separately from field hints. The recovery action should explain that the server issues a replacement after the current link expires. Check the existing bid and Sell return paths, retry and signed-in Browse controls in the same pass. Record any remaining differences together, with paired captures. Retain all locked assertions.
