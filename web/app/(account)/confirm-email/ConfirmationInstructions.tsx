@@ -13,7 +13,9 @@ import {
   retryMessage,
 } from "../../../lib/api";
 
-export function ConfirmationInstructions() {
+export function ConfirmationInstructions({ auction }: {
+  auction?: { id: number; title: string };
+}) {
   const [account, setAccount] = useState<Account | null>(null);
   const [failed, setFailed] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -120,7 +122,9 @@ export function ConfirmationInstructions() {
                 {reissue === "pending" ? "Requesting…" : "Request a new link"}
               </button>
             )}
-            <Link className="button" href="/browse">Browse lots</Link>
+            {account && !account.email_confirmed && auction ? (
+              <Link className="button" href={`/lots/${auction.id}?intent=bid`}>Open {auction.title}</Link>
+            ) : <Link className="button" href="/browse">Browse lots</Link>}
             {account && !account.email_confirmed && <Link className="button" href="/sell">Sell an item</Link>}
           </div>
         </div>

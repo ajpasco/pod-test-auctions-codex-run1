@@ -14,22 +14,17 @@ function originKey(accountId: number) {
   return `confirmation-sell-origin:${accountId}`;
 }
 
-export function SellFromAuction({ accountId, lotId, bidIntent = false, navigation = false }: {
-  accountId: number;
+export function SellFromAuction({ lotId, bidIntent = false, navigation = false }: {
   lotId: string;
   bidIntent?: boolean;
   navigation?: boolean;
 }) {
+  const auction = `/lots/${lotId}${bidIntent ? "?intent=bid" : ""}`;
   return (
-    // eslint-disable-next-line @next/next/no-html-link-for-pages -- Give Sell its own history entry for this auction.
-    <a className={navigation ? undefined : "button"} href="/sell" onClick={(event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      try {
-        sessionStorage.setItem(originKey(accountId), `/lots/${lotId}${bidIntent ? "?intent=bid" : ""}`);
-      } catch {
-        // Sell can still open when the browser disables storage.
-      }
-    }}>{navigation ? "Sell" : "Sell an item"}</a>
+    // A document navigation gives Sell its own history entry for this auction.
+    <a className={navigation ? undefined : "button"} href={`/sell#${auction}`}>
+      {navigation ? "Sell" : "Sell an item"}
+    </a>
   );
 }
 
@@ -38,19 +33,18 @@ const serverOrigin = () => null;
 
 export function SellConfirmationReturn({ accountId }: { accountId: number }) {
   const key = originKey(accountId);
-  const auction = useSyncExternalStore(subscribe, () => {
-    try {
-      return auctionPath(sessionStorage.getItem(key)) ?? auctionPath(window.history.state?.[key]);
-    } catch {
-      return null;
-    }
-  }, serverOrigin);
+  const auction = useSyncExternalStore(subscribe, () =>
+    auctionPath(window.location.hash.slice(1)) ?? auctionPath(window.history.state?.[key]),
+  serverOrigin);
 
   useEffect(() => {
-    if (!auction) return;
+    if (!auction || auctionPath(window.location.hash.slice(1)) !== auction) return;
     // Keep the origin with this Sell visit across reloads and history navigation.
-    window.history.replaceState({ ...window.history.state, [key]: auction }, "");
-    sessionStorage.removeItem(key);
+    window.history.replaceState(
+      { ...window.history.state, [key]: auction },
+      "",
+      window.location.pathname + window.location.search,
+    );
   }, [auction, key]);
 
   return auction

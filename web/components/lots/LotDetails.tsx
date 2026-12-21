@@ -45,7 +45,7 @@ export async function LotDetails({ params, searchParams, overlay = false }: LotP
   const header = (
     <AccountBar signedIn={account === "failed" ? null : account !== null}
       confirmationDisplayName={showConfirmation ? showConfirmation.display_name : undefined}
-      sellLink={showConfirmation && <SellFromAuction accountId={showConfirmation.id} lotId={id} bidIntent navigation />}
+      sellLink={showConfirmation && <SellFromAuction lotId={id} bidIntent navigation />}
     />
   );
   const content = lot === "failed" ? <LotRetry /> : lot === null ? <LotUnavailable overlay /> : showConfirmation ? (
@@ -55,7 +55,7 @@ export async function LotDetails({ params, searchParams, overlay = false }: LotP
       <p className="note">Confirm your email before bidding or selling.</p>
       <div className="actions">
         <Link className="button primary" href="/confirm-email">View confirmation instructions</Link>
-        <SellFromAuction accountId={showConfirmation.id} lotId={id} bidIntent />
+        <SellFromAuction lotId={id} bidIntent />
       </div>
     </>
   ) : (
@@ -139,7 +139,7 @@ function LotContent({ lot, live, account, intent, id, overlay, header }: {
               {!overlay && (
                 <>
                   <Link className="button" href="/confirm-email">View confirmation instructions</Link>
-                  <SellFromAuction accountId={account.id} lotId={id} />
+                  <SellFromAuction lotId={id} />
                 </>
               )}
             </div>
