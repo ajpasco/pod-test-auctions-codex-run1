@@ -4,7 +4,14 @@ import Link from "next/link";
 import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AccountBar } from "../../../components/auth/AccountBar";
-import { type Account, readBrowserAccount, reissueConfirmation, retryMessage } from "../../../lib/api";
+import {
+  type Account,
+  browserSessionRevision,
+  onBrowserSessionChange,
+  readBrowserAccount,
+  reissueConfirmation,
+  retryMessage,
+} from "../../../lib/api";
 
 export function ConfirmationInstructions() {
   const [account, setAccount] = useState<Account | null>(null);
@@ -12,7 +19,7 @@ export function ConfirmationInstructions() {
   const [checked, setChecked] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [reissue, setReissue] = useState<"ready" | "pending" | "done" | "retry">("ready");
-  const submitting = useRef(false);
+  const submitting = useRef<AbortController | null>(null);
   const privateAddress = useRef<HTMLSpanElement>(null);
 
   useLayoutEffect(() => {
@@ -28,10 +35,11 @@ export function ConfirmationInstructions() {
       hideAddress();
       if (document.visibilityState === "hidden" || !document.hasFocus()) return;
       const check = new AbortController();
+      const revision = browserSessionRevision();
       pending = check;
       void readBrowserAccount(check.signal).then(
         (current) => {
-          if (check.signal.aborted) return;
+          if (check.signal.aborted || revision !== browserSessionRevision()) return;
           flushSync(() => {
             setAccount(current);
             setFailed(false);
@@ -40,13 +48,22 @@ export function ConfirmationInstructions() {
           if (address) address.hidden = false;
         },
         () => {
-          if (check.signal.aborted) return;
+          if (check.signal.aborted || revision !== browserSessionRevision()) return;
           setAccount(null);
           setFailed(true);
         },
       );
     }
 
+    const stopWatchingSession = onBrowserSessionChange(() => {
+      submitting.current?.abort();
+      submitting.current = null;
+      setAccount(null);
+      setChecked(false);
+      setFailed(false);
+      setReissue("ready");
+      checkAccount();
+    });
     checkAccount();
     document.addEventListener("visibilitychange", checkAccount);
     window.addEventListener("blur", hideAddress);
@@ -56,6 +73,7 @@ export function ConfirmationInstructions() {
     window.addEventListener("popstate", checkAccount);
     return () => {
       hideAddress();
+      stopWatchingSession();
       document.removeEventListener("visibilitychange", checkAccount);
       window.removeEventListener("blur", hideAddress);
       window.removeEventListener("focus", checkAccount);
@@ -65,17 +83,20 @@ export function ConfirmationInstructions() {
     };
   }, [attempt]);
 
+  useLayoutEffect(() => () => submitting.current?.abort(), []);
+
   async function requestConfirmation() {
     if (submitting.current) return;
-    submitting.current = true;
+    const request = new AbortController();
+    submitting.current = request;
     setReissue("pending");
     try {
-      await reissueConfirmation();
-      setReissue("done");
+      await reissueConfirmation(request.signal);
+      if (!request.signal.aborted) setReissue("done");
     } catch {
-      setReissue("retry");
+      if (!request.signal.aborted) setReissue("retry");
     } finally {
-      submitting.current = false;
+      if (submitting.current === request) submitting.current = null;
     }
   }
 
@@ -94,7 +115,7 @@ export function ConfirmationInstructions() {
           <div className="actions">
             {failed && <button type="button" onClick={() => setAttempt(attempt + 1)}>Retry</button>}
             {checked && !failed && !account && <Link className="button primary" href="/sign-in?intent=confirm-email">Sign in to request a new link</Link>}
-            {account && !account.email_confirmed && reissue !== "done" && (
+            {account && !account.email_confirmed && (
               <button type="button" className="primary" onClick={requestConfirmation} disabled={reissue === "pending"}>
                 {reissue === "pending" ? "Requesting…" : "Request a new link"}
               </button>

@@ -96,11 +96,43 @@ export async function forwardSample(request: Request, segments: string[], origin
 
 const csrfHeader = "x-csrf-protection";
 const settingsAccountHeader = "x-settings-account";
+const browserSessionKey = "lotline:session-change";
 export const sessionCookieName = "__Host-lotline_session";
 export const sessionTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 type Credentials = components["schemas"]["SignIn"];
 export type Account = components["schemas"]["PrivateAccount"];
 export type EmailSettings = components["schemas"]["PrivateSettings"];
+
+export function browserSessionRevision() {
+  try {
+    return window.localStorage.getItem(browserSessionKey);
+  } catch {
+    return null;
+  }
+}
+
+export function onBrowserSessionChange(listener: () => void) {
+  function onStorage(event: StorageEvent) {
+    if (event.key === browserSessionKey) listener();
+  }
+
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(browserSessionKey, listener);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(browserSessionKey, listener);
+  };
+}
+
+function notifyBrowserSessionChange() {
+  try {
+    // A change marker is enough to invalidate cached state across tabs.
+    window.localStorage.setItem(browserSessionKey, crypto.randomUUID());
+  } catch {
+    // Focus and visibility checks still refresh the session when storage is unavailable.
+  }
+  window.dispatchEvent(new Event(browserSessionKey));
+}
 
 export async function readEmailSettings(origin: URL, session: string) {
   const result = await request(new URL("account/settings", origin), {
@@ -131,6 +163,7 @@ export async function signIn(credentials: Credentials) {
     headers: { "Content-Type": "application/json", [csrfHeader]: "1" },
     body: JSON.stringify(credentials),
   });
+  notifyBrowserSessionChange();
 }
 
 const registrationPaths = ["auth/invite/check", "auth/register", "auth/confirm-email", "auth/confirm-email/reissue"];
@@ -149,14 +182,18 @@ export async function checkInvitation(token: string, signal: AbortSignal) {
 
 export async function registerAccount(payload: components["schemas"]["Register"]) {
   await postRegistration("auth/register", payload);
+  notifyBrowserSessionChange();
 }
 
 export async function confirmEmail(token: string) {
   await postRegistration("auth/confirm-email", { token });
+  notifyBrowserSessionChange();
 }
 
-export async function reissueConfirmation() {
-  await postRegistration("auth/confirm-email/reissue", {});
+export async function reissueConfirmation(signal: AbortSignal) {
+  await postRegistration(
+    "auth/confirm-email/reissue", {}, AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+  );
 }
 
 export async function createInvite(payload: components["schemas"]["InviteInput"]) {
@@ -170,6 +207,7 @@ export async function createInvite(payload: components["schemas"]["InviteInput"]
 
 export async function signOut() {
   await request("/api/auth/sign-out", { method: "POST", headers: { [csrfHeader]: "1" } });
+  notifyBrowserSessionChange();
 }
 
 async function requestAccount(path: string | URL, options: RequestInit, signal?: AbortSignal): Promise<Account | null> {
