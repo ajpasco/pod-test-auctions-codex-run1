@@ -94,3 +94,92 @@ test("invitation history and drafts require the current administrator", async ({
   await expect(page.getByLabel("Email")).toHaveCount(0);
   await page.screenshot({ path: `${screenshots}/account-denied.png` });
 });
+
+test("persisted invitation pages reload before showing a fresh form", async ({ page }) => {
+  await signIn(page, "admin");
+  await page.goto("/admin/invite");
+  const email = page.getByLabel("Email");
+  await email.focus();
+  const focusCheck = page.waitForResponse("**/api/account");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await focusCheck;
+  await expect(email).toBeFocused();
+
+  const recipient = `restored-invite-${crypto.randomUUID()}@example.com`;
+  await email.fill(recipient);
+  await page.getByRole("button", { name: "Send invitation" }).click();
+  const confirmation = page.getByText(recipient, { exact: false });
+  await expect(confirmation).toBeVisible();
+
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  await expect(confirmation).toBeHidden();
+
+  let releaseAccountCheck!: () => void;
+  const heldAccountCheck = new Promise<void>((resolve) => { releaseAccountCheck = resolve; });
+  await page.route("**/api/account", async (route) => {
+    await heldAccountCheck;
+    await route.continue();
+  });
+
+  try {
+    const restoredDocument = page.waitForEvent("framenavigated", {
+      predicate: (frame) => frame === page.mainFrame(),
+      timeout: 5_000,
+    });
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    await restoredDocument;
+    await expect(page.getByRole("status")).toHaveText("Checking your session…");
+    await expect(confirmation).toHaveCount(0);
+    await expect(email).toHaveCount(0);
+  } finally {
+    releaseAccountCheck();
+    await page.unroute("**/api/account");
+  }
+  await expect(email).toHaveValue("");
+});
+
+test("an invitation draft belongs to its original admin", async ({ page }) => {
+  await signIn(page, "admin");
+  const accountResponse = await page.request.get("/api/account");
+  expect(accountResponse.ok()).toBe(true);
+  const owner = await accountResponse.json();
+  expect(owner.is_admin).toBe(true);
+
+  await page.goto("/admin/invite");
+  const email = page.getByLabel("Email");
+  const recipient = `owner-invite-${crypto.randomUUID()}@example.com`;
+  await email.fill(recipient);
+
+  // Give the browser a different account ID while keeping its admin permission.
+  await page.route("**/api/account", (route) => route.fulfill({
+    json: { ...owner, id: owner.id + 1, is_admin: true },
+  }));
+
+  // Hold the submission so the private form still has a pending draft during revalidation.
+  let releaseSubmission!: () => void;
+  const heldSubmission = new Promise<void>((resolve) => { releaseSubmission = resolve; });
+  await page.route("**/api/admin/invites", async (route) => {
+    await heldSubmission;
+    await route.fulfill({ status: 409, json: { code: "invite_account_changed" } });
+  });
+
+  try {
+    const submission = page.waitForRequest("**/api/admin/invites");
+    await page.getByRole("button", { name: "Send invitation" }).click();
+    expect((await submission).postDataJSON()).toMatchObject({
+      email: recipient,
+      expected_account_id: owner.id,
+    });
+    const accountCheck = page.waitForResponse("**/api/account");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await accountCheck;
+    await expect(page.getByRole("main").getByRole("alert"))
+      .toHaveText("You don’t have access to this invitation page.");
+    await expect(email).toHaveCount(0);
+    await expect(page.getByText(recipient, { exact: false })).toHaveCount(0);
+    await page.screenshot({ path: "../.pod/screenshots/BUG-146/second-admin-denied.png" });
+  } finally {
+    releaseSubmission();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
