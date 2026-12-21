@@ -961,6 +961,8 @@ export interface components {
         InviteInput: {
             /** Email */
             email: string;
+            /** Submission Id */
+            submission_id?: string | null;
         };
         /** ListingInput */
         ListingInput: {
@@ -2120,6 +2122,15 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

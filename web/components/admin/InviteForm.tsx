@@ -12,6 +12,7 @@ export function InviteForm() {
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const running = useRef(false);
+  const submission = useRef<{ address: string; id: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const confirmation = useRef<HTMLHeadingElement>(null);
 
@@ -35,7 +36,11 @@ export function InviteForm() {
     running.current = true;
     setPending(true);
     try {
-      const invite = await createInvite({ email: address });
+      if (submission.current?.address !== address) {
+        submission.current = { address, id: crypto.randomUUID() };
+      }
+      const invite = await createInvite({ email: address, submission_id: submission.current.id });
+      submission.current = null;
       setSentTo(invite.email);
     } catch (problem) {
       if (problem instanceof ApiRequestError && problem.field === "email") {

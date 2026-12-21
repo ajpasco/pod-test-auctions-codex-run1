@@ -129,12 +129,17 @@ using `BACKUP_DB_ROOT_CERT`. Leave `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` uns
   `STRIPE_SECRET_KEY` (test mode), `STRIPE_WEBHOOK_SECRET`, the image R2
   variables and `SENTRY_DSN_API`.
 - **Worker** uses `APP_HOST`, `DATABASE_URL`, `RESOURCE_NAMESPACE`,
-  `MAIL_FROM`, `RESEND_API_KEY`, the R2 account, credentials, image and
+  `SEAL_KEY`, `MAIL_FROM`, `RESEND_API_KEY`, the R2 account, credentials, image and
   backup buckets, `FINGERPRINT_REPO`, `FINGERPRINT_REPO_TOKEN` and
   `SENTRY_DSN_API`. Hosted workers require curl 8.4 or later with HTTPS and a
   trusted CA bundle. Use separate Resend credentials for staging and
   production. The email runbook covers the hosted recovery proof and the
   operator command for recording confirmed provider outcomes. [Email runbook](docs/runbooks/email.md)
+  Give the API and worker the same high-entropy `SEAL_KEY` within each
+  environment, stored separately from database backups. Deploy workers with
+  invite decryption before enabling the API that queues sealed invitations.
+  Keep the key stable while sealed messages are pending. Local API and worker
+  processes share an automatically created key in a checkout-local ignored file.
 - **Operator backup** uses the production database, a PostgreSQL server CA,
   dedicated R2 credentials and a Cloudflare API token that can read the bucket's
   public domain settings. See [backup and restore](docs/runbooks/backup.md).

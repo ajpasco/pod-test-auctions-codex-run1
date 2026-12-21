@@ -1,6 +1,7 @@
 from dataclasses import replace
 from typing import Literal
 
+from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -11,13 +12,17 @@ from app.telemetry import log_event, report_error
 
 
 async def deliver_one(
-    engine: AsyncEngine, provider: Provider, *, notification_id: int | None = None
+    engine: AsyncEngine,
+    provider: Provider,
+    *,
+    notification_id: int | None = None,
+    seal_key: Fernet | None = None,
 ) -> bool:
     claim = None
     try:
         claim = await claim_delivery(engine, notification_id=notification_id)
         if claim is not None:
-            await deliver_claim(engine, provider, claim)
+            await deliver_claim(engine, provider, claim, seal_key)
     except OperationalError, PoolTimeout, TimeoutError:
         # The claim and any submission marker are durable. Leave recovery to
         # the next lease and let this scan advance to other eligible rows.
@@ -26,8 +31,10 @@ async def deliver_one(
     return claim is not None
 
 
-async def deliver_claim(engine: AsyncEngine, provider: Provider, claim: Claim) -> None:
-    message = delivery_message(claim)
+async def deliver_claim(
+    engine: AsyncEngine, provider: Provider, claim: Claim, seal_key: Fernet | None
+) -> None:
+    message = delivery_message(claim, seal_key)
     if message is None:
         await record_outcome(engine, claim, DeliveryResult("unknown"))
         return
@@ -44,10 +51,18 @@ async def deliver_claim(engine: AsyncEngine, provider: Provider, claim: Claim) -
         await record_outcome(engine, claim, result)
 
 
-def delivery_message(claim: Claim) -> Delivery | None:
+def delivery_message(claim: Claim, seal_key: Fernet | None) -> Delivery | None:
     if isinstance(claim.payload, dict):
         recipient = claim.payload.get("recipient")
         body = claim.payload.get("body")
+        if "sealed_body" in claim.payload:
+            sealed = claim.payload["sealed_body"]
+            if seal_key is None or not isinstance(sealed, str):
+                return None
+            try:
+                body = seal_key.decrypt(sealed.encode()).decode()
+            except InvalidToken, UnicodeDecodeError:
+                return None
         if isinstance(recipient, str) and recipient and isinstance(body, str) and body:
             return Delivery(
                 claim.notification_id,
