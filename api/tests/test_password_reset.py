@@ -530,3 +530,77 @@ def test_reset_scan_defers_locked_account_and_issues_other_requests(
         )
         assert len(queued(db, other["email"])) == 1
         assert db.scalar(text("SELECT count(*) FROM password_reset_requests")) == 0
+
+
+def test_stalled_reset_intake_returns_retryable_error_and_recovers(
+    scratch_database: psycopg.Connection, db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.main import password_reset as reset_router
+
+    monkeypatch.setattr(reset_router, "INTAKE_TIMEOUT", 0.2, raising=False)
+    form = invitation(db)
+    with TestClient(app) as client:
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        scratch_database.execute(
+            "CREATE FUNCTION slow_reset_intake() RETURNS trigger LANGUAGE plpgsql AS "
+            "'BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END'"
+        )
+        scratch_database.execute(
+            "CREATE TRIGGER slow_reset_intake BEFORE INSERT ON password_reset_requests "
+            "FOR EACH ROW EXECUTE FUNCTION slow_reset_intake()"
+        )
+        for email in (form["email"], "unknown@lotline.invalid"):
+            response = client.post(REQUEST, json={"email": email}, headers=HEADERS)
+            assert response.status_code == 503
+            assert response.json() == {"code": "database_unavailable", "field": None}
+
+        assert db.scalar(text("SELECT count(*) FROM password_reset_requests")) == 0
+        assert db.scalar(text("SELECT count(*) FROM rate_limits WHERE kind = 'reset_password'")) == 0
+        db.rollback()
+        scratch_database.execute("DROP TRIGGER slow_reset_intake ON password_reset_requests")
+        assert (
+            client.post(REQUEST, json={"email": form["email"]}, headers=HEADERS).status_code == 204
+        )
+        issue_requests()
+        assert len(queued(db, form["email"])) == 1
+
+
+@pytest.mark.usefixtures("scratch_database")
+def test_accepted_retry_waits_for_issuance_cooldown(db: Connection) -> None:
+    form = invitation(db)
+    email = form["email"]
+    with TestClient(app) as client:
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        assert client.post(REQUEST, json={"email": email}, headers=HEADERS).status_code == 204
+        issue_requests()
+        [first] = queued(db, email)
+
+        # Intake started its cooldown before the worker issued the first link.
+        db.execute(
+            text("UPDATE rate_limits SET blocked_until = now() WHERE kind = 'reset_password'")
+        )
+        db.commit()
+        assert client.post(REQUEST, json={"email": email}, headers=HEADERS).status_code == 204
+        issue_requests()
+        assert queued(db, email) == [first]
+        retry_at = db.scalar(text("SELECT retry_at FROM password_reset_requests"))
+        next_issuance = db.scalar(
+            text(
+                "SELECT created_at + interval '5 minutes' FROM auth_tokens "
+                "WHERE kind = 'reset_password'"
+            )
+        )
+        assert retry_at is not None and retry_at == next_issuance
+
+        db.execute(
+            text(
+                "UPDATE auth_tokens SET created_at = clock_timestamp() - interval '5 minutes' "
+                "WHERE kind = 'reset_password'"
+            )
+        )
+        db.execute(text("UPDATE password_reset_requests SET retry_at = clock_timestamp()"))
+        db.commit()
+        issue_requests()
+        issue_requests()
+        assert len(queued(db, email)) == 2
+        assert db.scalar(text("SELECT count(*) FROM password_reset_requests")) == 0
