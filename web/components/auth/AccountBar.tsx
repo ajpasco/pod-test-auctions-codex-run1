@@ -5,9 +5,13 @@ import { SignOutButton } from "./SignOutButton";
 
 const verificationEnabled = featureMenu.some(({ href, enabled }) => href === "/verify" && enabled);
 
-export function AccountBar({ signedIn, catalogPage, catalogDisplayName, adminInitials, confirmationDisplayName, sellLink, canInvite = false, onInvite }: {
+export function AccountBar({
+  signedIn, catalogPage, catalogTools, catalogDisplayName, adminInitials,
+  confirmationDisplayName, sellLink, canInvite = false, onInvite,
+}: {
   signedIn: boolean | null;
   catalogPage?: number;
+  catalogTools?: ReactNode;
   catalogDisplayName?: string;
   adminInitials?: string;
   confirmationDisplayName?: string;
@@ -55,6 +59,7 @@ export function AccountBar({ signedIn, catalogPage, catalogDisplayName, adminIni
       ) : (
         <div><nav aria-label="Catalog navigation">{links}</nav></div>
       )}
+      {catalogTools}
       {admin ? (
         <Link className="profile" href="/admin" aria-label="Account settings">{adminInitials}</Link>
       ) : initials !== undefined ? (

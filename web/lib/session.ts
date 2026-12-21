@@ -5,13 +5,13 @@ import { isLotId } from "./lot-id";
 
 export { isLotId } from "./lot-id";
 
-export function signInForLot(id: string): string {
-  return `/sign-in?lot=${encodeURIComponent(id)}&intent=bid`;
+export function signInForLot(id: string, intent: "bid" | "watch" = "bid"): string {
+  return `/sign-in?lot=${encodeURIComponent(id)}&intent=${intent}`;
 }
 
 export function signInDestination(lot?: string | string[], intent?: string | string[]): string {
-  if (intent === "bid" && typeof lot === "string" && isLotId(lot)) {
-    return `/lots/${lot}?intent=bid`;
+  if ((intent === "bid" || intent === "watch") && typeof lot === "string" && isLotId(lot)) {
+    return `/lots/${lot}${intent === "bid" ? "?intent=bid" : ""}`;
   }
   if (intent === "confirm-email") return "/confirm-email";
   return "/browse";

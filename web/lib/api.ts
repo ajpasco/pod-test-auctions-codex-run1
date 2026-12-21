@@ -4,6 +4,7 @@ import type { components, operations } from "./api.generated";
 export type SampleRecord = components["schemas"]["Record"];
 export type SampleAccount = components["schemas"]["DemoLogin"]["account"];
 export type PublicLotCard = components["schemas"]["PublicLotCard"];
+export type CatalogQuery = NonNullable<operations["browseListings"]["parameters"]["query"]>;
 export type PublicLotPage = operations["browseListings"]["responses"][200]["content"]["application/json"];
 export const retryMessage = "That didn’t go through. Try again.";
 
@@ -41,9 +42,12 @@ async function request(path: string | URL, options: RequestInit = {}, signal?: A
   return result;
 }
 
-export async function browseListings(origin: URL, page: number): Promise<PublicLotPage> {
+export async function browseListings(origin: URL, page: number, filters: CatalogQuery = {}): Promise<PublicLotPage> {
   const url = new URL("/listings", origin);
   url.searchParams.set("page", String(page));
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined) url.searchParams.set(key, String(value));
+  }
   const result = await request(url.toString());
   return result.json() as Promise<PublicLotPage>;
 }

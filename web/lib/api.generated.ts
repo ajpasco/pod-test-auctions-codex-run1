@@ -1358,6 +1358,11 @@ export interface components {
             /** Price Cents */
             price_cents: number;
             /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
              * Status
              * @enum {string}
              */
@@ -3459,7 +3464,7 @@ export interface operations {
                     "application/json": components["schemas"]["PublicLotPage"];
                 };
             };
-            /** @description Invalid input */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;

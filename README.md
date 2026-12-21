@@ -48,7 +48,12 @@ filters records by that session's account. Use
 only one feature and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
 `payments`, `notifications`, `delivery`, `ratings`, `admin`, `sessions`,
-`verification`, `catalog` and `invites`.
+`verification`, `catalog`, `search` and `invites`.
+
+To try catalog search, enter **Portland Oregon** to find the Porsche by its public
+location. Search **sample live catalog** and choose **Highest price** to browse
+a sorted result set across two pages. **Clear filters** returns to Live with
+Ending soonest sorting. On a phone, tap the search icon to expand the filters.
 With the local worker running, `bin/seed --feature delivery` queues a sample
 email. Use `bin/sent-messages` to see its subject once the worker accepts it.
 The sample accounts are `demo-bidder@lotline.invalid`,
