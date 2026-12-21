@@ -1,10 +1,10 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { EmailPreferences } from "../../../components/account/EmailPreferences";
 import { SignOutButton } from "../../../components/auth/SignOutButton";
 import { ApiRequestError, readAccount, readEmailSettings, retryMessage } from "../../../lib/api";
 import { webSettings } from "../../../lib/env";
 import { currentSession } from "../../../lib/session";
+import { SettingsDocument } from "./SettingsDocument";
 
 async function loadSettings(session: string) {
   const { apiUrl } = webSettings();
@@ -29,18 +29,19 @@ export default async function SettingsPage() {
 
   const initials = settings?.account.display_name.trim().split(/\s+/u).slice(0, 2)
     .map((part) => Array.from(part)[0]).join("").toLocaleUpperCase();
-  const links = <Link href="/browse">Browse</Link>;
+  // Document navigation keeps the history entry out of the client router cache.
+  const links = <a href="/browse">Browse</a>;
   return (
-    <main>
+    <SettingsDocument>
       <section className="page" aria-label="Account settings">
         <header className="bar">
-          <Link className="wordmark" href="/browse">Lotline</Link>
+          <a className="wordmark" href="/browse">Lotline</a>
           <nav aria-label="Marketplace">{links}</nav>
           <details>
             <summary>Menu</summary>
             <nav aria-label="Mobile marketplace">{links}</nav>
           </details>
-          {initials && <Link className="profile" href="/settings" aria-label="Account settings" aria-current="page">{initials}</Link>}
+          {initials && <a className="profile" href="/settings" aria-label="Account settings" aria-current="page">{initials}</a>}
         </header>
         {settings ? (
           <EmailPreferences
@@ -61,6 +62,6 @@ export default async function SettingsPage() {
           </div>
         )}
       </section>
-    </main>
+    </SettingsDocument>
   );
 }

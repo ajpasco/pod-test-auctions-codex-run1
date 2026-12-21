@@ -1,3 +1,7 @@
+.document[hidden] {
+  display: none;
+}
+
 .identity {
   overflow-wrap: anywhere;
 }
