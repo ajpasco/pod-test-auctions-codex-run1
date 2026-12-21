@@ -17,3 +17,5 @@ Use the intended text weight for both the address and its hint on desktop and ph
 ## Notes
 
 See [STR-4 review](../.pod/reports/STR-4-review-20261221T151415Z.md).
+
+The [invitation privacy QA](../.pod/reports/BUG-146-qa-20261221T205759Z.md) also observed this difference during the access batch recheck.
