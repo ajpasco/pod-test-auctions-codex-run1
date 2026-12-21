@@ -194,11 +194,13 @@ overwrite forwarded addresses on direct public requests. Budget one additional
 database connection per API replica for reset intake.
 
 At every public web ingress, including the CDN, load balancer and reverse
-proxy, log the request method and path without the query string. An emailed
-`/reset/confirm` URL carries a password reset credential in its query.
-Omit raw request URIs, query strings and Referer values from access logs,
-error logs, and exported telemetry. Verify this on the target ingress using
-the [pre-traffic drill](docs/runbooks/migrations.md).
+proxy, log the request method and path. Omit raw request URIs, query strings,
+Referer values and request bodies from access logs, error logs and exported
+telemetry. Reset email links carry the credential in the URL fragment. The
+browser reads it locally and sends it only in the reset check and confirmation
+POST bodies. Disable click tracking for reset emails and verify that the
+delivered link preserves its fragment. Verify ingress logging using the
+[pre-traffic drill](docs/runbooks/migrations.md).
 
 ## Checks
 

@@ -14,7 +14,12 @@
    is applied. When replacing workers that lack the reset email expiry check,
    pause password reset requests at ingress and drain in-flight requests.
    Drain and stop those workers before starting the new worker. Retire any
-   older reset scanner before the new scanner starts.
+   older reset scanner before the new scanner starts. When upgrading from
+   query-based reset links, pause new reset requests and let existing links
+   expire before switching the web and worker together. Confirm reset intake
+   is drained and no legacy reset message is still eligible for delivery.
+   Users with an older link can request a new one from the unavailable-link
+   screen when reset requests reopen.
 4. Set the deployment shell variable `TRUSTED_PROXY_IPS` to the verified
    forwarding proxies' comma-separated IPs or CIDRs as described in the
    [README's ingress setup](../../README.md#environments). Start the API with
