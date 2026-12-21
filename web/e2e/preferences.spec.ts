@@ -160,3 +160,39 @@ test("signing back into an expired session preserves the open draft", async ({ p
   await save.click();
   await expect(page.getByRole("heading", { name: "Preferences saved" })).toBeVisible();
 });
+
+for (const nextAccount of ["signed out", "demo-admin@lotline.invalid"]) {
+  test(`Back to settings checks the session after switching to ${nextAccount}`, async ({ page, context }) => {
+    const signIn = async (tab: typeof page, email: string) => {
+      await tab.goto("/sign-in");
+      await tab.getByLabel("Email").fill(email);
+      await tab.getByLabel("Password").fill("Lotline sample account 2026");
+      await tab.getByRole("button", { name: "Sign in" }).click();
+      await expect(tab).toHaveURL(/\/browse$/);
+    };
+
+    const previousAccount = "demo-bidder@lotline.invalid";
+    await signIn(page, previousAccount);
+    await page.getByRole("link", { name: "Account settings" }).click();
+    await expect(page.getByText(previousAccount, { exact: false })).toBeVisible();
+    await page.getByRole("link", { name: "Lotline" }).click();
+    await expect(page).toHaveURL(/\/browse$/);
+
+    const other = await context.newPage();
+    await other.goto("/settings");
+    await other.getByRole("button", { name: "Sign out" }).click();
+    await expect(other).toHaveURL(/\/browse$/);
+    if (nextAccount !== "signed out") await signIn(other, nextAccount);
+
+    await page.bringToFront();
+    await page.goBack();
+    if (nextAccount === "signed out") {
+      await expect(page).toHaveURL(/\/sign-in$/);
+      await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    } else {
+      await expect(page).toHaveURL(/\/settings$/);
+      await expect(page.getByText(nextAccount, { exact: false })).toBeVisible();
+    }
+    await expect(page.getByText(previousAccount, { exact: false })).toHaveCount(0);
+  });
+}
