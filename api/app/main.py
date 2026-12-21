@@ -26,6 +26,7 @@ from app.routers import (
     payments,
     preferences,
     ratings,
+    registration,
     sessions,
     watches,
 )
@@ -62,6 +63,7 @@ for feature in (
     payments,
     preferences,
     ratings,
+    registration,
     admin,
     admin_invites,
 ):

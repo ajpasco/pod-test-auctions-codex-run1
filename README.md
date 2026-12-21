@@ -68,8 +68,22 @@ the seller. Change a choice, save, then return to settings to see it persisted.
 
 To try invitations, sign in with the sample admin from Browse and choose
 **Invite a user**. Send to a sample address such as `jordan@example.com`.
+
 With the local worker running, `bin/sent-messages` shows the invitation email
 subject. The 20-invite allowance resets at midnight UTC.
+
+To walk registration in a fresh local database, start the web and API with
+the worker stopped. Run `bin/seed --feature accounts` and open
+`/join?token=lotline-sample-invite` using the web origin. Register
+`demo-invite@lotline.invalid`, then read the sample's queued confirmation URL:
+
+```sh
+APP_ENV=development DATABASE_URL="$(bin/db development url)" \
+  uv run --directory api --locked python -m app.sample_data.registration
+```
+
+Open that URL and confirm to land signed in on Browse. For a fresh hosted
+environment, use the [first-admin runbook](docs/runbooks/first-admin.md).
 
 The Hasselblad lot is live for three days from its first seed. When it expires,
 run `bin/setup` and `bin/seed --feature sessions` in a fresh checkout, then

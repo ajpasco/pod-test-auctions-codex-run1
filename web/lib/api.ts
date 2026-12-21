@@ -133,6 +133,28 @@ export async function signIn(credentials: Credentials) {
   });
 }
 
+const registrationPaths = ["auth/invite/check", "auth/register", "auth/confirm-email"];
+
+function postRegistration(path: string, payload: components["schemas"]["Register"] | { token: string }, signal?: AbortSignal) {
+  return request(`/api/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", [csrfHeader]: "1" },
+    body: JSON.stringify(payload),
+  }, signal);
+}
+
+export async function checkInvitation(token: string, signal: AbortSignal) {
+  await postRegistration("auth/invite/check", { token }, signal);
+}
+
+export async function registerAccount(payload: components["schemas"]["Register"]) {
+  await postRegistration("auth/register", payload);
+}
+
+export async function confirmEmail(token: string) {
+  await postRegistration("auth/confirm-email", { token });
+}
+
 export async function createInvite(payload: components["schemas"]["InviteInput"]) {
   const result = await request("/api/admin/invites", {
     method: "POST",
@@ -172,7 +194,7 @@ export async function readPublicLot(origin: URL, id: string) {
 export function isSessionRoute(method: string, path: string): boolean {
   return (method === "GET" && (path === "account" || path === "account/settings"))
     || (method === "PATCH" && path === "account/settings")
-    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites"));
+    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites" || registrationPaths.includes(path)));
 }
 
 export async function forwardSession(
@@ -188,7 +210,7 @@ export async function forwardSession(
     headers.set("cookie", `${sessionCookieName}=${token}`);
   }
 
-  const hasJsonBody = path === "auth/sign-in" || path === "admin/invites" || request.method === "PATCH";
+  const hasJsonBody = path === "auth/sign-in" || path === "admin/invites" || registrationPaths.includes(path) || request.method === "PATCH";
   if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     const fetchSite = request.headers.get("sec-fetch-site");

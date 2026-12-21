@@ -109,7 +109,7 @@ function LotContent({ lot, account, intent, id, overlay, header }: {
           </div>
         )}
         {account === "failed" && <LotRetry account />}
-        {live && account && account !== "failed" && intent === "bid" && (
+        {live && account && account !== "failed" && (!account.email_confirmed || intent === "bid") && (
           <p className="note" role="status">
             {account.email_confirmed ? "You signed in to bid on this lot." : "Confirm your email before bidding or selling"}
           </p>

@@ -66,6 +66,11 @@ async def create_session(
     slots = cast(CapacityLimiter, request.app.state.sign_in_slots)
     async with slots, database_session(request) as db:
         account, token = await sign_in(db, email, payload.password, session_token(request))
+    set_session_cookie(response, token)
+    return PrivateAccount.model_validate(dict(account))
+
+
+def set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
         key=MARKETPLACE_SESSION_COOKIE,
         value=token,
@@ -74,7 +79,6 @@ async def create_session(
         httponly=True,
         samesite="lax",
     )
-    return PrivateAccount.model_validate(dict(account))
 
 
 @router.post(
