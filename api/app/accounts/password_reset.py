@@ -51,7 +51,14 @@ async def request_reset(db: AsyncSession, email: str, origin: str, settings: Set
     await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"{KIND}:intake", 0))))
     now = cast(datetime, await db.scalar(select(func.clock_timestamp())))
     address = (rate_limits.c.kind == KIND, rate_limits.c.key == key)
-    if await db.scalar(select(rate_limits.c.key).where(*address, rate_limits.c.blocked_until > now)):
+    active_window = (
+        await db.execute(
+            select(rate_limits.c.window_start, rate_limits.c.count.label("accepted")).where(
+                *address, rate_limits.c.blocked_until > now
+            )
+        )
+    ).one_or_none()
+    if active_window is not None and active_window.accepted >= 2:
         return
 
     # Quarantined requests must leave room for requests the worker can open.
@@ -62,11 +69,19 @@ async def request_reset(db: AsyncSession, email: str, origin: str, settings: Set
     )
     if pending is not None and pending >= MAX_PENDING_RESETS:
         return
-    await db.execute(
-        rate_limits.insert().values(
-            kind=KIND, key=key, window_start=now, count=1, blocked_until=now + COOLDOWN
+    if active_window is None:
+        await db.execute(
+            rate_limits.insert().values(
+                kind=KIND, key=key, window_start=now, count=1, blocked_until=now + COOLDOWN
+            )
         )
-    )
+    else:
+        # Keep one replacement in this window without looking up the account at intake.
+        await db.execute(
+            update(rate_limits)
+            .where(*address, rate_limits.c.window_start == active_window.window_start)
+            .values(count=2)
+        )
     await db.execute(
         password_reset_requests.insert().values(
             sealed_destination=settings.seal_key.encrypt(f"{email}\n{origin}".encode()).decode(),
@@ -189,19 +204,29 @@ async def issue_reset(
         )
     ).one_or_none()
     if account is None:
+        await release_replacement_slot(db, email, created_at)
         return None
 
-    # Keep accepted requests until the account is eligible for another link.
-    # Check under the account lock so concurrent workers share the same cooldown.
-    retry_at = await db.scalar(
-        select(func.max(auth_tokens.c.created_at) + COOLDOWN).where(
-            auth_tokens.c.user_id == account.id,
-            auth_tokens.c.kind == KIND,
-            auth_tokens.c.created_at > func.clock_timestamp() - COOLDOWN,
+    # Recheck under the account lock so all workers share the same cooldown.
+    latest = (
+        await db.execute(
+            select(auth_tokens.c.created_at, auth_tokens.c.used_at, auth_tokens.c.expires_at)
+            .where(auth_tokens.c.user_id == account.id, auth_tokens.c.kind == KIND)
+            .order_by(auth_tokens.c.created_at.desc())
+            .limit(1)
         )
-    )
-    if retry_at is not None:
-        return cast(datetime, retry_at)
+    ).one_or_none()
+    if latest is not None:
+        now = cast(datetime, await db.scalar(select(func.clock_timestamp())))
+        retry_at = cast(datetime, latest.created_at) + COOLDOWN
+        if latest.used_at is None and latest.expires_at > now:
+            # A usable link covers duplicate requests. Free the replacement slot so
+            # a later request can still be retained if the link has since been used.
+            released = await release_replacement_slot(db, email, created_at)
+            if released or latest.created_at >= created_at:
+                return None
+        if retry_at > now:
+            return retry_at
 
     token = token_urlsafe(32)
     await db.execute(
@@ -226,6 +251,22 @@ async def issue_reset(
         seal_key=seal_key,
     )
     return None
+
+
+async def release_replacement_slot(db: AsyncConnection, email: str, created_at: datetime) -> bool:
+    released = await db.scalar(
+        update(rate_limits)
+        .where(
+            rate_limits.c.kind == KIND,
+            rate_limits.c.key == fingerprint(email),
+            rate_limits.c.count == 2,
+            rate_limits.c.window_start < created_at,
+            rate_limits.c.blocked_until > created_at,
+        )
+        .values(count=1)
+        .returning(rate_limits.c.window_start)
+    )
+    return released is not None
 
 
 async def available_reset(db: AsyncSession, token: str, *, lock: bool = False) -> int:

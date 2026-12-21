@@ -146,7 +146,7 @@ export function ResetForm({ token }: { token?: string }) {
     <div className="panel">
       <h1>{heading}</h1>
       {error && !error.field && <p className="note warn" role="alert">{error.message}</p>}
-      <form method="post" noValidate onSubmit={submit} aria-busy={pending}>
+      <form className="reset-form" method="post" noValidate onSubmit={submit} aria-busy={pending}>
         {(requesting ? emailFields : passwordFields).map(({ name, label }) => {
           const email = name === "email";
           const id = `reset-${name}`;

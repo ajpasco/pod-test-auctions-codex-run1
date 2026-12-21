@@ -11,15 +11,20 @@ def invite_message(origin: str, token: str, recipient: str) -> tuple[str, str]:
 
 
 def action_message(
-    subject: str, instructions: str, action: str, link: str, recipient: str
+    subject: str, instructions: str, action: str, link: str, recipient: str, *, framed: bool = False
 ) -> tuple[str, str]:
     text = f"{subject}\n\n{instructions}\n\n{action}: {link}"
+    frame = (
+        "padding:clamp(16px,3vw,32px);background:#FFFFFF;border:1px solid #D3D0CC;border-radius:24px"
+        if framed
+        else "padding:16px 32px"
+    )
     # Inline the approved palette and typography for clients that strip stylesheets.
     html = f"""<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="margin:0;background:#F6F5F3;color:#171719;font:16px/1.5 Geist,system-ui,sans-serif">
-  <div style="padding:16px 32px">
+  <div style="{frame}">
     <article style="box-sizing:border-box;max-width:640px;margin:auto;padding:24px;
       padding:clamp(16px,4vw,32px);background:#FFFFFF;border:1px solid #D3D0CC;border-radius:16px">
       <p style="margin:0 0 16px;font-size:20px;font-weight:850;letter-spacing:-.07em"><span

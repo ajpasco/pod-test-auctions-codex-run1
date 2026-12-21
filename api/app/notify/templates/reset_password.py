@@ -16,6 +16,7 @@ def reset_message(origin: str, token: str, recipient: str) -> tuple[str, str]:
         ACTION,
         link,
         recipient,
+        framed=True,
     )
 
 
