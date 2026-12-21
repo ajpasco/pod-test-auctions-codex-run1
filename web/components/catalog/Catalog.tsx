@@ -4,6 +4,7 @@ import { browseListings } from "../../lib/api";
 import { webSettings } from "../../lib/env";
 import { currentAccount } from "../../lib/session";
 import { AccountBar } from "../auth/AccountBar";
+import { SignOutButton } from "../auth/SignOutButton";
 import { CatalogClock } from "./CatalogClock";
 import { CatalogRetry } from "./CatalogRetry";
 import { FeaturedLots } from "./FeaturedLots";
@@ -26,15 +27,17 @@ export async function Catalog({ page, children }: { page: number; children?: Rea
     loadPage(page),
     currentAccount().catch(() => "unavailable" as const),
   ]);
+  const viewer = account === "unavailable" ? null : account;
   const featured = page === 1 ? data?.featured ?? [] : [];
   const Clock = data?.items.length || featured.length ? CatalogClock : Fragment;
   return (
     <main>
       <section className={data ? "page catalog-page" : "page"} aria-label="Browse">
         <AccountBar
-          signedIn={account !== null}
-          canInvite={account !== "unavailable" && account?.is_admin}
+          signedIn={account === "unavailable" ? null : viewer !== null}
+          canInvite={viewer?.is_admin}
           catalogPage={data ? page : undefined}
+          catalogDisplayName={viewer?.display_name}
         />
         <h1 className="sr-only">Browse</h1>
         {data && account === "unavailable" && <CatalogRetry accountOnly />}
@@ -58,6 +61,7 @@ export async function Catalog({ page, children }: { page: number; children?: Rea
             )}
           </Clock>
         ) : <CatalogRetry />}
+        {viewer && <footer className="actions"><SignOutButton /></footer>}
       </section>
       {children}
     </main>

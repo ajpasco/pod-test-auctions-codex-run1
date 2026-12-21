@@ -5,9 +5,10 @@ import { SignOutButton } from "./SignOutButton";
 
 const verificationEnabled = featureMenu.some(({ href, enabled }) => href === "/verify" && enabled);
 
-export function AccountBar({ signedIn, catalogPage, adminInitials, confirmationDisplayName, sellLink, canInvite = false, onInvite }: {
+export function AccountBar({ signedIn, catalogPage, catalogDisplayName, adminInitials, confirmationDisplayName, sellLink, canInvite = false, onInvite }: {
   signedIn: boolean | null;
   catalogPage?: number;
+  catalogDisplayName?: string;
   adminInitials?: string;
   confirmationDisplayName?: string;
   sellLink?: ReactNode;
@@ -16,7 +17,8 @@ export function AccountBar({ signedIn, catalogPage, adminInitials, confirmationD
 }) {
   const admin = adminInitials !== undefined;
   const confirmation = confirmationDisplayName !== undefined;
-  const initials = confirmationDisplayName?.trim().split(/\s+/u).slice(0, 2)
+  const catalogAccount = catalogDisplayName !== undefined;
+  const initials = (catalogDisplayName ?? confirmationDisplayName)?.trim().split(/\s+/u).slice(0, 2)
     .map((word) => Array.from(word)[0]?.toUpperCase()).join("");
   const links = (
     <>
@@ -25,7 +27,7 @@ export function AccountBar({ signedIn, catalogPage, adminInitials, confirmationD
           <Link href="/browse" aria-current={catalogPage === 1 ? "page" : undefined}>Browse</Link>
           {confirmation && (sellLink ?? <Link href="/sell">Sell</Link>)}
           {!confirmation && verificationEnabled && <Link href="/verify">Verify a bid</Link>}
-          {!confirmation && signedIn && (
+          {initials === undefined && signedIn && (
             // eslint-disable-next-line @next/next/no-html-link-for-pages -- Load private settings through a fresh document request.
             <a href="/settings">Account settings</a>
           )}
@@ -42,9 +44,9 @@ export function AccountBar({ signedIn, catalogPage, adminInitials, confirmationD
   return (
     <header className="bar">
       <Link className="wordmark" href={admin ? "/admin" : "/browse"}>Lotline</Link>
-      {catalogPage === undefined ? (
+      {catalogPage === undefined || catalogAccount ? (
         <>
-          <nav aria-label="Marketplace">{links}</nav>
+          <nav aria-label={catalogPage === undefined ? "Marketplace" : "Catalog navigation"}>{links}</nav>
           <details>
             <summary>Menu</summary>
             <nav aria-label="Mobile marketplace">{links}</nav>
@@ -55,7 +57,7 @@ export function AccountBar({ signedIn, catalogPage, adminInitials, confirmationD
       )}
       {admin ? (
         <Link className="profile" href="/admin" aria-label="Account settings">{adminInitials}</Link>
-      ) : confirmation ? (
+      ) : initials !== undefined ? (
         // eslint-disable-next-line @next/next/no-html-link-for-pages -- Load private settings through a fresh document request.
         <a className="profile" href="/settings" aria-label="Account settings">{initials}</a>
       ) : signedIn && <SignOutButton />}

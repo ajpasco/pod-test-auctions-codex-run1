@@ -112,7 +112,7 @@ export function RegistrationForm({ invite }: { invite: string }) {
         </>
       )}
       {inviteState === "available" && (
-        <form method="post" noValidate onSubmit={submit} aria-busy={pending}>
+        <form className="registration-form" method="post" noValidate onSubmit={submit} aria-busy={pending}>
           {error && !error.field && <p className="note warn" role="alert">{error.message}</p>}
           {fields.map(({ name, label, type, autoComplete, hint }) => {
             const invalid = error?.field === name;
