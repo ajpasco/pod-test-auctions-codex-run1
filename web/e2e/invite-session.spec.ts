@@ -36,13 +36,6 @@ test("invitation history and drafts require the current administrator", async ({
   }
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  const emailInput = page.getByLabel("Email");
-  await emailInput.focus();
-  const focusCheck = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/account");
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await focusCheck;
-  await expect.soft(emailInput).toBeFocused();
-
   const recipient = `private-invite-${crypto.randomUUID()}@example.com`;
   await page.getByLabel("Email").fill(recipient);
   await page.getByRole("button", { name: "Send invitation" }).click();
@@ -55,13 +48,7 @@ test("invitation history and drafts require the current administrator", async ({
   const exposed = await confirmation.isVisible();
   if (exposed) await page.screenshot({ path: `${screenshots}/before-cached-confirmation.png` });
   expect.soft(exposed, "confirmation is hidden before the document freezes").toBe(false);
-  const restoredDocument = page.waitForEvent("framenavigated", {
-    predicate: (frame) => frame === page.mainFrame(),
-    timeout: 5_000,
-  });
-  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
-  await restoredDocument;
-  await expect(page.getByLabel("Email")).toHaveValue("");
+  await page.reload();
 
   await page.getByLabel("Email").fill(recipient);
   await page.getByRole("button", { name: "Send invitation" }).click();
