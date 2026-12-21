@@ -23,7 +23,17 @@ test("request a reset, correct validation errors, and sign in with the new passw
     "uv", ["run", "--directory", "../api", "--locked", "python", "-m", "app.sample_data.password_reset"],
     { encoding: "utf8" },
   ).trim();
-  await page.goto(link);
+  const resetUrl = new URL(link);
+  const token = new URLSearchParams(resetUrl.hash.slice(1)).get("token");
+  expect(resetUrl.search === "").toBe(true);
+  expect(Boolean(token)).toBe(true);
+
+  const document = await page.goto(resetUrl.href);
+  expect(document?.ok()).toBe(true);
+  const requestUrl = new URL(document!.request().url());
+  expect(requestUrl.pathname).toBe("/reset/confirm");
+  expect(requestUrl.search).toBe("");
+  expect((await document!.text()).includes(token!)).toBe(false);
   const password = page.getByLabel("New password", { exact: true });
   const repeat = page.getByLabel("Repeat new password");
   await password.fill(newPassword);
@@ -35,6 +45,7 @@ test("request a reset, correct validation errors, and sign in with the new passw
   await repeat.fill(newPassword);
   await page.getByRole("button", { name: "Save password" }).click();
   await expect(page.getByText("Sign in with your new password.")).toBeVisible();
+  await expect(page).toHaveURL("/reset/confirm");
   await page.getByRole("main").getByRole("link", { name: "Sign in", exact: true }).last().click();
   await page.getByLabel("Email", { exact: true }).fill(browserEmail);
   await page.getByLabel("Password", { exact: true }).fill(newPassword);
@@ -45,7 +56,7 @@ test("request a reset, correct validation errors, and sign in with the new passw
 });
 
 test("unknown emails receive the generic confirmation and invalid links offer a new request", async ({ page }) => {
-  await page.goto("/reset/confirm?token=invalid");
+  await page.goto("/reset/confirm#token=invalid");
   await expect(page.getByText("This reset link is unavailable. Request a new one.")).toBeVisible();
   await page.getByRole("link", { name: "Request a new reset link" }).click();
   await page.getByLabel("Email", { exact: true }).fill("unknown-reset@lotline.invalid");
