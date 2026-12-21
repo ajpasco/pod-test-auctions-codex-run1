@@ -26,12 +26,6 @@ class AdminAuditEntry(BaseModel):
     created_at: datetime
 
 
-class AdminAuditPage(BaseModel):
-    items: list[AdminAuditEntry]
-    page: int
-    has_more: bool
-
-
 class AdminRating(PublicRating):
     order_id: int
     author_id: int | None
@@ -75,9 +69,4 @@ async def rating(rating_id: int) -> AdminRating:
 
 @router.post("/ratings/{rating_id}/remove", operation_id="removeRating")
 async def remove_rating(rating_id: int, _input: ModerationInput) -> AdminAuditEntry:
-    unavailable()
-
-
-@router.get("/actions", operation_id="getAdminActions")
-async def actions(page: int = 1) -> AdminAuditPage:
     unavailable()

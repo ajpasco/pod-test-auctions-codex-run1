@@ -1,6 +1,7 @@
 from sqlalchemy import Connection
 
 from app.db.domain import admin_actions
+from app.sample_data import admin_audit
 from app.sample_data.common import ADMIN, CANCELLED, put
 
 
@@ -16,3 +17,4 @@ def seed(db: Connection) -> None:
         reason="Sample ownership review",
         outcome="cancelled",
     )
+    admin_audit.seed(db)

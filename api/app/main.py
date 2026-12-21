@@ -18,6 +18,7 @@ from app.errors import ApiError, Problem
 from app.routers import (
     accounts,
     admin,
+    admin_audit,
     admin_invites,
     auctions,
     catalog,
@@ -64,6 +65,7 @@ for feature in (
     ratings,
     registration,
     admin,
+    admin_audit,
     admin_invites,
 ):
     app.include_router(feature.router)

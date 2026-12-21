@@ -27,3 +27,9 @@ Audit edits and admin control over bids.
 ## Notes
 
 Needs STR-4.
+
+### Integrating the existing account navigation
+
+While the batch sync is pending, the build work is limited to resolving and staging the conflict in `web/components/auth/AccountBar.tsx`. Both parents already have committed tests for their behavior. Combine the existing search, account, mobile menu and invitation controls with the admin navigation and fresh session checks on audit navigation and Back. Run the existing regression, lint and type checks on the resolution. Report results and leave the merge commit to the orchestrator. No new behavior, test edits or commits are part of this resolution.
+
+Once the orchestrator has committed the sync, handle additional fixes in a separate tests-first build. Check that two invitations to the same address remain distinguishable and that the confirmation header matches the approved view. Verify two consecutive runs of the focused audit suite using the same seeded story database. Keep pagination fixtures isolated, all assertions intact and audit records immutable.

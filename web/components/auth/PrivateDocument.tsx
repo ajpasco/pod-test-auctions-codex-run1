@@ -1,9 +1,9 @@
 "use client";
 
 import { type ReactNode, useLayoutEffect, useRef } from "react";
-import styles from "./settings.module.css";
+import styles from "./private-document.module.css";
 
-export function SettingsDocument({ children }: { children: ReactNode }) {
+export function PrivateDocument({ children }: { children: ReactNode }) {
   const content = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {

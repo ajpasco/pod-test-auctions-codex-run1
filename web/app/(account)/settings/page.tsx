@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
+import { PrivateDocument } from "../../../components/auth/PrivateDocument";
 import { EmailPreferences } from "../../../components/account/EmailPreferences";
 import { SignOutButton } from "../../../components/auth/SignOutButton";
 import { ApiRequestError, readAccount, readEmailSettings, retryMessage } from "../../../lib/api";
 import { webSettings } from "../../../lib/env";
 import { featureMenu } from "../../../lib/features";
 import { currentSession } from "../../../lib/session";
-import { SettingsDocument } from "./SettingsDocument";
 import { SettingsHeader } from "./SettingsHeader";
 
 const settingsNavigation = ["/browse", "/my-bids", "/watchlist", "/verify", "/my-listings", "/sell", "/settings"];
@@ -43,7 +43,7 @@ export default async function SettingsPage() {
     );
   });
   return (
-    <SettingsDocument>
+    <PrivateDocument>
       <section className="page" aria-label="Account settings">
         {settings ? (
           <EmailPreferences
@@ -69,6 +69,6 @@ export default async function SettingsPage() {
           </>
         )}
       </section>
-    </SettingsDocument>
+    </PrivateDocument>
   );
 }
