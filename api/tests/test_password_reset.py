@@ -494,3 +494,39 @@ def test_expired_reset_email_is_never_submitted(db: Connection, previous: str) -
         assert tuple(row) == ("reconcile", None, True)
     else:
         assert tuple(row) == ("cancelled", None, False)
+
+
+def test_reset_scan_defers_locked_account_and_issues_other_requests(
+    scratch_database: psycopg.Connection, db: Connection
+) -> None:
+    locked = invitation(db)
+    other = invitation(db)
+    with TestClient(app) as client:
+        for form in (locked, other):
+            assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+            assert (
+                client.post(REQUEST, json={"email": form["email"]}, headers=HEADERS).status_code
+                == 204
+            )
+
+        with scratch_database.transaction():
+            scratch_database.execute(
+                "SELECT id FROM users WHERE email = %s FOR UPDATE", (locked["email"],)
+            )
+            issue_requests()
+            assert queued(db, locked["email"]) == []
+            assert len(queued(db, other["email"])) == 1
+            assert db.scalars(
+                text("SELECT retry_at > clock_timestamp() FROM password_reset_requests")
+            ).all() == [True]
+
+        scratch_database.execute("UPDATE password_reset_requests SET retry_at = clock_timestamp()")
+        issue_requests()
+        issue_requests()
+        [message] = queued(db, locked["email"])
+        assert (
+            client.post(CHECK, json={"token": link_token(message)}, headers=HEADERS).status_code
+            == 204
+        )
+        assert len(queued(db, other["email"])) == 1
+        assert db.scalar(text("SELECT count(*) FROM password_reset_requests")) == 0
