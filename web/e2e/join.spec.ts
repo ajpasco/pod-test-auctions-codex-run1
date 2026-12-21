@@ -27,6 +27,9 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
   await expect(page.getByRole("link", { name: "Sign in", exact: true }).first()).toBeVisible();
   await expect(address).toBeHidden();
   await page.context().addCookies(cookies);
+  await page.goto("/confirm-email");
+  await auctionLink.click();
+  await expect(page.getByRole("heading", { name: "Confirm your email to bid" })).toBeVisible();
   await page.goto("/sell?lot=invalid");
   await expect(page.getByRole("link", { name: "Back to auction" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Browse lots" })).toHaveAttribute("href", "/browse");
