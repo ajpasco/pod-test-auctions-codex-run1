@@ -8,7 +8,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app.auctions.public import public_lot
-from app.dependencies import Database
+from app.dependencies import ConfirmedAccount, Database
 from app.errors import ApiError, Problem
 from app.routers.listings import PublicLotCard
 from app.routers.stubs import feature_router, unavailable
@@ -76,8 +76,12 @@ async def position(auction_id: int) -> PrivatePosition:
     unavailable()
 
 
-@router.post("/auctions/{auction_id}/bids", operation_id="submitBid")
-async def submit_bid(auction_id: int, _input: BidInput) -> PrivateBid:
+@router.post(
+    "/auctions/{auction_id}/bids",
+    operation_id="submitBid",
+    responses={401: {"model": Problem}, 403: {"model": Problem}},
+)
+async def submit_bid(auction_id: int, _input: BidInput, _account: ConfirmedAccount) -> PrivateBid:
     unavailable()
 
 

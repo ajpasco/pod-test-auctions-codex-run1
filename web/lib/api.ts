@@ -14,9 +14,15 @@ export class SampleApiError extends Error {
 }
 
 type Problem = components["schemas"]["Problem"];
+type RegistrationProblems = components["schemas"]["RegistrationProblems"];
 
 export class ApiRequestError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly field?: string | null) {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly field?: string | null,
+    readonly additionalErrors: Problem[] = [],
+  ) {
     super(retryMessage);
   }
 }
@@ -28,9 +34,9 @@ async function request(path: string | URL, options: RequestInit = {}, signal?: A
     signal: signal ?? AbortSignal.timeout(10_000),
   });
   if (!result.ok) {
-    const body: Partial<Problem> = await result.json().catch(() => ({}));
+    const body: Partial<RegistrationProblems> = await result.json().catch(() => ({}));
     if (body.code === "sample_account_missing") throw new SampleApiError(body.code);
-    throw new ApiRequestError(result.status, body.code ?? "unexpected_error", body.field);
+    throw new ApiRequestError(result.status, body.code ?? "unexpected_error", body.field, body.additional_errors);
   }
   return result;
 }
@@ -96,11 +102,43 @@ export async function forwardSample(request: Request, segments: string[], origin
 
 const csrfHeader = "x-csrf-protection";
 const settingsAccountHeader = "x-settings-account";
+const browserSessionKey = "lotline:session-change";
 export const sessionCookieName = "__Host-lotline_session";
 export const sessionTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 type Credentials = components["schemas"]["SignIn"];
 export type Account = components["schemas"]["PrivateAccount"];
 export type EmailSettings = components["schemas"]["PrivateSettings"];
+
+export function browserSessionRevision() {
+  try {
+    return window.localStorage.getItem(browserSessionKey);
+  } catch {
+    return null;
+  }
+}
+
+export function onBrowserSessionChange(listener: () => void) {
+  function onStorage(event: StorageEvent) {
+    if (event.key === browserSessionKey) listener();
+  }
+
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(browserSessionKey, listener);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(browserSessionKey, listener);
+  };
+}
+
+function notifyBrowserSessionChange() {
+  try {
+    // A change marker is enough to invalidate cached state across tabs.
+    window.localStorage.setItem(browserSessionKey, crypto.randomUUID());
+  } catch {
+    // Focus and visibility checks still refresh the session when storage is unavailable.
+  }
+  window.dispatchEvent(new Event(browserSessionKey));
+}
 
 export async function readEmailSettings(origin: URL, session: string) {
   const result = await request(new URL("account/settings", origin), {
@@ -131,6 +169,37 @@ export async function signIn(credentials: Credentials) {
     headers: { "Content-Type": "application/json", [csrfHeader]: "1" },
     body: JSON.stringify(credentials),
   });
+  notifyBrowserSessionChange();
+}
+
+const registrationPaths = ["auth/invite/check", "auth/register", "auth/confirm-email", "auth/confirm-email/reissue"];
+
+function postRegistration(path: string, payload: components["schemas"]["Register"] | { token?: string }, signal?: AbortSignal) {
+  return request(`/api/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", [csrfHeader]: "1" },
+    body: JSON.stringify(payload),
+  }, signal);
+}
+
+export async function checkInvitation(token: string, signal: AbortSignal) {
+  await postRegistration("auth/invite/check", { token }, signal);
+}
+
+export async function registerAccount(payload: components["schemas"]["Register"]) {
+  await postRegistration("auth/register", payload);
+  notifyBrowserSessionChange();
+}
+
+export async function confirmEmail(token: string) {
+  await postRegistration("auth/confirm-email", { token });
+  notifyBrowserSessionChange();
+}
+
+export async function reissueConfirmation(signal: AbortSignal) {
+  await postRegistration(
+    "auth/confirm-email/reissue", {}, AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+  );
 }
 
 export async function createInvite(payload: components["schemas"]["InviteInput"]) {
@@ -144,19 +213,27 @@ export async function createInvite(payload: components["schemas"]["InviteInput"]
 
 export async function signOut() {
   await request("/api/auth/sign-out", { method: "POST", headers: { [csrfHeader]: "1" } });
+  notifyBrowserSessionChange();
 }
 
-export async function readAccount(origin: URL, session: string): Promise<Account | null> {
+async function requestAccount(path: string | URL, options: RequestInit, signal?: AbortSignal): Promise<Account | null> {
   try {
-    const result = await request(new URL("account", origin), {
-      headers: { Cookie: `${sessionCookieName}=${session}` },
-      redirect: "error",
-    });
+    const result = await request(path, { ...options, redirect: "error" }, signal);
     return await result.json() as Account;
   } catch (error) {
     if (error instanceof ApiRequestError && error.status === 401) return null;
     throw error;
   }
+}
+
+export function readAccount(origin: URL, session: string) {
+  return requestAccount(new URL("account", origin), {
+    headers: { Cookie: `${sessionCookieName}=${session}` },
+  });
+}
+
+export function readBrowserAccount(signal: AbortSignal) {
+  return requestAccount("/api/account", {}, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
 }
 
 export async function readPublicLot(origin: URL, id: string) {
@@ -172,7 +249,7 @@ export async function readPublicLot(origin: URL, id: string) {
 export function isSessionRoute(method: string, path: string): boolean {
   return (method === "GET" && (path === "account" || path === "account/settings"))
     || (method === "PATCH" && path === "account/settings")
-    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites"));
+    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites" || registrationPaths.includes(path)));
 }
 
 export async function forwardSession(
@@ -188,7 +265,7 @@ export async function forwardSession(
     headers.set("cookie", `${sessionCookieName}=${token}`);
   }
 
-  const hasJsonBody = path === "auth/sign-in" || path === "admin/invites" || request.method === "PATCH";
+  const hasJsonBody = path === "auth/sign-in" || path === "admin/invites" || registrationPaths.includes(path) || request.method === "PATCH";
   if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     const fetchSite = request.headers.get("sec-fetch-site");

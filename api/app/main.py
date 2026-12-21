@@ -26,6 +26,7 @@ from app.routers import (
     payments,
     preferences,
     ratings,
+    registration,
     sessions,
     watches,
 )
@@ -35,16 +36,15 @@ from app.telemetry import configure_telemetry, log_event, log_request, report_er
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[dict[str, object]]:
     settings = load_settings("api")
     configure_telemetry(settings.sentry_dsn, settings.environment)
     engine = make_engine(settings.database_connect_args)
     app.state.settings = settings
     app.state.engine = engine
-    app.state.sign_in_slots = CapacityLimiter(4)
     app.state.worker_stale = False
     try:
-        yield
+        yield {"engine": engine, "sign_in_slots": CapacityLimiter(4)}
     finally:
         await engine.dispose()
 
@@ -62,6 +62,7 @@ for feature in (
     payments,
     preferences,
     ratings,
+    registration,
     admin,
     admin_invites,
 ):
