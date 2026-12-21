@@ -23,6 +23,26 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
   await expect(page.getByText("Use the email on your invitation")).toBeVisible();
   await expect(page.getByLabel("Display name")).toHaveValue("Sample New Member");
   await expect(page.getByLabel("Repeat password")).toHaveValue("A sample password");
+  const initialViewport = page.viewportSize();
+  await page.getByLabel("Display name").fill("Sample Admin");
+  await page.getByLabel("Email", { exact: true }).fill("demo-invite@lotline.invalid");
+  await page.getByLabel("Repeat password").fill("Different password");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect.soft(page.getByText("This display name is taken")).toBeVisible({ timeout: 2000 });
+  await expect(page.getByText("Passwords must match")).toBeVisible();
+  await expect(page.getByLabel("Display name")).toHaveValue("Sample Admin");
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue("demo-invite@lotline.invalid");
+  await expect(page.getByLabel("Password", { exact: true })).toHaveValue("A sample password");
+  await expect(page.getByLabel("Repeat password")).toHaveValue("Different password");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 850 });
+    for (const name of ["Display name", "Email"]) {
+      await expect.soft(page.getByLabel(name, { exact: true })).toHaveCSS("font-weight", "650", { timeout: 1500 });
+    }
+  }
+  if (initialViewport) await page.setViewportSize(initialViewport);
+  await page.getByLabel("Display name").fill("Sample New Member");
+  await page.getByLabel("Repeat password").fill("A sample password");
   await page.getByLabel("Email", { exact: true }).fill("demo-invite@lotline.invalid");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("heading", { name: "Confirm your email" })).toBeVisible();
@@ -103,6 +123,9 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
 
   await page.goto("/confirm-email");
   const requestLink = page.getByRole("button", { name: "Request a new link" });
+  await expect.soft(requestLink).toHaveAccessibleDescription(
+    "We’ll send a replacement only after your current link expires.",
+  );
   await requestLink.click();
   await expect(page.getByRole("status")).toHaveText("Check your inbox for your current confirmation link.");
   await expect.soft(requestLink).toBeEnabled({ timeout: 1500 });

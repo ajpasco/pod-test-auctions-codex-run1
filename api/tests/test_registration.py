@@ -164,6 +164,36 @@ def test_validation_preserves_invite(db: Connection) -> None:
         assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 404
 
 
+def test_combined_field_errors_leave_registration_untouched(db: Connection) -> None:
+    form = invitation(db)
+    with TestClient(app, base_url="https://testserver") as client:
+        invalid = {**form, "display_name": "sample admin", "repeat_password": "Different password"}
+        response = client.post(REGISTER, json=invalid, headers=HEADERS)
+        assert response.status_code == 422
+        assert response.json() == {
+            "code": "name_taken",
+            "field": "display_name",
+            "additional_errors": [{"code": "password_mismatch", "field": "repeat_password"}],
+        }
+        assert client.get("/account").status_code == 401
+        assert db.scalar(text("SELECT count(*) FROM users WHERE email = :email"), form) == 0
+        assert (
+            db.scalar(
+                text(
+                    "SELECT count(*) FROM notifications "
+                    "WHERE kind = 'confirm_email' AND payload->>'recipient' = :email"
+                ),
+                form,
+            )
+            == 0
+        )
+        assert (
+            db.scalar(text("SELECT used_at IS NULL FROM invites WHERE email = :email"), form) is True
+        )
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 404
+
+
 def test_concurrent_redemption_creates_one_account_and_email(db: Connection) -> None:
     form = invitation(db)
 
