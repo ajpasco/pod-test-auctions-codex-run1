@@ -114,6 +114,35 @@ test("scheduled and cancelled details explain their status", async ({ page }) =>
   await expect(page.getByText("Sample ownership review", { exact: true })).toBeVisible();
 });
 
+for (const [height, title] of [[844, "Leica M6 Classic"], [400, "1989 Porsche 911 Turbo"]] as const) {
+  test(`desktop zoom at 1280 × ${height} enlarges the photo and keeps Back to lot visible`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height });
+    await page.goto("/browse");
+    const link = page.getByRole("link", { name: title, exact: true });
+    await link.click();
+    const lot = page.getByRole("dialog", { name: title });
+    const zoom = lot.getByRole("button", { name: "Zoom photo" });
+    const paintedWidth = (img: HTMLImageElement) =>
+      Math.min(img.clientWidth, img.clientHeight * img.naturalWidth / img.naturalHeight);
+    await expect.poll(() => lot.getByRole("img").evaluate(paintedWidth)).toBeGreaterThan(0);
+    const originalWidth = await lot.getByRole("img").evaluate(paintedWidth);
+
+    // A pointer click can activate a button without transferring focus to it.
+    const close = lot.getByRole("button", { name: "Close lot details" });
+    await close.focus();
+    await zoom.dispatchEvent("click");
+    const photo = page.getByRole("dialog", { name: "Enlarged lot photo" });
+    const back = photo.getByRole("button", { name: "Back to lot" });
+    await expect(back).toBeFocused();
+    await expect(back).toBeInViewport({ ratio: 1 });
+    const [dialogBox, buttonBox] = await Promise.all([photo.boundingBox(), back.boundingBox()]);
+    expect(buttonBox!.y + buttonBox!.height).toBeLessThan(dialogBox!.y + dialogBox!.height);
+    await expect.poll(() => photo.getByRole("img").evaluate(paintedWidth)).toBeGreaterThan(originalWidth);
+    await page.keyboard.press("Escape");
+    await expect(zoom).toBeFocused();
+  });
+}
+
 test("a delayed lot link shows progress and restores focus to its activating card", async ({ page }) => {
   await page.goto("/browse");
   const link = page.getByRole("link", { name: "1989 Porsche 911 Turbo" });
