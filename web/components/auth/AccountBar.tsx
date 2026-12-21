@@ -4,11 +4,12 @@ import { SignOutButton } from "./SignOutButton";
 
 const verificationEnabled = featureMenu.some(({ href, enabled }) => href === "/verify" && enabled);
 
-export function AccountBar({ signedIn, catalogPage, adminInitials, canInvite = false, onInvite }: {
+export function AccountBar({ signedIn, catalogPage, adminInitials, canInvite = false, auditCurrent = false, onInvite }: {
   signedIn: boolean | null;
   catalogPage?: number;
   adminInitials?: string;
   canInvite?: boolean;
+  auditCurrent?: boolean;
   onInvite?: () => void;
 }) {
   const admin = adminInitials !== undefined;
@@ -28,6 +29,7 @@ export function AccountBar({ signedIn, catalogPage, adminInitials, canInvite = f
         event.preventDefault();
         onInvite();
       })}>Invite a user</Link>}
+      {admin && <Link href="/admin/audit" prefetch={false} aria-current={auditCurrent ? "page" : undefined}>Admin log</Link>}
       {signedIn === false && <Link href="/sign-in">Sign in</Link>}
     </>
   );

@@ -17,6 +17,7 @@ export default async function AdminPage() {
             <h1>Marketplace admin</h1>
             <div className="actions">
               <Link className="button primary" href="/admin/invite">Invite a user</Link>
+              <Link className="button" href="/admin/audit" prefetch={false}>Admin log</Link>
             </div>
           </div>
         )}

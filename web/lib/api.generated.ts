@@ -818,12 +818,38 @@ export interface components {
             /** Target Kind */
             target_kind: string;
         };
+        /** AdminAuditItem */
+        AdminAuditItem: {
+            /** Action */
+            action: string;
+            /** Actor Name */
+            actor_name: string | null;
+            /** Admin Id */
+            admin_id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Outcome */
+            outcome: string;
+            /** Reason */
+            reason: string;
+            /** Target Id */
+            target_id: number;
+            /** Target Kind */
+            target_kind: string;
+            /** Target Label */
+            target_label: string | null;
+        };
         /** AdminAuditPage */
         AdminAuditPage: {
             /** Has More */
             has_more: boolean;
             /** Items */
-            items: components["schemas"]["AdminAuditEntry"][];
+            items: components["schemas"]["AdminAuditItem"][];
             /** Page */
             page: number;
         };
@@ -2066,8 +2092,8 @@ export interface operations {
                     "application/json": components["schemas"]["AdminAuditPage"];
                 };
             };
-            /** @description Invalid input */
-            422: {
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2075,8 +2101,17 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Feature unavailable */
-            501: {
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

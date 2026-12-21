@@ -36,5 +36,5 @@ export const featureMenu: readonly FeatureLink[] = [
   { href: "/admin/listings", label: "Listings", group: "admin", operation: "getModerationListings", enabled: false },
   { href: "/admin/accounts", label: "Accounts", group: "admin", operation: "getModerationAccounts", enabled: false },
   { href: "/admin/ratings/[id]", label: "Rating review", group: "admin", operation: "getModerationRating", enabled: false },
-  { href: "/admin/audit", label: "Audit log", group: "admin", operation: "getAdminActions", enabled: false },
+  { href: "/admin/audit", label: "Admin log", group: "admin", operation: "getAdminActions", enabled: true },
 ];

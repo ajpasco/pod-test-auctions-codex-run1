@@ -142,6 +142,16 @@ export async function createInvite(payload: components["schemas"]["InviteInput"]
   return await result.json() as components["schemas"]["AdminInvite"];
 }
 
+export async function readAdminActions(origin: URL, session: string, page: number) {
+  const url = new URL("admin/actions", origin);
+  url.searchParams.set("page", String(page));
+  const result = await request(url, {
+    headers: { Cookie: `${sessionCookieName}=${session}` },
+    redirect: "error",
+  });
+  return await result.json() as components["schemas"]["AdminAuditPage"];
+}
+
 export async function signOut() {
   await request("/api/auth/sign-out", { method: "POST", headers: { [csrfHeader]: "1" } });
 }
