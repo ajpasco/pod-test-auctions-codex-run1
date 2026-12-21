@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("search, sort and page results, then clear back to Browse", async ({ page }) => {
   await page.goto("/browse");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByLabel("Search lots (optional)").fill("sample live catalog");
   await page.getByLabel("Sort", { exact: true }).selectOption("price_high");
   await page.getByRole("button", { name: "Apply filters" }).click();
@@ -110,4 +111,31 @@ test("phone price errors and empty results preserve expanded control alignment",
   if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
   expect(await positions()).toEqual(before);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test("desktop Live has header search and collapsed filters beside the heading", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto("/browse");
+  const headerSearch = page.locator("header").getByRole("searchbox");
+  const filters = page.getByRole("button", { name: "Filters", exact: true });
+  const featured = page.getByRole("region", { name: "Featured auctions" });
+  const heading = page.getByRole("heading", { name: "Live auctions" });
+  const sort = page.getByLabel("Sort", { exact: true });
+  await expect(headerSearch).toBeVisible();
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await expect(sort).toBeHidden();
+  expect(await heading.evaluate((element) => element.parentElement?.classList.contains("catalog-heading"))).toBe(true);
+  expect((await featured.boundingBox())!.y).toBeLessThan((await filters.boundingBox())!.y);
+  expect((await page.locator(".catalog-card").first().boundingBox())!.y).toBeGreaterThan((await filters.boundingBox())!.y);
+
+  await filters.click();
+  await sort.selectOption("newest");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page).toHaveURL(/sort=newest$/);
+  await expect(featured).toBeVisible();
+  await headerSearch.fill("Porsche");
+  await headerSearch.press("Enter");
+  await expect(page).toHaveURL(/query=Porsche/);
+  await expect(featured).toHaveCount(0);
+  await expect(page.locator(".catalog-card")).toContainText("1989 Porsche 911 Turbo");
 });

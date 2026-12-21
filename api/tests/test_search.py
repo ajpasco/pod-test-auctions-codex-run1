@@ -153,3 +153,22 @@ def test_newest_breaks_creation_time_ties_by_public_auction_id_across_pages() ->
                 assert [lot["auction_id"] for lot in result.json()["items"]] == list(expected)
     finally:
         del app.dependency_overrides[session_for]
+
+
+@pytest.mark.parametrize("sort", ["newest", "most_bids", "price_low", "price_high"])
+def test_sort_only_keeps_featured_and_preserves_grid_order(sort: str) -> None:
+    with TestClient(app) as client:
+        live = client.get("/listings").json()
+        # A zero minimum disables the carousel without excluding any live lots.
+        filtered = client.get("/listings", params={"sort": sort, "min_price_cents": 0}).json()
+        first = client.get("/listings", params={"sort": sort}).json()
+        second = client.get("/listings", params={"sort": sort, "page": 2}).json()
+
+    assert live["featured"]
+    assert first["featured"] == live["featured"]
+    assert first["items"] == filtered["items"]
+    assert first["has_more"]
+    assert second["featured"] == []
+    assert {lot["auction_id"] for lot in first["items"]}.isdisjoint(
+        lot["auction_id"] for lot in second["items"]
+    )
