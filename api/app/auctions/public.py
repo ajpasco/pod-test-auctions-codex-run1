@@ -11,6 +11,7 @@ _photos = (
         listing_photos.c.status == "ready",
         listing_photos.c.public_key.is_not(None),
     )
+    .correlate(listings)
     .order_by(listing_photos.c.position)
 )
 _card_fields = (
@@ -32,7 +33,8 @@ async def public_lot(db: AsyncSession, auction_id: int) -> dict[str, object] | N
             listings.c.description,
             auctions.c.starts_at,
             auctions.c.revision,
-            listings.c.id.label("listing_id"),
+            auctions.c.closed_at,
+            func.array(_photos.scalar_subquery()).label("photo_urls"),
             func.now().label("observed_at"),
         )
         .select_from(_auction_listing)
@@ -41,5 +43,4 @@ async def public_lot(db: AsyncSession, auction_id: int) -> dict[str, object] | N
     lot = result.mappings().one_or_none()
     if lot is None:
         return None
-    photos = await db.scalars(_photos.where(listings.c.id == lot["listing_id"]))
-    return {**lot, "photo_urls": list(photos), "minimum_cents": None, "winner_pseudonym": None}
+    return {**lot, "minimum_cents": None, "winner_pseudonym": None}

@@ -1,0 +1,89 @@
+.dialog:global(.lot-modal) {
+  position: fixed;
+}
+
+.dialog {
+  color: var(--text);
+}
+
+.dialog::backdrop {
+  background: var(--dark-panel);
+  opacity: .55;
+}
+
+:global(body):has(.dialog[open]) {
+  overflow: hidden;
+}
+
+.dialog :global(.lot-close) button {
+  pointer-events: auto;
+}
+
+.photo {
+  position: relative;
+}
+
+.detail .photo :global(.photo) {
+  aspect-ratio: 4 / 3;
+}
+
+.detail .photo img,
+.zoom img {
+  object-fit: contain;
+}
+
+.photoControls,
+.zoom :global(.actions) {
+  margin-top: 8px;
+}
+
+.dialog.zoom {
+  width: min(840px, calc(100% - 24px));
+}
+
+.dialog.zoom :global(figure.art.photo) {
+  height: min(65dvh, 600px);
+}
+
+.countdown > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.detail :global(.lot-description) h2 {
+  font-size: var(--subheading);
+  margin-bottom: 8px;
+}
+
+.detail > * {
+  min-width: 0;
+}
+
+.detail h1 {
+  overflow-wrap: anywhere;
+}
+
+.direct .detail {
+  margin-inline: auto;
+}
+
+@media (max-width: 740px) {
+  .dialog:global(.lot-modal) {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+
+  .dialog.zoom :global(figure.art.photo) {
+    aspect-ratio: 1;
+    height: auto;
+    max-height: 65dvh;
+  }
+
+  .detail .photo :global(.photo) {
+    aspect-ratio: auto;
+    height: 176px;
+  }
+}

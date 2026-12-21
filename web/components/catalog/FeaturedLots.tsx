@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import type { PublicLotCard } from "../../lib/api";
 import { formatUsd } from "../../lib/format";
@@ -30,7 +31,7 @@ export function FeaturedLots({ lots }: { lots: PublicLotCard[] }) {
           <LotCountdown end={lot.effective_end_at} featured />
         </div>
         <div className="actions">
-          <a className="button primary" href={`/lots/${lot.auction_id}`}>View auction</a>
+          <Link scroll={false} prefetch={false} className="button primary" href={`/lots/${lot.auction_id}`}>View auction</Link>
           {lots.length > 1 && (
             <div className="actions feature-arrows">
               {([-1, 1] as const).map((step) => (

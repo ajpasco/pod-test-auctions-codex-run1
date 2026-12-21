@@ -7,6 +7,7 @@ const password = "Lotline sample account 2026";
 test("signing in to bid returns to the newly published lot and sign-out returns to Browse", async ({ page }) => {
   await page.goto("/browse");
   await page.getByRole("link", { name: "Hasselblad 500C/M with 80 mm Planar" }).click();
+  await expect(page).toHaveURL(/\/lots\/\d+$/);
   const lotPath = new URL(page.url()).pathname;
   await page.getByRole("link", { name: "Sign in to bid" }).click();
   await expect(page).toHaveURL(/\/sign-in\?/);
@@ -70,6 +71,7 @@ test("the fifth incorrect password shows the per-email sign-in pause", async ({ 
 test("the new live lot keeps its starting price separate from its first bid minimum", async ({ page }) => {
   await page.goto("/browse");
   await page.getByRole("link", { name: "Hasselblad 500C/M with 80 mm Planar" }).click();
+  await expect(page).toHaveURL(/\/lots\/\d+$/);
   const auctionId = new URL(page.url()).pathname.split("/").at(-1);
   const { apiPort } = browserTestSettings();
   const response = await page.request.get(`http://127.0.0.1:${apiPort}/auctions/${auctionId}`);
@@ -93,6 +95,7 @@ test("sign-in only links to working verification and password recovery pages", a
 test("the visitor lot labels the status as a snapshot and shows the server deadline", async ({ page }) => {
   await page.goto("/browse");
   await page.getByRole("link", { name: "Hasselblad 500C/M with 80 mm Planar" }).click();
+  await expect(page).toHaveURL(/\/lots\/\d+$/);
   const auctionId = new URL(page.url()).pathname.split("/").at(-1);
   const { apiPort } = browserTestSettings();
   const response = await page.request.get(`http://127.0.0.1:${apiPort}/auctions/${auctionId}`);
@@ -100,7 +103,7 @@ test("the visitor lot labels the status as a snapshot and shows the server deadl
   const lot = await response.json();
   await expect(page.getByText("Live at page load", { exact: true })).toBeVisible();
   await expect(page.getByText("Bidding ends", { exact: true })).toBeVisible();
-  await expect(page.locator("time")).toHaveAttribute("datetime", lot.effective_end_at);
+  await expect(page.getByRole("dialog").locator("dl time")).toHaveAttribute("datetime", lot.effective_end_at);
   await expect(page.getByText("Time left", { exact: true })).toHaveCount(0);
 });
 
