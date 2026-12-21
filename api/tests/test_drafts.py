@@ -234,3 +234,53 @@ def test_worker_recovers_failed_cleanup_after_cooldown() -> None:
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_hosted_removal_retains_cleanup_beyond_presigned_upload_expiry() -> None:
+    async def scenario() -> None:
+        engine = make_engine(settings.load_settings("worker").database_connect_args)
+        photo_id = uuid4()
+        key = f"draft-originals/test/{photo_id}"
+        try:
+            async with engine.begin() as db:
+                await db.execute(
+                    text("""
+                        INSERT INTO seller_draft_photos
+                            (id, seller_id, status, original_key, upload_size, content_type)
+                        SELECT :photo_id, id, 'uploading', :key, 128, 'image/png'
+                        FROM users WHERE email = 'demo-seller@lotline.invalid'
+                    """),
+                    {"photo_id": photo_id, "key": key},
+                )
+            with TestClient(app, base_url="https://testserver") as client:
+                sign_in(client, "seller")
+                endpoint = f"/seller/draft/photos/{photo_id}"
+                assert client.delete(endpoint, headers=HEADERS).status_code == 204
+                assert client.get(endpoint).status_code == 404
+            async with engine.connect() as db:
+                retained = await db.scalar(
+                    text("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM lotline_queue.procrastinate_jobs
+                            WHERE task_name = 'delete_draft_original'
+                              AND args->>'argument' = :key AND status = 'todo'
+                              AND scheduled_at > clock_timestamp() + interval '120 seconds'
+                        )
+                    """),
+                    {"key": key},
+                )
+            assert retained
+        finally:
+            async with engine.begin() as db:
+                await db.execute(text("SET LOCAL search_path TO lotline_queue"))
+                await db.execute(
+                    text("DELETE FROM procrastinate_jobs WHERE args->>'argument' = :key"),
+                    {"key": key},
+                )
+                await db.execute(
+                    text("DELETE FROM public.seller_draft_photos WHERE id = :photo_id"),
+                    {"photo_id": photo_id},
+                )
+            await engine.dispose()
+
+    asyncio.run(scenario())

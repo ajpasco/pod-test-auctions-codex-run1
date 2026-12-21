@@ -227,3 +227,65 @@ test("confirmed removal updates the Start now draft and preserves its other fiel
   await expect(page.getByLabel("Title")).toHaveValue("Sample camera with finder");
   await expect(page.getByRole("img", { name: /^Photo / })).toHaveCount(0);
 });
+
+test("focus revalidation conceals the draft until access succeeds", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-bidder@lotline.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse/);
+  await page.goto("/sell");
+  await page.getByLabel("Title").fill("Keep this unsaved title");
+  await page.getByLabel("Photos").setInputFiles({ name: "camera.png", mimeType: "image/png", buffer: pixel });
+  const photo = page.getByRole("img", { name: "Photo 1" });
+  await expect(photo).toBeVisible();
+
+  let failCheck!: () => void;
+  const failureAllowed = new Promise<void>((resolve) => { failCheck = resolve; });
+  await page.route("**/api/seller/draft", async (route) => {
+    await failureAllowed;
+    await route.fulfill({ status: 503 });
+  }, { times: 1 });
+  const check = page.waitForRequest("**/api/seller/draft");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await check;
+  try {
+    await expect(page.getByLabel("Title")).toBeHidden({ timeout: 2000 });
+    await expect(photo).toBeHidden();
+  } finally {
+    failCheck();
+  }
+  await expect(page.getByText("That didn’t go through. Try again.")).toBeVisible();
+  await expect(page.getByLabel("Title")).toBeHidden();
+  await expect(photo).toBeHidden();
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.getByLabel("Title")).toBeVisible();
+  await expect(page.getByLabel("Title")).toHaveValue("Keep this unsaved title");
+  await expect(photo).toBeVisible();
+});
+
+test("an unbroken 80-character title fits the 390 px preview", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-seller@lotline.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse/);
+  await page.goto("/sell");
+  const title = "W".repeat(80);
+  await fillStartNow(page, title);
+  await page.getByLabel("Photos").setInputFiles({ name: "camera.png", mimeType: "image/png", buffer: pixel });
+  await page.getByRole("button", { name: "Preview listing" }).click();
+  const heading = page.getByRole("heading", { name: title });
+  await expect(heading).toBeVisible();
+  const width = await heading.evaluate((element) => {
+    const text = document.createRange();
+    text.selectNodeContents(element);
+    return {
+      text: text.getBoundingClientRect().right,
+      column: element.parentElement!.getBoundingClientRect().right,
+      viewport: document.documentElement.clientWidth,
+    };
+  });
+  expect(width.text).toBeLessThanOrEqual(Math.min(width.column, width.viewport));
+});
