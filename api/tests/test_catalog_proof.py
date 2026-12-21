@@ -30,6 +30,26 @@ def proof_database(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             admin.execute(sql.SQL("DROP DATABASE {}").format(identifier))
 
 
+def test_proof_seed_refuses_development(
+    proof_database: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as development:
+        development.setenv("APP_ENV", "development")
+        result = subprocess.run(
+            [sys.executable, "-m", "app.dev", "seed-proof"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    assert result.returncode != 0, result.stdout
+    assert "seed-proof requires APP_ENV=test" in result.stderr
+    with TestClient(app) as client:
+        response = client.get("/listings")
+        assert response.status_code == 200
+        assert response.json()["items"] == []
+
+
 def test_proof_seed_reaches_ordered_public_catalog(proof_database: None) -> None:
     dev = [sys.executable, "-m", "app.dev"]
     subprocess.run([*dev, "seed", "--feature", "catalog"], check=True)
