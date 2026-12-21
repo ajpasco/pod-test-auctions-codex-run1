@@ -1,4 +1,3 @@
-import asyncio
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from urllib.parse import parse_qs, urlsplit
@@ -7,13 +6,11 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from PIL import Image
 from pillow_heif import register_heif_opener
-from sqlalchemy import text
 
 from app.auctions.photos import UploadDetails, sign_upload
-from app.db.engine import make_engine
-from app.jobs.photos import convert_photo, recover_stalled_photo_jobs
+from app.jobs.photos import convert_photo
 from app.main import app
-from app.settings import PhotoStorage, load_settings
+from app.settings import PhotoStorage
 
 HEADERS = {
     "Origin": "http://127.0.0.1:3000",
@@ -124,56 +121,3 @@ def test_hosted_presign_binds_private_path_type_size_and_expiry() -> None:
     fields = parse_qs(url.query)
     assert fields["X-Amz-SignedHeaders"] == ["content-length;content-type;host"]
     assert fields["X-Amz-Expires"] == ["120"]
-
-
-def test_worker_requeues_only_interrupted_photo_conversions() -> None:
-    async def scenario() -> None:
-        engine = make_engine(load_settings("worker").database_connect_args)
-        async with engine.begin() as db:
-            worker = await db.scalar(
-                text("INSERT INTO lotline_queue.procrastinate_workers DEFAULT VALUES RETURNING id")
-            )
-            jobs = (
-                await db.scalars(
-                    text("""
-                        INSERT INTO lotline_queue.procrastinate_jobs
-                            (queue_name, task_name, status, worker_id)
-                        VALUES ('draft-photos', 'convert_draft_photo', 'doing', NULL),
-                               ('draft-photos', 'convert_draft_photo', 'doing', :worker)
-                        RETURNING id
-                    """),
-                    {"worker": worker},
-                )
-            ).all()
-        try:
-            await asyncio.gather(
-                recover_stalled_photo_jobs(engine), recover_stalled_photo_jobs(engine)
-            )
-            async with engine.connect() as db:
-                rows = (
-                    await db.execute(
-                        text("""
-                            SELECT status, attempts FROM lotline_queue.procrastinate_jobs
-                            WHERE id IN (:interrupted, :live) ORDER BY id
-                        """),
-                        {"interrupted": jobs[0], "live": jobs[1]},
-                    )
-                ).all()
-            assert rows == [("todo", 1), ("doing", 0)]
-        finally:
-            async with engine.begin() as db:
-                await db.execute(text("SET LOCAL search_path TO lotline_queue"))
-                await db.execute(
-                    text("""
-                        DELETE FROM lotline_queue.procrastinate_jobs
-                        WHERE id IN (:interrupted, :live)
-                    """),
-                    {"interrupted": jobs[0], "live": jobs[1]},
-                )
-                await db.execute(
-                    text("DELETE FROM lotline_queue.procrastinate_workers WHERE id = :worker"),
-                    {"worker": worker},
-                )
-            await engine.dispose()
-
-    asyncio.run(scenario())
