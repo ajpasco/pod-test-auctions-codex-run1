@@ -559,6 +559,7 @@ test("overlapping watches keep the heart disabled until the saved state is known
     await page.unrouteAll({ behavior: "wait" });
     await other.goto("/watchlist");
     const remove = other.getByRole("button", { name: `Unwatch ${title}`, exact: true });
+    await expect(remove.or(other.getByRole("heading", { name: "Empty watchlist" }))).toBeVisible();
     if (await remove.count()) await remove.click();
     await expect(other.getByRole("heading", { name: "Empty watchlist" })).toBeVisible();
   }
