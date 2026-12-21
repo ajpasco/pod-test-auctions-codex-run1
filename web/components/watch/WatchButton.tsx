@@ -10,6 +10,14 @@ const states = new Map<string, WatchState>();
 const watchChangeKey = "lotline:watch-change";
 const listeners = new Set<() => void>();
 
+function watchRevision() {
+  try {
+    return window.localStorage.getItem(watchChangeKey);
+  } catch {
+    return null;
+  }
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
@@ -73,17 +81,23 @@ export function WatchButton({ accountId, id, title, watched }: {
   async function toggle() {
     const previous = states.get(key);
     if (previous?.pending) return;
-    const revision = browserSessionRevision();
-    publish(key, { watching, pending: true });
+    const sessionRevision = browserSessionRevision();
+    const revision = watchRevision();
+    const writing = { watching, pending: true };
+    const isCurrentSession = () =>
+      states.get(key) === writing && sessionRevision === browserSessionRevision();
+    publish(key, writing);
     setError(false);
     try {
       const confirmed = await setAuctionWatch(id, accountId, !watching);
-      if (revision !== browserSessionRevision()) return;
-      publish(key, { watching: confirmed.watching, pending: false });
+      if (!isCurrentSession()) return;
+      // Cross-tab changes can commit while this response is in transit.
+      publish(key, revision === watchRevision() ? { watching: confirmed.watching, pending: false } : undefined);
     } catch {
-      if (revision !== browserSessionRevision()) return;
-      publish(key, previous);
+      if (!isCurrentSession()) return;
+      publish(key, revision === watchRevision() ? previous : undefined);
       setError(true);
+      router.refresh();
       return;
     }
     router.refresh();

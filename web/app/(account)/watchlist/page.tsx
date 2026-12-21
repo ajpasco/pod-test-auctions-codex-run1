@@ -1,46 +1,58 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { currentAccount } from "../../../lib/session";
 import { AccountBar } from "../../../components/auth/AccountBar";
+import { PrivateDocument } from "../../../components/auth/PrivateDocument";
 import { CatalogClock } from "../../../components/catalog/CatalogClock";
 import { CatalogRetry } from "../../../components/catalog/CatalogRetry";
 import { LotCard } from "../../../components/catalog/LotCard";
 import { WatchSync } from "../../../components/watch/WatchButton";
 import { currentWatchlist } from "../../../components/watch/read";
+import { WatchlistPanel } from "./WatchlistPanel";
 import styles from "./watchlist.module.css";
+
+function UnavailableWatchlist() {
+  return (
+    <div className={`panel ${styles.panel}`}>
+      <h1>Watchlist</h1>
+      <CatalogRetry accountOnly />
+    </div>
+  );
+}
 
 export default async function WatchlistPage() {
   const account = await currentAccount().catch(() => "failed" as const);
   if (!account) redirect("/sign-in");
-
-  const watchlist = account === "failed" ? null : await currentWatchlist().catch(() => null);
-  const items = watchlist?.items ?? [];
-  return (
+  if (account === "failed") return (
     <main>
       <section className="page" aria-label="Watchlist">
-        {account !== "failed" && <WatchSync />}
-        <AccountBar signedIn={account === "failed" ? null : true} watchlistCurrent />
-        <div className={`panel ${styles.panel}`}>
-          <h1>{watchlist && !items.length ? "Empty watchlist" : "Watchlist"}</h1>
-          {!watchlist ? <CatalogRetry accountOnly /> : (
-            <>
-              {items.length ? (
+        <AccountBar signedIn={null} watchlistCurrent />
+        <UnavailableWatchlist />
+      </section>
+    </main>
+  );
+
+  const watchlist = await currentWatchlist().catch(() => null);
+  return (
+    <>
+      <WatchSync />
+      <PrivateDocument key={account.id} accountId={account.id} reloadOnAccountChange>
+        <section className="page" aria-label="Watchlist">
+          <AccountBar signedIn watchlistCurrent />
+          {!watchlist ? <UnavailableWatchlist /> : (
+            <WatchlistPanel empty={!watchlist.items.length}>
+              {watchlist.items.length ? (
                 <CatalogClock>
                   <div className={`grid ${styles.cards}`}>
-                    {items.map((lot) => (
-                      <LotCard key={lot.auction_id} lot={lot} accountId={account === "failed" ? undefined : account.id}
-                        watched />
+                    {watchlist.items.map((lot) => (
+                      <LotCard key={lot.auction_id} lot={lot} accountId={account.id} watched />
                     ))}
                   </div>
                 </CatalogClock>
               ) : <p className="note">You aren’t watching any auctions yet.</p>}
-              <div className="actions">
-                <Link className={items.length ? "button" : "button primary"} href="/browse">Browse auctions</Link>
-              </div>
-            </>
+            </WatchlistPanel>
           )}
-        </div>
-      </section>
-    </main>
+        </section>
+      </PrivateDocument>
+    </>
   );
 }
