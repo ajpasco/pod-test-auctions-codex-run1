@@ -2,19 +2,20 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, useTransition, type ComponentProps, type FormEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, useTransition, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { AccountBar } from "../auth/AccountBar";
 import { catalogHref, categories, readFilters, sorts, validateFilters, views, type FilterErrors, type Filters } from "./search";
 import styles from "./CatalogControls.module.css";
 
 type FieldName = keyof FilterErrors;
 
-function SearchField({ name, label, value, onChange, error }: {
+function SearchField({ name, label, value, onChange, error, readOnly }: {
   name: FieldName;
   label: string;
   value: string;
   onChange?: (value: string) => void;
   error?: string;
+  readOnly: boolean;
 }) {
   const id = useId();
   const textSearch = name === "query";
@@ -29,6 +30,7 @@ function SearchField({ name, label, value, onChange, error }: {
         placeholder={textSearch ? "Search auctions" : undefined}
         defaultValue={onChange ? undefined : value}
         value={onChange ? value : undefined}
+        readOnly={readOnly}
         onChange={onChange && ((event) => onChange(event.currentTarget.value))}
         aria-invalid={Boolean(error)}
         aria-describedby={`${id}-message`}
@@ -64,6 +66,14 @@ export function CatalogControls({ account, filters, applied, initialErrors, head
   const mobileToggle = useRef<HTMLButtonElement>(null);
   const desktopToggle = useRef<HTMLButtonElement>(null);
   const filterOpener = useRef<HTMLButtonElement>(null);
+  const invalidField = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    if (!invalidField.current) return;
+    const field = form.current?.elements.namedItem(invalidField.current);
+    invalidField.current = null;
+    if (field instanceof HTMLInputElement) field.focus();
+  }, [errors]);
 
   function toggleFilters(expanded: boolean, button: HTMLButtonElement) {
     setOpen(!expanded);
@@ -76,13 +86,11 @@ export function CatalogControls({ account, filters, applied, initialErrors, head
     const fields = new FormData(event.currentTarget);
     const next = readFilters((name) => String(fields.get(name) ?? ""));
     const { errors: fieldErrors } = validateFilters(next);
-    setErrors(fieldErrors);
     const firstError = Object.keys(fieldErrors)[0];
+    invalidField.current = firstError ?? null;
+    setErrors(fieldErrors);
     if (firstError) {
       setOpen(true);
-      requestAnimationFrame(() => {
-        (form.current?.elements.namedItem(firstError) as HTMLInputElement | null)?.focus();
-      });
       return;
     }
     startTransition(() => router.push(catalogHref(next), { scroll: false }));
@@ -140,25 +148,29 @@ export function CatalogControls({ account, filters, applied, initialErrors, head
         }}
       >
         <input type="hidden" name="view" value={filters.view} />
-        <SearchField name="query" label="Search lots (optional)" value={query} onChange={setQuery} error={errors.query} />
+        <SearchField name="query" label="Search lots (optional)" value={query} onChange={setQuery} error={errors.query} readOnly={pending} />
         <div className={`field ${styles.field}`}>
           <label htmlFor={categoryId}>Category (optional)</label>
-          <select id={categoryId} name="category" defaultValue={filters.category}>
+          <select id={categoryId} name="category" defaultValue={filters.category} disabled={pending}>
             <option value="">All categories</option>
             {categories.map((category) => <option key={category}>{category}</option>)}
           </select>
         </div>
-        <SearchField name="minPrice" label="Min price (optional)" value={filters.minPrice} error={errors.minPrice} />
-        <SearchField name="maxPrice" label="Max price (optional)" value={filters.maxPrice} error={errors.maxPrice} />
+        <SearchField name="minPrice" label="Min price (optional)" value={filters.minPrice} error={errors.minPrice} readOnly={pending} />
+        <SearchField name="maxPrice" label="Max price (optional)" value={filters.maxPrice} error={errors.maxPrice} readOnly={pending} />
         <div className={`field ${styles.field}`}>
           <label htmlFor={sortId}>Sort</label>
-          <select id={sortId} name="sort" defaultValue={filters.sort}>
+          <select id={sortId} name="sort" defaultValue={filters.sort} disabled={pending}>
             {Object.entries(sorts).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </div>
         <div className={`actions ${styles.actions}`}>
           <button className="primary" type="submit" disabled={pending}>{pending ? "Applying…" : "Apply filters"}</button>
-          <Link className="button" href="/browse" onClick={() => {
+          <Link className="button" href="/browse" aria-disabled={pending} onClick={(event) => {
+            if (pending) {
+              event.preventDefault();
+              return;
+            }
             form.current?.reset();
             setQuery("");
             setErrors({});

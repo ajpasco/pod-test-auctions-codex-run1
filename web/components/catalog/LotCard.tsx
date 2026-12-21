@@ -16,7 +16,11 @@ export function LotCard({ lot }: { lot: PublicLotCard }) {
       </div>
       <div className="card-copy">
         <h3><LotLink id={lot.auction_id}>{lot.title}</LotLink></h3>
-        <p><strong>{formatUsd(lot.price_cents)}</strong></p>
+        <p>
+          <strong>{formatUsd(lot.price_cents)}</strong>
+          {lot.status === "sold" && " final price"}
+          {lot.status === "unsold" && " starting price"}
+        </p>
         {lot.status === "scheduled" ? (
           <p className="muted">Starts <LocalTime instant={lot.starts_at} /></p>
         ) : (
