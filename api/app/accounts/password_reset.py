@@ -7,7 +7,7 @@ from uuid import uuid4
 from anyio import to_thread
 from cryptography.fernet import Fernet, InvalidToken
 from pwdlib import PasswordHash
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
@@ -24,6 +24,7 @@ from app.telemetry import log_event, report_error
 KIND = "reset_password"
 LIFETIME = timedelta(hours=1)
 COOLDOWN = timedelta(minutes=5)
+RETRY_DELAY = timedelta(seconds=30)
 MAX_PENDING_RESETS = 120
 _hasher = PasswordHash.recommended()
 
@@ -49,7 +50,12 @@ async def request_reset(db: AsyncSession, email: str, origin: str, settings: Set
     if await db.scalar(select(rate_limits.c.key).where(*address, rate_limits.c.blocked_until > now)):
         return
 
-    pending = await db.scalar(select(func.count()).select_from(password_reset_requests))
+    # Quarantined requests must leave room for requests the worker can open.
+    pending = await db.scalar(
+        select(func.count())
+        .select_from(password_reset_requests)
+        .where(password_reset_requests.c.retry_at.is_(None))
+    )
     if pending is not None and pending >= MAX_PENDING_RESETS:
         return
     await db.execute(
@@ -70,16 +76,23 @@ async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
     if settings.seal_key is None:
         raise RuntimeError("Password reset sealing must be configured")
     requests = password_reset_requests
+    stale = requests.c.created_at <= func.clock_timestamp() - LIFETIME
     for _ in range(20):
         unreadable = False
         async with delivery_transaction(engine) as db:
             request = (
                 await db.execute(
-                    select(
-                        requests,
-                        (requests.c.created_at <= func.clock_timestamp() - LIFETIME).label("stale"),
+                    select(requests, stale.label("stale"))
+                    .where(
+                        or_(
+                            requests.c.retry_at.is_(None),
+                            requests.c.retry_at <= func.clock_timestamp(),
+                            stale,
+                        )
                     )
-                    .order_by(requests.c.id)
+                    .order_by(
+                        func.coalesce(requests.c.retry_at, requests.c.created_at), requests.c.id
+                    )
                     .limit(1)
                     .with_for_update(skip_locked=True, of=requests)
                 )
@@ -91,10 +104,22 @@ async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
                     destination = settings.seal_key.decrypt(request.sealed_destination.encode())
                     email, origin = destination.decode().split("\n", 1)
                 except InvalidToken, ValueError:
-                    unreadable = True
+                    unreadable = request.retry_at is None
+                    await db.execute(
+                        update(requests)
+                        .where(requests.c.id == request.id)
+                        .values(
+                            retry_at=func.least(
+                                func.clock_timestamp() + RETRY_DELAY,
+                                requests.c.created_at + LIFETIME,
+                            )
+                        )
+                    )
                 else:
                     await issue_reset(db, request.created_at, email, origin, settings.seal_key)
-            await db.execute(delete(requests).where(requests.c.id == request.id))
+                    await db.execute(delete(requests).where(requests.c.id == request.id))
+            else:
+                await db.execute(delete(requests).where(requests.c.id == request.id))
         if unreadable:
             log_event("password_reset_request_unreadable")
             report_error("password_reset_request_unreadable")

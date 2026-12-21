@@ -101,6 +101,7 @@ password_reset_requests = Table(
     identity(),
     Column("sealed_destination", Text, nullable=False),
     created_at(),
+    Column("retry_at", utc_timestamp),
 )
 
 rate_limits = Table(
