@@ -128,3 +128,31 @@ test("the audit identifies the removed rating within its order", async ({ page }
   const entry = page.locator("ul.rows > li").filter({ hasText: "Rating removed" });
   await expect(entry).toContainText(/Order \d+ · Rating #1000002/);
 });
+
+test("the audit identifies the removed listing alongside its title", async ({ page }) => {
+  await signIn(page, "admin");
+  await page.goto("/admin/audit");
+  const entry = page.getByRole("listitem").filter({ hasText: "Sample ownership review" });
+  await expect(entry).toContainText(/Sample Marantz receiver · Listing #1000002/);
+});
+
+test("the invite confirmation opens the audit log on desktop and phone", async ({ page }) => {
+  await signIn(page, "admin");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/admin/invite");
+    const recipient = `audit-browser-${crypto.randomUUID()}@example.com`;
+    await page.getByLabel("Email").fill(recipient);
+    await page.getByRole("button", { name: "Send invitation" }).click();
+    await expect(page.getByRole("heading", { name: "Invite sent" })).toBeVisible();
+    const openAudit = page.getByRole("link", { name: "View admin log", exact: true });
+    await expect(openAudit).toBeVisible();
+    await openAudit.click();
+    await expect(page).toHaveURL(/\/admin\/audit$/);
+    const entry = page.getByRole("listitem").filter({ hasText: recipient });
+    await expect(entry).toContainText("Invite queued");
+
+    if (width === 390) await page.locator("header summary").click();
+    await expect(page.locator("header").getByRole("link", { name: "Invite", exact: true })).toBeVisible();
+  }
+});
