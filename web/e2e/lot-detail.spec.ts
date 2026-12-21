@@ -203,6 +203,14 @@ test("lot and account read failures can retry in place", async ({ page, request,
     await page.getByRole("button", { name: "Retry lot" }).click();
     await expect(page.getByRole("button", { name: "Zoom photo" })).toBeVisible();
     await expect(message).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Zoom photo" }).click();
+    const zoom = page.getByRole("dialog", { name: /enlarged lot photo/i });
+    await expect(zoom).toBeVisible();
+    await expect(zoom.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+    await expect(zoom.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     accountAvailable = true;
     await page.getByRole("button", { name: "Retry account" }).click();
     await expect(page.getByRole("link", { name: "Sign in to bid" })).toBeVisible();
