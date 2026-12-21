@@ -9,6 +9,7 @@ from sqlalchemy import Connection, RowMapping, select, update
 from app.db.domain import auction_bidders, auctions, bid_seals, bids, listing_photos, listings
 from app.sample_data.common import ADMIN, BUYER, SELLER, database_time, put
 from app.sample_data.evidence import append_sample
+from app.sample_data.lots import seed_porsche_detail
 
 LOTS = (
     ("Leica M6 Classic", "Cameras", "leica", 287_500, 19, 5),
@@ -162,6 +163,8 @@ def seed(db: Connection) -> None:
             status="ready",
             created_at=start,
         )
+        if photo == "porsche":
+            seed_porsche_detail(db, lot_id, start)
         if put(
             db,
             auctions,

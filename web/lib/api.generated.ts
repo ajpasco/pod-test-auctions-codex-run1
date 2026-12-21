@@ -1255,11 +1255,15 @@ export interface components {
             auction_id: number;
             /** Bid Count */
             bid_count: number;
+            /** Cancellation Reason */
+            cancellation_reason: string | null;
             /**
              * Category
              * @enum {string}
              */
             category: "Cars" | "Watches" | "Furniture" | "Cameras" | "Audio" | "Other";
+            /** Closed At */
+            closed_at: string | null;
             /** Description */
             description: string;
             /**
@@ -2404,6 +2408,15 @@ export interface operations {
             };
             /** @description Feature unavailable */
             501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

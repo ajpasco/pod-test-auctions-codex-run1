@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { PublicLotCard } from "../../lib/api";
 import { formatUsd } from "../../lib/format";
+import { LotLink } from "../lots/LotLink";
 import { LotCountdown } from "./CatalogClock";
 import { LotPhoto } from "./LotPhoto";
 
@@ -30,7 +31,7 @@ export function FeaturedLots({ lots }: { lots: PublicLotCard[] }) {
           <LotCountdown end={lot.effective_end_at} featured />
         </div>
         <div className="actions">
-          <a className="button primary" href={`/lots/${lot.auction_id}`}>View auction</a>
+          <LotLink id={lot.auction_id} className="button primary">View auction</LotLink>
           {lots.length > 1 && (
             <div className="actions feature-arrows">
               {([-1, 1] as const).map((step) => (

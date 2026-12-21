@@ -1,5 +1,6 @@
 import type { PublicLotCard } from "../../lib/api";
 import { formatUsd } from "../../lib/format";
+import { LotLink } from "../lots/LotLink";
 import { LotCountdown } from "./CatalogClock";
 import { LotPhoto } from "./LotPhoto";
 
@@ -11,7 +12,7 @@ export function LotCard({ lot }: { lot: PublicLotCard }) {
         <LotCountdown end={lot.effective_end_at} />
       </div>
       <div className="card-copy">
-        <h3><a href={`/lots/${lot.auction_id}`}>{lot.title}</a></h3>
+        <h3><LotLink id={lot.auction_id}>{lot.title}</LotLink></h3>
         <p><strong>{formatUsd(lot.price_cents)}</strong></p>
         <p className="muted">{lot.bid_count} {lot.bid_count === 1 ? "bid" : "bids"}</p>
       </div>

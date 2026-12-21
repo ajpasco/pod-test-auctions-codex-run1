@@ -61,6 +61,7 @@ export default async function SettingsPage() {
               <h1>Account settings</h1>
               <p className="note warn" role="alert">{retryMessage}</p>
               <div className="actions">
+                {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Retry with a fresh document request. */}
                 <a className="button primary" href="/settings">Retry settings</a>
                 <SignOutButton />
               </div>
