@@ -31,7 +31,11 @@ export async function Catalog({ page, children }: { page: number; children?: Rea
   return (
     <main>
       <section className={data ? "page catalog-page" : "page"} aria-label="Browse">
-        <AccountBar signedIn={account !== null} catalogPage={data ? page : undefined} />
+        <AccountBar
+          signedIn={account !== null}
+          canInvite={account !== "unavailable" && account?.is_admin}
+          catalogPage={data ? page : undefined}
+        />
         <h1 className="sr-only">Browse</h1>
         {data && account === "unavailable" && <CatalogRetry accountOnly />}
         {data ? (

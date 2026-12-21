@@ -26,11 +26,15 @@ export function browserSessionCookie(host: string | null, hosted: boolean): stri
   return `${sessionCookieName}_local_${port ?? "default"}`;
 }
 
-export async function currentAccount() {
-  const { apiUrl, hosted } = webSettings();
+export async function currentSession() {
+  const { hosted } = webSettings();
   const [requestCookies, requestHeaders] = await Promise.all([cookies(), headers()]);
   const cookieName = browserSessionCookie(requestHeaders.get("host"), hosted);
   const token = requestCookies.get(cookieName)?.value;
-  if (!token || !sessionTokenPattern.test(token)) return null;
-  return readAccount(apiUrl, token);
+  return token && sessionTokenPattern.test(token) ? token : null;
+}
+
+export async function currentAccount() {
+  const token = await currentSession();
+  return token ? readAccount(webSettings().apiUrl, token) : null;
 }

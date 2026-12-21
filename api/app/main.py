@@ -18,11 +18,13 @@ from app.errors import ApiError, Problem
 from app.routers import (
     accounts,
     admin,
+    admin_invites,
     auctions,
     catalog,
     evidence,
     listings,
     payments,
+    preferences,
     ratings,
     sessions,
     watches,
@@ -58,8 +60,10 @@ for feature in (
     evidence,
     watches,
     payments,
+    preferences,
     ratings,
     admin,
+    admin_invites,
 ):
     app.include_router(feature.router)
 

@@ -1,0 +1,14 @@
+.document[hidden] {
+  display: none;
+}
+
+.identity {
+  overflow-wrap: anywhere;
+}
+
+.formHeading {
+  font-size: var(--subheading);
+  line-height: 1.25;
+  letter-spacing: normal;
+  margin-bottom: 8px;
+}
