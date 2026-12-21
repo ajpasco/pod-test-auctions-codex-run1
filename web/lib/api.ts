@@ -206,7 +206,7 @@ export async function forwardSession(
     method: request.method,
     body: hasJsonBody ? await request.text() : undefined,
     headers,
-  });
+  }, path === "account/settings" && request.method === "GET" ? [settingsAccountHeader] : []);
   const setCookie = response.headers.get("set-cookie");
   if (cookieName !== sessionCookieName && setCookie?.startsWith(`${sessionCookieName}=`)) {
     response.headers.set("set-cookie", cookieName + setCookie.slice(sessionCookieName.length));
@@ -214,7 +214,7 @@ export async function forwardSession(
   return response;
 }
 
-async function proxyResponse(url: URL, options: RequestInit) {
+async function proxyResponse(url: URL, options: RequestInit, additionalHeaders: string[] = []) {
   const next = await fetch(url, {
     ...options,
     redirect: "error",
@@ -222,7 +222,7 @@ async function proxyResponse(url: URL, options: RequestInit) {
     signal: AbortSignal.timeout(10_000),
   });
   const responseHeaders = new Headers({ "Cache-Control": "no-store" });
-  for (const name of ["content-type", "x-request-id", "set-cookie"]) {
+  for (const name of ["content-type", "x-request-id", "set-cookie", ...additionalHeaders]) {
     const value = next.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }

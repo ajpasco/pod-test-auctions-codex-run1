@@ -44,6 +44,7 @@ export default async function SettingsPage() {
         </header>
         {settings ? (
           <EmailPreferences
+            key={settings.preferences.expectedAccount}
             account={settings.account}
             initials={initials ?? ""}
             initial={settings.preferences.choices}
