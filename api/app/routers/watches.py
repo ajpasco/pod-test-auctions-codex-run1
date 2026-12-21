@@ -1,12 +1,13 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel
+from sqlalchemy import RowMapping
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app.auctions.watches import set_watch, watched_lots
-from app.dependencies import CurrentAccount, Database, RuntimeSettings
+from app.dependencies import Database, RuntimeSettings, require_account
 from app.errors import ApiError, Problem
 from app.routers.listings import PublicLotCard, PublicLotPage
 from app.routers.sessions import check_csrf
@@ -23,13 +24,23 @@ write_responses: dict[int | str, dict[str, type[Problem]]] = {
 WatchAccount = Annotated[str, Header(alias="X-Watch-Account")]
 
 
+async def require_watch_viewer(request: Request, db: Database) -> RowMapping:
+    try:
+        return await require_account(request, db)
+    except OperationalError, PoolTimeout:
+        raise ApiError(503, "database_unavailable") from None
+
+
+WatchViewer = Annotated[RowMapping, Depends(require_watch_viewer)]
+
+
 class PrivateWatch(BaseModel):
     auction_id: int
     watching: bool
 
 
 @router.get("/account/watchlist", operation_id="getWatchlist")
-async def watchlist(account: CurrentAccount, db: Database) -> PublicLotPage:
+async def watchlist(account: WatchViewer, db: Database) -> PublicLotPage:
     try:
         items = await watched_lots(db, account.id)
     except OperationalError, PoolTimeout:
@@ -46,7 +57,7 @@ async def update_watch(
     auction_id: int,
     watching: bool,
     request: Request,
-    account: CurrentAccount,
+    account: WatchViewer,
     db: Database,
     settings: RuntimeSettings,
     expected_account: WatchAccount,
@@ -71,7 +82,7 @@ async def update_watch(
 async def watch(
     auction_id: int,
     request: Request,
-    account: CurrentAccount,
+    account: WatchViewer,
     db: Database,
     settings: RuntimeSettings,
     expected_account: WatchAccount,
@@ -85,7 +96,7 @@ async def watch(
 async def unwatch(
     auction_id: int,
     request: Request,
-    account: CurrentAccount,
+    account: WatchViewer,
     db: Database,
     settings: RuntimeSettings,
     expected_account: WatchAccount,

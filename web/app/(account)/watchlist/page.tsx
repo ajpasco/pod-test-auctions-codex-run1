@@ -33,12 +33,12 @@ export default async function WatchlistPage() {
 
   const watchlist = await currentWatchlist().catch(() => null);
   return (
-    <>
-      <WatchSync accountId={account.id} />
-      <PrivateDocument key={account.id} accountId={account.id} reloadOnAccountChange>
-        <section className="page" aria-label="Watchlist">
-          <AccountBar signedIn watchlistCurrent />
-          {!watchlist ? <UnavailableWatchlist /> : (
+    <PrivateDocument key={account.id} accountId={account.id} reloadOnAccountChange>
+      <section className="page" aria-label="Watchlist">
+        <AccountBar signedIn watchlistCurrent />
+        {!watchlist ? <UnavailableWatchlist /> : (
+          <>
+            <WatchSync accountId={account.id} />
             <WatchlistPanel empty={!watchlist.items.length}>
               {watchlist.items.length ? (
                 <CatalogClock>
@@ -50,9 +50,9 @@ export default async function WatchlistPage() {
                 </CatalogClock>
               ) : <p className="note">You aren’t watching any auctions yet.</p>}
             </WatchlistPanel>
-          )}
-        </section>
-      </PrivateDocument>
-    </>
+          </>
+        )}
+      </section>
+    </PrivateDocument>
   );
 }

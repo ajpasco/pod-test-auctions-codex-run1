@@ -62,6 +62,7 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
     <main>
       <section className="page catalog-page" aria-label="Browse">
         <h1 className="sr-only">Browse</h1>
+        {watcher && <WatchSync accountId={watcher.accountId} />}
         <Clock>
           <CatalogControls
             key={catalogHref(filters, page)}
@@ -99,7 +100,7 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
             </>
           ) : <CatalogRetry />}
         </Clock>
-        {viewer && <><WatchSync accountId={viewer.id} /><footer className="actions"><SignOutButton /></footer></>}
+        {viewer && <footer className="actions"><SignOutButton /></footer>}
       </section>
       {children}
     </main>
