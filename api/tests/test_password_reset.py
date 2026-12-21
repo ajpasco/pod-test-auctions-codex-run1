@@ -1,11 +1,9 @@
 import asyncio
-import json
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import psycopg
@@ -13,11 +11,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection, text
 from test_downgrade_to_base import scratch_database as scratch_database
-from test_registration import HEADERS, REGISTER, invitation
+from test_registration import HEADERS, REGISTER, invitation, link_token
 from test_registration import db as db
 
 from app.main import app
-from app.settings import load_settings
 
 REQUEST = "/auth/password-reset"
 CHECK = f"{REQUEST}/check"
@@ -52,19 +49,6 @@ def queued(db: Connection, email: str) -> list[str]:
             {"email": email},
         )
     )
-
-
-def link_token(payload: str) -> str:
-    key = load_settings("api").seal_key
-    assert key is not None
-    body = key.decrypt(json.loads(payload)["sealed_body"].encode()).decode()
-    link = next(word for word in body.split() if word.startswith("http"))
-    url = urlsplit(link)
-    assert url.path == "/reset/confirm"
-    if url.query:
-        pytest.fail("The reset credential must stay out of the document request", pytrace=False)
-    [token] = parse_qs(url.fragment)["token"]
-    return token
 
 
 def reset_form(token: str) -> dict[str, str]:
