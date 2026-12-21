@@ -35,8 +35,9 @@ export function SignOutButton() {
   return (
     <div>
       <button type="button" disabled={pending} aria-busy={pending} onClick={handleSignOut}>
-        {pending ? "Signing out…" : "Sign out"}
+        Sign out
       </button>
+      {pending && <p role="status">Signing out…</p>}
       {error && <p className="note warn" role="alert">{retryMessage}</p>}
     </div>
   );

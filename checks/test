@@ -7,10 +7,13 @@ exec bin/check-env bash -euo pipefail -c '
   mkdir .pod/test-lock || { echo "A test run already owns this checkout" >&2; exit 1; }
   trap "rmdir .pod/test-lock" EXIT
   export APP_ENV=test
-  bin/db test reset
-  DATABASE_URL=$(bin/db test url)
-  export DATABASE_URL
-  uv run --directory api --locked alembic upgrade head
+  reset_database() {
+    bin/db test reset
+    DATABASE_URL=$(bin/db test url)
+    export DATABASE_URL
+    uv run --directory api --locked alembic upgrade head
+  }
+  reset_database
   uv run --directory api --locked alembic downgrade base
   uv run --directory api --locked alembic upgrade head
   bin/seed --baseline-only
@@ -28,6 +31,9 @@ exec bin/check-env bash -euo pipefail -c '
       npm --prefix web exec -- playwright install chromium
     fi
     npm --prefix web run build
+    # Give browser scenarios a fresh catalog after API tests and build time.
+    reset_database
+    bin/seed
     npm --prefix web run test:e2e
   fi
 ' checks/test "$policy"

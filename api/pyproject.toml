@@ -16,6 +16,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "cryptography==51.0.1",
     "httpx2==2.18.1",
     "mypy==2.5.0",
     "pip-audit==2.10.1",

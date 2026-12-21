@@ -1,8 +1,10 @@
 import type { NextRequest } from "next/server";
-import type { components } from "./api.generated";
+import type { components, operations } from "./api.generated";
 
 export type SampleRecord = components["schemas"]["Record"];
 export type SampleAccount = components["schemas"]["DemoLogin"]["account"];
+export type PublicLotCard = components["schemas"]["PublicLotCard"];
+export type PublicLotPage = operations["browseListings"]["responses"][200]["content"]["application/json"];
 export const retryMessage = "That didn’t go through. Try again.";
 
 export class SampleApiError extends Error {
@@ -31,6 +33,27 @@ async function request(path: string | URL, options: RequestInit = {}, signal?: A
     throw new ApiRequestError(result.status, body.code ?? "unexpected_error", body.field);
   }
   return result;
+}
+
+export async function browseListings(origin: URL, page: number): Promise<PublicLotPage> {
+  const url = new URL("/listings", origin);
+  url.searchParams.set("page", String(page));
+  const result = await request(url.toString());
+  return result.json() as Promise<PublicLotPage>;
+}
+
+export async function catalogClockOffset(lifetime: AbortSignal): Promise<number> {
+  const deadline = AbortSignal.any([lifetime, AbortSignal.timeout(10_000)]);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const sentAt = performance.now();
+    const result = await request("/browse/clock", {}, deadline);
+    const { now }: { now: number } = await result.json();
+    const receivedAt = performance.now();
+    if (!Number.isFinite(now)) throw new Error(retryMessage);
+    // Limit the midpoint estimate's network uncertainty to 250 ms.
+    if (receivedAt - sentAt <= 500) return now - (sentAt + receivedAt) / 2;
+  }
+  throw new Error(retryMessage);
 }
 
 export async function sampleRecords(account: SampleAccount): Promise<SampleRecord[]> {
@@ -110,11 +133,6 @@ export async function readPublicLot(origin: URL, id: string) {
     if (error instanceof ApiRequestError && error.status === 404) return null;
     throw error;
   }
-}
-
-export async function readLiveLots(origin: URL) {
-  const result = await request(new URL("listings", origin));
-  return result.json() as Promise<components["schemas"]["PublicLotPage"]>;
 }
 
 export function isSessionRoute(method: string, path: string): boolean {

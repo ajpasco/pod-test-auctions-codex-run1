@@ -19,6 +19,7 @@ from app.routers import (
     accounts,
     admin,
     auctions,
+    catalog,
     evidence,
     listings,
     payments,
@@ -48,7 +49,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Lotline", version="0.1.0", lifespan=lifespan, docs_url=None, redoc_url=None)
 app.include_router(router)
-for feature in (accounts, sessions, listings, auctions, evidence, watches, payments, ratings, admin):
+for feature in (
+    accounts,
+    sessions,
+    listings,
+    auctions,
+    catalog,
+    evidence,
+    watches,
+    payments,
+    ratings,
+    admin,
+):
     app.include_router(feature.router)
 
 

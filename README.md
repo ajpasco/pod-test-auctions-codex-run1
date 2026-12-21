@@ -32,9 +32,14 @@ bin/start worker
 bin/start web
 ```
 
-Open `http://127.0.0.1:3000` or the configured `POD_PORT`. Open Sample account A
-to see the camera and B to see the turntable. The API issues an expiring local
-sample session and filters records by that session's account. Use
+Open `http://127.0.0.1:3000` or the configured `POD_PORT` for the live catalog.
+Use the featured arrows to switch lots and Next page to browse beyond the
+first 24 cards. The demo deadlines are relative to the first seed. Use a
+fresh local database to replay the starting countdowns.
+
+Below the catalog on the home page, open Sample account A to see the camera
+and B to see the turntable. The API issues an expiring local sample session and
+filters records by that session's account. Use
 `bin/sent-messages` to inspect the synthetic sent-message record and
 `bin/seed-proof` to add 100,000 proof listings explicitly. Re-running
 `bin/seed` or `bin/seed-proof` is safe.
@@ -42,15 +47,17 @@ sample session and filters records by that session's account. Use
 `bin/seed` also loads local marketplace fixtures. To load only one feature
 and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
-`payments`, `notifications`, `delivery`, `ratings`, `admin`, `sessions` and `verification`.
+`payments`, `notifications`, `delivery`, `ratings`, `admin`, `sessions`,
+`verification` and `catalog`.
 With the local worker running, `bin/seed --feature delivery` queues a sample
 email. Use `bin/sent-messages` to see its subject once the worker accepts it.
 The sample accounts are `demo-bidder@lotline.invalid`,
 `demo-seller@lotline.invalid` and `demo-admin@lotline.invalid`. They share the
 public developer fixture password `Lotline sample account 2026`.
-To try sign-in from a live lot, open `/browse`, select **Hasselblad 500C/M
-with 80 mm Planar**, and choose **Sign in to bid**. Use the sample bidder and
-password above. The app returns to the same lot. **Sign out** returns to Browse.
+To try sign-in from a live lot, open `/browse` and find
+**Hasselblad 500C/M with 80 mm Planar** on the first page of a freshly seeded catalog.
+Open the lot and choose **Sign in to bid**. Use the sample bidder and password
+above. The app returns to the same lot. **Sign out** returns to Browse.
 Use the documented loopback address during development so the browser accepts
 the Secure session cookie. Each local web port has its own session. Sign in
 again if your browser still has a session from before this change.
@@ -77,8 +84,9 @@ it to exercise baseline migrations before creating marketplace records.
 
 Docker binds the local databases to loopback and assigns free ports by default.
 Development web and API use `POD_PORT` (default 3000) and the next port.
-Playwright uses offsets +4 and +5 for the web and API servers and +6 for the
-second web server used to check session isolation.
+Playwright uses offsets +4 and +5 for the web and API servers, +6 for the
+session isolation server, +7 for the error logging server and +8 and +9 for
+the catalog retry servers.
 When `POD_PORT` is set, development and test PostgreSQL use offsets +2 and +3.
 `POD_DATABASE` overrides the test database name inside its own project. Docker
 assigns free loopback ports to both disposable databases in the fresh-clone setup
@@ -141,6 +149,8 @@ with `npm --prefix web exec -- playwright install --with-deps chromium`.
 `checks/test` reads the founder's `Full tests on:` choice from
 `docs/spec.md` on every run. With `this computer` selected, GitHub skips
 the browser suite and local runs still execute it.
+After building the web app, the browser suite resets and seeds the disposable
+test database so live auction fixtures start with fresh deadlines.
 
 `checks/lint` uses Ruff, ESLint, dependency audits, redacted Gitleaks and both
 stack rule checks. Gitleaks uses Docker when the CLI is unavailable.
