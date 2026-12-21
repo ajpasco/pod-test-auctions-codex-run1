@@ -1,9 +1,16 @@
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from PIL import Image
+from pillow_heif import register_heif_opener
 
+from app.auctions.photos import UploadDetails, sign_upload
+from app.jobs.photos import convert_photo
 from app.main import app
+from app.settings import PhotoStorage
 
 HEADERS = {
     "Origin": "http://127.0.0.1:3000",
@@ -70,3 +77,43 @@ def test_start_window_uses_the_local_instant_and_preserves_draft() -> None:
         assert valid.status_code == 422
         assert valid.json()["field"] == "photo_ids"
         assert client.get(endpoint).json() == original.json()
+
+
+def test_worker_decodes_jpeg_png_and_heic() -> None:
+    register_heif_opener()
+    for format_name, media_type in (
+        ("JPEG", "image/jpeg"),
+        ("PNG", "image/png"),
+        ("HEIF", "image/heic"),
+    ):
+        uploaded = BytesIO()
+        Image.new("RGB", (640, 320), "slategray").save(uploaded, format=format_name)
+        variants = convert_photo(uploaded.getvalue(), media_type)
+        assert variants is not None
+        for variant, size in zip(variants, ((640, 320), (480, 240)), strict=True):
+            with Image.open(BytesIO(variant)) as converted:
+                converted.load()
+                assert converted.format == "WEBP"
+                assert converted.size == size
+                assert not converted.getexif()
+
+
+def test_hosted_presign_binds_private_path_type_size_and_expiry() -> None:
+    storage = PhotoStorage(
+        "sample-private",
+        "https://sample.r2.cloudflarestorage.com",
+        "local-test-fixture",
+        "local-test-fixture",
+    )
+    url = urlsplit(
+        sign_upload(
+            storage,
+            "draft-originals/1/fixture",
+            UploadDetails(content_type="image/png", size=128),
+        )
+    )
+    assert url.hostname == "sample.r2.cloudflarestorage.com"
+    assert url.path == "/sample-private/draft-originals/1/fixture"
+    fields = parse_qs(url.query)
+    assert fields["X-Amz-SignedHeaders"] == ["content-length;content-type;host"]
+    assert fields["X-Amz-Expires"] == ["120"]

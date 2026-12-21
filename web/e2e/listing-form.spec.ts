@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test.use({ viewport: { width: 390, height: 750 }, timezoneId: "America/New_York" });
 
 const pixel = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRfoAAAAASUVORK5CYII=",
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQ904FAAF0ANghbvNYAAAAAElFTkSuQmCC",
   "base64",
 );
 
@@ -21,6 +21,19 @@ test("seller retains a draft and ordered approved photos after a rejected file",
   await page.getByLabel("Category").selectOption("Cameras");
   await page.getByLabel("Starting price (USD)").fill("275.00");
   await page.getByLabel("Duration").selectOption("3");
+  await page.getByLabel("Start", { exact: true }).selectOption("scheduled");
+  const local = page.getByLabel("Scheduled date and time");
+  await local.fill("2027-03-14T02:30");
+  await page.setViewportSize({ width: 390, height: 430 });
+  await expect(preview).toBeInViewport();
+  await preview.click();
+  await expect(page.getByText("Choose now or a date and time within the next 7 days", { exact: true })).toBeVisible();
+  await expect(local).toHaveValue("2027-03-14T02:30");
+  await expect(preview).toBeInViewport();
+  const actionBox = await preview.boundingBox();
+  const localBox = await local.boundingBox();
+  expect(actionBox!.y + actionBox!.height).toBeLessThan(localBox!.y);
+  await page.setViewportSize({ width: 390, height: 750 });
   await page.getByLabel("Start", { exact: true }).selectOption("now");
   await page.locator('input[type="file"]').setInputFiles([
     { name: "front.png", mimeType: "image/png", buffer: pixel },
@@ -31,6 +44,9 @@ test("seller retains a draft and ordered approved photos after a rejected file",
   await expect(page.getByLabel("Title")).toHaveValue("Sample camera with finder");
   await expect(page.getByRole("img", { name: "Photo 1" })).toBeVisible();
   await expect(page.getByRole("img", { name: "Photo 2" })).toBeVisible();
+  await expect.poll(() => page.locator('img[alt^="Photo "]').evaluateAll((images) =>
+    images.every((image) => image instanceof HTMLImageElement && image.naturalWidth > 0),
+  )).toBe(true);
   const before = await page.locator('img[alt^="Photo "]').evaluateAll((images) =>
     images.map((image) => image.getAttribute("src")));
   await preview.click();
@@ -39,4 +55,8 @@ test("seller retains a draft and ordered approved photos after a rejected file",
     images.map((image) => image.getAttribute("src")))).toEqual(before);
   await page.getByRole("button", { name: "Edit listing" }).click();
   await expect(page.getByLabel("Title")).toHaveValue("Sample camera with finder");
+  await page.reload();
+  await expect(page.getByLabel("Title")).toHaveValue("Sample camera with finder");
+  expect(await page.locator('img[alt^="Photo "]').evaluateAll((images) =>
+    images.map((image) => image.getAttribute("src")))).toEqual(before);
 });
