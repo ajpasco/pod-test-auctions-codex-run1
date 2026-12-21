@@ -1,5 +1,4 @@
 import { redirect } from "next/navigation";
-import { PrivateDocument } from "../../../components/auth/PrivateDocument";
 import { EmailPreferences } from "../../../components/account/EmailPreferences";
 import { SignOutButton } from "../../../components/auth/SignOutButton";
 import { ApiRequestError, readAccount, readEmailSettings, retryMessage } from "../../../lib/api";
@@ -42,33 +41,32 @@ export default async function SettingsPage() {
       <a key={path} href={path} aria-current={path === "/settings" ? "page" : undefined}>{label}</a>
     );
   });
+  if (settings) {
+    return (
+      <EmailPreferences
+        key={settings.preferences.expectedAccount}
+        account={settings.account}
+        initials={initials ?? ""}
+        initial={settings.preferences.choices}
+        expectedAccount={settings.preferences.expectedAccount}
+        links={links}
+      />
+    );
+  }
   return (
-    <PrivateDocument>
+    <main>
       <section className="page" aria-label="Account settings">
-        {settings ? (
-          <EmailPreferences
-            key={settings.preferences.expectedAccount}
-            account={settings.account}
-            initials={initials ?? ""}
-            initial={settings.preferences.choices}
-            expectedAccount={settings.preferences.expectedAccount}
-            links={links}
-          />
-        ) : (
-          <>
-            <SettingsHeader links={links} />
-            <div className="panel">
-              <h1>Account settings</h1>
-              <p className="note warn" role="alert">{retryMessage}</p>
-              <div className="actions">
-                {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Retry with a fresh document request. */}
-                <a className="button primary" href="/settings">Retry settings</a>
-                <SignOutButton />
-              </div>
-            </div>
-          </>
-        )}
+        <SettingsHeader links={links} />
+        <div className="panel">
+          <h1>Account settings</h1>
+          <p className="note warn" role="alert">{retryMessage}</p>
+          <div className="actions">
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Retry with a fresh document request. */}
+            <a className="button primary" href="/settings">Retry settings</a>
+            <SignOutButton />
+          </div>
+        </div>
       </section>
-    </PrivateDocument>
+    </main>
   );
 }
