@@ -232,7 +232,9 @@ The founder operates the runtime. Build all processes from one commit and
 use the [migration runbook](docs/runbooks/migrations.md) for the backup,
 Alembic upgrade, readiness checks and rolling replacement order.
 Apply revision `0007` before starting a worker that scans pending password
-resets. The email worker also requires revision `0006`. See the
+resets. Drain email workers that lack the reset token expiry check before
+running the reset delivery probe or opening reset requests to public traffic.
+The email worker also requires revision `0006`. See the
 [email runbook](docs/runbooks/email.md).
 `release.config` uses a single path pattern, `api/**`, for the backup gate.
 Every API change triggers a backup, including changes to `api/alembic.ini`,

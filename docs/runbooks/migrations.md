@@ -11,7 +11,10 @@
    `uv run --directory api --locked --no-dev alembic upgrade head` once before
    shifting traffic. Run migrations with a migration credential and use
    narrower credentials in the running processes. Confirm revision `0007`
-   is applied and retire any older reset scanner before the new scanner starts.
+   is applied. When replacing workers that lack the reset email expiry check,
+   pause password reset requests at ingress and drain in-flight requests.
+   Drain and stop those workers before starting the new worker. Retire any
+   older reset scanner before the new scanner starts.
 4. Set the deployment shell variable `TRUSTED_PROXY_IPS` to the verified
    forwarding proxies' comma-separated IPs or CIDRs as described in the
    [README's ingress setup](../../README.md#environments). Start the API with
@@ -32,9 +35,12 @@
    Repeat through any separately configured error or redirect path. Fix
    any leak and repeat the drill before shifting traffic.
 
+   Confirm every email worker checks reset token expiry before allowing the
+   probe clients to use the reset request route.
    From one client IP, exhaust its reset allowance with
    distinct test addresses, then request a reset for a seeded account from
-   a second client IP. Confirm the seeded account receives the email.
+   a second client IP. Confirm the seeded account receives the email before
+   opening the reset request route to public traffic.
    Add new replicas and drain old replicas after the new ones are healthy. During
    the drill run `bin/operational-proof` and trace successful reads and bid
    receipts through the transition as covered features become available.

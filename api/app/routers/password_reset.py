@@ -20,6 +20,7 @@ RESET_BURST = 12
 CLIENT_BURST = 3
 CLIENT_REFILL_SECONDS = 12
 INTAKE_TIMEOUT = 5
+CONFIRM_TIMEOUT = 5
 
 
 class ResetIntake:
@@ -52,6 +53,12 @@ class ResetIntake:
         self.clients.move_to_end(client)
         return True
 
+    def refund_client(self, client: str) -> None:
+        entry = self.clients.get(client)
+        if entry is not None:
+            credit, updated_at = entry
+            self.clients[client] = (min(CLIENT_BURST, credit + 1), updated_at)
+
 
 class ResetRequest(BaseModel):
     email: str = ""
@@ -74,7 +81,8 @@ async def request_password_reset(
     validate_request(request, settings)
     email = password_reset.reset_email(payload.email)
     intake = cast(ResetIntake, request.state.reset_intake)
-    if not intake.admit(request.client.host if request.client else ""):
+    client = request.client.host if request.client else ""
+    if not intake.admit(client):
         return
 
     original_engine = request.state.engine
@@ -87,6 +95,8 @@ async def request_password_reset(
                     db, email, settings.app_host or request.headers["origin"], settings
                 )
     except OperationalError, TimeoutError:
+        # Failed work still uses shared capacity, but the client can retry.
+        intake.refund_client(client)
         raise ApiError(503, "database_unavailable") from None
     finally:
         request.state.engine = original_engine
@@ -106,13 +116,19 @@ async def check_password_reset(
 
 
 @router.post(
-    "/auth/password-reset/confirm", operation_id="resetPassword", status_code=204, responses=PROBLEMS
+    "/auth/password-reset/confirm",
+    operation_id="resetPassword",
+    status_code=204,
+    responses={**PROBLEMS, 503: {"model": Problem}},
 )
 async def reset_password(
     payload: PasswordReset, request: Request, settings: RuntimeSettings
 ) -> None:
     validate_request(request, settings)
-    async with sign_in_slots(request), database_session(request) as db:
-        await password_reset.reset_password(
-            db, payload.token, payload.password, payload.repeat_password
-        )
+    try:
+        async with timeout(CONFIRM_TIMEOUT), sign_in_slots(request), database_session(request) as db:
+            await password_reset.reset_password(
+                db, payload.token, payload.password, payload.repeat_password
+            )
+    except OperationalError, TimeoutError:
+        raise ApiError(503, "database_unavailable") from None
