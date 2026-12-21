@@ -54,7 +54,7 @@ test("Browse, featured, detail and Watchlist show the same confirmed state", asy
     status: 503, json: { code: "database_unavailable" },
   }), { times: 1 });
   await unwatch.click();
-  await expect(page.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+  await expect(page.locator("main").getByRole("alert")).toHaveText("That didn’t go through. Try again.");
   await expect(unwatch).toHaveAttribute("aria-pressed", "true");
   await unwatch.click();
   await expect(page.getByRole("heading", { name: "Empty watchlist" })).toBeVisible();
