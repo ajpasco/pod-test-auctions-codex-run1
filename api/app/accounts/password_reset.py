@@ -1,4 +1,5 @@
 import asyncio
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from datetime import datetime, timedelta
 from secrets import token_urlsafe
 from typing import cast
@@ -26,6 +27,7 @@ LIFETIME = timedelta(hours=1)
 COOLDOWN = timedelta(minutes=5)
 RETRY_DELAY = timedelta(seconds=30)
 MAX_PENDING_RESETS = 120
+SCAN_BATCH_SIZE = 20
 _hasher = PasswordHash.recommended()
 
 
@@ -72,13 +74,31 @@ async def request_reset(db: AsyncSession, email: str, origin: str, settings: Set
     await db.commit()
 
 
+def is_fernet_envelope(sealed: bytes) -> bool:
+    try:
+        envelope = urlsafe_b64decode(sealed)
+    except ValueError:
+        return False
+    # Fernet v0x80 has 57 bytes of framing around one or more 16-byte blocks.
+    return (
+        len(envelope) >= 73
+        and (len(envelope) - 57) % 16 == 0
+        and envelope[0] == 0x80
+        and urlsafe_b64encode(envelope) == sealed
+    )
+
+
 async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
     if settings.seal_key is None:
         raise RuntimeError("Password reset sealing must be configured")
     requests = password_reset_requests
     stale = requests.c.created_at <= func.clock_timestamp() - LIFETIME
-    for _ in range(20):
+    retrying = requests.c.retry_at.is_not(None)
+    for slot in range(SCAN_BATCH_SIZE):
+        # Reserve half the scan for each group, borrowing unused slots from the other.
+        prefer_retry = slot % 2 == 1
         unreadable = False
+        retry = False
         async with delivery_transaction(engine) as db:
             request = (
                 await db.execute(
@@ -91,7 +111,9 @@ async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
                         )
                     )
                     .order_by(
-                        func.coalesce(requests.c.retry_at, requests.c.created_at), requests.c.id
+                        retrying != prefer_retry,
+                        func.coalesce(requests.c.retry_at, requests.c.created_at),
+                        requests.c.id,
                     )
                     .limit(1)
                     .with_for_update(skip_locked=True, of=requests)
@@ -100,24 +122,29 @@ async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
             if request is None:
                 return
             if not request.stale:
+                sealed = request.sealed_destination.encode()
                 try:
-                    destination = settings.seal_key.decrypt(request.sealed_destination.encode())
+                    destination = settings.seal_key.decrypt(sealed)
                     email, origin = destination.decode().split("\n", 1)
-                except InvalidToken, ValueError:
+                except InvalidToken:
                     unreadable = request.retry_at is None
-                    await db.execute(
-                        update(requests)
-                        .where(requests.c.id == request.id)
-                        .values(
-                            retry_at=func.least(
-                                func.clock_timestamp() + RETRY_DELAY,
-                                requests.c.created_at + LIFETIME,
-                            )
-                        )
-                    )
+                    retry = is_fernet_envelope(sealed)
+                except ValueError:
+                    unreadable = request.retry_at is None
                 else:
                     await issue_reset(db, request.created_at, email, origin, settings.seal_key)
-                    await db.execute(delete(requests).where(requests.c.id == request.id))
+
+            if retry:
+                await db.execute(
+                    update(requests)
+                    .where(requests.c.id == request.id)
+                    .values(
+                        retry_at=func.least(
+                            func.clock_timestamp() + RETRY_DELAY,
+                            request.created_at + LIFETIME,
+                        )
+                    )
+                )
             else:
                 await db.execute(delete(requests).where(requests.c.id == request.id))
         if unreadable:

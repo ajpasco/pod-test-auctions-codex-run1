@@ -10,7 +10,7 @@
 3. With the target database injected, run
    `uv run --directory api --locked --no-dev alembic upgrade head` once before
    shifting traffic. Run migrations with a migration credential and use
-   narrower credentials in the running processes. Confirm revision `0008`
+   narrower credentials in the running processes. Confirm revision `0007`
    is applied and retire any older reset scanner before the new scanner starts.
 4. Set the deployment shell variable `TRUSTED_PROXY_IPS` to the verified
    forwarding proxies' comma-separated IPs or CIDRs as described in the
@@ -39,19 +39,20 @@ The existing marketplace retention guard also applies. A refusal rolls back the
 whole downgrade, preserving the records, queued work and starting revision.
 
 Before deploying a worker without reset quarantine support or downgrading
-past `0008`, stop admitting new password reset requests
+past `0007`, stop admitting new password reset requests
 at ingress and drain in-flight requests. Keep the current worker running
 until `SELECT count(*) FROM password_reset_requests;` returns zero. Let
 pending reset email finish delivery or verify the replacement worker can
 deliver it. Stop the reset-scanning replicas before removing any schema they
 use. Then start a worker compatible with the resulting schema and API.
-Revision `0008` refuses to remove retry state while quarantined requests
-remain. Revision `0007` refuses to drop the table while any requests remain.
+Revision `0007` refuses to drop the table while any requests remain,
+including requests awaiting retry.
 
 On `password_reset_request_unreadable`, check that the API and worker have
 the expected `SEAL_KEY` and restore the key used to seal pending work.
-Quarantined requests retry automatically every 30 seconds until they are one
-hour old. Track the drain with
+Structurally valid requests that fail decryption retry automatically every
+30 seconds until they are one hour old. Malformed requests are reported and
+discarded. Track the retry queue with
 `SELECT count(*) FROM password_reset_requests WHERE retry_at IS NOT NULL;`.
 
 CI exercises an empty baseline, reversal and reapplication. The retained-data

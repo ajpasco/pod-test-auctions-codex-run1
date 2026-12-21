@@ -224,7 +224,7 @@ The command also finds the pinned uv installed by setup in `.pod/tools`.
 The founder operates the runtime. Build all processes from one commit and
 use the [migration runbook](docs/runbooks/migrations.md) for the backup,
 Alembic upgrade, readiness checks and rolling replacement order.
-Apply revision `0008` before starting a worker that scans pending password
+Apply revision `0007` before starting a worker that scans pending password
 resets. The email worker also requires revision `0006`. See the
 [email runbook](docs/runbooks/email.md).
 `release.config` uses a single path pattern, `api/**`, for the backup gate.
@@ -241,6 +241,6 @@ the ten-minute recovery target. During an API or web rollback, keep an email
 worker that supports sealed invitations running with the original `SEAL_KEY`
 until all pending sealed invitations have been delivered. Drain password reset
 intake before switching to a worker without quarantine support or downgrading
-past revision `0008`.
+past revision `0007`.
 See
 [load and operational proofs](load/README.md).
