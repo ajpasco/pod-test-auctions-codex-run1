@@ -38,7 +38,7 @@ test("the daily limit leaves the entered address available", async ({ page }) =>
   const email = page.getByLabel("Email");
   await email.fill("limit@example.com");
   await page.getByRole("button", { name: "Send invitation" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Invite limit reached. Try again tomorrow.");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("Invite limit reached. Try again tomorrow.");
   await expect(email).toHaveValue("limit@example.com");
 });
 
