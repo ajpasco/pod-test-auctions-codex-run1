@@ -6,8 +6,10 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.accounts.sessions import fingerprint
 from app.notify.provider import Delivery, DeliveryResult, Provider
 from app.notify.queue import Claim, claim_delivery, finish_delivery, mark_submitted
+from app.notify.templates.reset_password import reset_message_token
 from app.telemetry import log_event, report_error
 
 
@@ -51,13 +53,22 @@ async def deliver_claim(
         await record_outcome(engine, claim, DeliveryResult("unknown"))
         return
 
+    prior_rejected = False
     if claim.submitted_at is not None:
         previous = await provider.lookup(message)
         if previous.status not in {"rejected", "retry_safe"}:
             await record_outcome(engine, claim, previous)
             return
+        prior_rejected = previous.status == "rejected"
 
-    submitted_at = await mark_submitted(engine, claim, provider.submission_scope)
+    token = reset_message_token(message.body) if claim.kind == "reset_password" else None
+    submitted_at = await mark_submitted(
+        engine,
+        claim,
+        provider.submission_scope,
+        reset_token_hash=fingerprint(token) if token is not None else None,
+        prior_rejected=prior_rejected,
+    )
     if submitted_at is not None:
         result = await provider.submit(replace(message, submitted_at=submitted_at))
         await record_outcome(engine, claim, result)

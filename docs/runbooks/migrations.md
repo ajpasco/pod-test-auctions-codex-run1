@@ -21,7 +21,18 @@
    process with `npm --prefix web run start`. Terminate TLS at the operator's
    ingress. Each process receives its own environment.
 5. Confirm readiness and verify forwarding on the target ingress before
-   shifting traffic. From one client IP, exhaust its reset allowance with
+   shifting traffic. Configure every web ingress layer and its telemetry
+   exports to record only the path from the request URI and omit Referer
+   values. On the target hostname, visit
+   `/reset/confirm?token=reset-ingress-probe-NEVER-A-REAL-TOKEN` with a unique
+   suffix. Use the request time or request ID to find the corresponding
+   records across the CDN, load balancer, reverse proxy and log or trace
+   collectors. Verify the path is visible wherever the request is logged
+   and the probe value is absent from access logs, error logs and traces.
+   Repeat through any separately configured error or redirect path. Fix
+   any leak and repeat the drill before shifting traffic.
+
+   From one client IP, exhaust its reset allowance with
    distinct test addresses, then request a reset for a seeded account from
    a second client IP. Confirm the seeded account receives the email.
    Add new replicas and drain old replicas after the new ones are healthy. During
