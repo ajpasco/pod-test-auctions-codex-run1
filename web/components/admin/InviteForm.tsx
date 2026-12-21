@@ -1,0 +1,104 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ApiRequestError, createInvite, retryMessage } from "../../lib/api";
+
+const limitMessage = "Invite limit reached. Try again tomorrow.";
+
+export function InviteForm() {
+  const [email, setEmail] = useState("");
+  const [sentTo, setSentTo] = useState<string>();
+  const [fieldError, setFieldError] = useState<string>();
+  const [error, setError] = useState<string>();
+  const [pending, setPending] = useState(false);
+  const running = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  const confirmation = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (sentTo) confirmation.current?.focus();
+  }, [sentTo]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (running.current || !input.current) return;
+
+    const address = email.trim();
+    setError(undefined);
+    setFieldError(undefined);
+    if (!address || input.current.validity.typeMismatch || address.length > 254) {
+      setFieldError(address ? "Enter a valid email address" : "Enter your email");
+      input.current.focus();
+      return;
+    }
+
+    running.current = true;
+    setPending(true);
+    try {
+      const invite = await createInvite({ email: address });
+      setSentTo(invite.email);
+    } catch (problem) {
+      if (problem instanceof ApiRequestError && problem.field === "email") {
+        setFieldError(problem.code === "email_registered"
+          ? "This email is already registered"
+          : "Enter a valid email address");
+        input.current?.focus();
+      } else if (problem instanceof ApiRequestError && problem.code === "invite_limit_reached") {
+        setError(limitMessage);
+      } else {
+        setError(retryMessage);
+      }
+    } finally {
+      running.current = false;
+      setPending(false);
+    }
+  }
+
+  if (sentTo) {
+    return (
+      <div className="panel">
+        <h1 ref={confirmation} tabIndex={-1}>Invite sent</h1>
+        <p className="note good">{sentTo} can use the invite once in the next seven days.</p>
+        <div className="actions">
+          <button type="button" onClick={() => {
+            setEmail("");
+            setSentTo(undefined);
+          }}>Send another invitation</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="panel">
+      <h1>{error === limitMessage ? "Daily invite limit reached" : "Invite a user"}</h1>
+      {error && <p className="note warn" role="alert">{error}</p>}
+      <form method="post" noValidate onSubmit={submit} aria-busy={pending}>
+        <div className="field">
+          <label htmlFor="invite-email">Email</label>
+          <input
+            ref={input}
+            id="invite-email"
+            name="email"
+            type="email"
+            autoComplete="off"
+            maxLength={254}
+            required
+            readOnly={pending}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            aria-invalid={!!fieldError}
+            aria-describedby={fieldError ? "invite-email-error invite-email-hint" : "invite-email-hint"}
+          />
+          {fieldError && <small className="error" role="alert" id="invite-email-error">{fieldError}</small>}
+          <small id="invite-email-hint">Use an email address up to 254 characters.</small>
+        </div>
+        <div className="actions">
+          <button className={pending ? "primary pending" : "primary"} type="submit" disabled={pending}>
+            {pending ? "Sending invitation…" : "Send invitation"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

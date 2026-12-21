@@ -4,11 +4,12 @@ import { SignOutButton } from "./SignOutButton";
 
 const verificationEnabled = featureMenu.some(({ href, enabled }) => href === "/verify" && enabled);
 
-export function AccountBar({ signedIn, catalogPage }: { signedIn: boolean; catalogPage?: number }) {
+export function AccountBar({ signedIn, catalogPage, canInvite = false }: { signedIn: boolean; catalogPage?: number; canInvite?: boolean }) {
   const links = (
     <>
       <Link href="/browse" aria-current={catalogPage === 1 ? "page" : undefined}>Browse</Link>
       {verificationEnabled && <Link href="/verify">Verify a bid</Link>}
+      {canInvite && <Link href="/admin/invite">Invite a user</Link>}
       {!signedIn && <Link href="/sign-in">Sign in</Link>}
     </>
   );

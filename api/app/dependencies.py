@@ -74,3 +74,12 @@ async def require_account(request: Request, db: Database) -> RowMapping:
 
 
 CurrentAccount = Annotated[RowMapping, Depends(require_account)]
+
+
+async def require_admin(account: CurrentAccount) -> RowMapping:
+    if not account["is_admin"]:
+        raise ApiError(403, "admin_required")
+    return account
+
+
+AdminAccount = Annotated[RowMapping, Depends(require_admin)]

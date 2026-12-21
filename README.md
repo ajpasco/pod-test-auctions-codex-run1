@@ -48,7 +48,7 @@ filters records by that session's account. Use
 only one feature and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
 `payments`, `notifications`, `delivery`, `ratings`, `admin`, `sessions`,
-`verification` and `catalog`.
+`verification`, `catalog` and `invites`.
 With the local worker running, `bin/seed --feature delivery` queues a sample
 email. Use `bin/sent-messages` to see its subject once the worker accepts it.
 The sample accounts are `demo-bidder@lotline.invalid`,
@@ -61,6 +61,11 @@ above. The app returns to the same lot. **Sign out** returns to Browse.
 Use the documented loopback address during development so the browser accepts
 the Secure session cookie. Each local web port has its own session. Sign in
 again if your browser still has a session from before this change.
+
+To try invitations, sign in with the sample admin from Browse and choose
+**Invite a user**. Send to a sample address such as `jordan@example.com`.
+With the local worker running, `bin/sent-messages` shows the invitation email
+subject. The 20-invite allowance resets at midnight UTC.
 
 The Hasselblad lot is live for three days from its first seed. When it expires,
 run `bin/setup` and `bin/seed --feature sessions` in a fresh checkout, then

@@ -9,6 +9,7 @@ from app.sample_data import (
     catalog,
     delivery,
     evidence,
+    invites,
     listings,
     notifications,
     payments,
@@ -29,6 +30,7 @@ FEATURES: dict[str, tuple[Callable[[Connection], None], tuple[str, ...]]] = {
     "delivery": (delivery.seed, ()),
     "ratings": (ratings.seed, ("payments",)),
     "admin": (admin.seed, ("auctions",)),
+    "invites": (invites.seed, ("accounts",)),
     "verification": (evidence.seed, ("auctions",)),
 }
 
