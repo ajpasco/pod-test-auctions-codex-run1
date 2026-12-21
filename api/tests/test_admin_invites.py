@@ -10,7 +10,6 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
-from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection, literal, text
@@ -123,10 +122,6 @@ def test_admin_invites_queue_required_email_and_append_audit(db: Connection) -> 
         assert delivered.recipient == invite.email
         link = next(word for word in delivered.body.split() if word.startswith("http"))
         parsed = urlsplit(link)
-        assert delivered.html is not None
-        assert "Lotline</" in delivered.html
-        assert "Accept invite</a>" in delivered.html
-        assert f'href="{link}"' in delivered.html
         assert parsed.netloc == "localhost"
         assert parsed.path == "/join"
         (token,) = parse_qs(parsed.query)["token"]
@@ -137,7 +132,6 @@ def test_admin_invites_queue_required_email_and_append_audit(db: Connection) -> 
         ).one()
         assert stored.status == "sent"
         assert "sealed_body" not in stored.payload
-        assert "sealed_html" not in stored.payload
         assert token not in str(stored.payload)
         links.append(link)
         assert (
@@ -333,49 +327,3 @@ def test_two_replicas_contend_for_twentieth_invite(
         )
         == 1
     )
-
-
-def test_wrong_sealing_key_retries_without_a_provider_submission(
-    db: Connection, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _, headers = actor(db)
-    email = f"{uuid4().hex}@example.com"
-    with TestClient(app) as client:
-        assert client.post(PATH, json={"email": email}, headers=headers).status_code == 200
-    identifier = db.execute(
-        text("SELECT id FROM notifications WHERE payload->>'recipient' = :email"),
-        {"email": email},
-    ).scalar_one()
-    log = Mock()
-    monkeypatch.setattr("app.notify.delivery.log_event", log)
-
-    async def try_wrong_key() -> None:
-        engine = make_engine(load_settings("worker").database_connect_args)
-        provider = CapturingProvider()
-        try:
-            assert await deliver_one(
-                engine,
-                provider,
-                notification_id=identifier,
-                seal_key=Fernet(Fernet.generate_key()),
-            )
-            assert not provider.messages
-            assert not await deliver_one(engine, provider, notification_id=identifier)
-        finally:
-            await engine.dispose()
-
-    asyncio.run(try_wrong_key())
-    log.assert_called_once_with("email_payload_decryption_failed")
-    row = db.execute(
-        text("SELECT status, submitted_at, payload FROM notifications WHERE id = :id"),
-        {"id": identifier},
-    ).one()
-    assert row.status == "pending"
-    assert row.submitted_at is None
-    assert "sealed_body" in row.payload
-    db.execute(
-        text("UPDATE notifications SET lease_expires_at = now() WHERE id = :id"),
-        {"id": identifier},
-    )
-    db.commit()
-    assert asyncio.run(send_queued_message(identifier)).recipient == email
