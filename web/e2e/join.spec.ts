@@ -32,6 +32,12 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
   await expect(page.getByText("Confirm your email before bidding or selling")).toBeVisible();
   await page.getByRole("link", { name: "View confirmation instructions" }).click();
   await expect(page).toHaveURL(/\/confirm-email$/);
+  await page.goto("/browse");
+  await page.getByRole("link", { name: "1989 Porsche 911 Turbo", exact: true }).click();
+  const preview = page.getByRole("dialog", { name: "1989 Porsche 911 Turbo" });
+  await expect(preview.getByRole("button", { name: "Zoom photo" })).toBeVisible();
+  await preview.getByRole("link", { name: "Bid on this lot" }).click();
+  await expect(page.getByRole("heading", { name: "Confirm your email to bid" })).toBeVisible();
   await page.goto("/lots/1000004");
   await expect(page.getByText("Confirm your email before bidding or selling")).toBeVisible();
   const bidGate = page.getByRole("region", { name: "Confirm your email to bid" });
