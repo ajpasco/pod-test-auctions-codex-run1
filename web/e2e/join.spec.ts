@@ -31,6 +31,13 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
   await expect(page).toHaveURL(/\/confirm-email$/);
   await page.goto("/lots/1000004");
   await expect(page.getByText("Confirm your email before bidding or selling")).toBeVisible();
+  const bidGate = page.getByRole("main");
+  await bidGate.getByRole("link", { name: "Sell an item", exact: true }).click();
+  await expect(page).toHaveURL(/\/sell$/);
+  await expect(page.getByText("Confirm your email before bidding or selling")).toBeVisible();
+  await page.goBack();
+  await bidGate.getByRole("link", { name: "View confirmation instructions" }).click();
+  await expect(page).toHaveURL(/\/confirm-email$/);
 
   await page.goto("/confirm-email");
   const requestLink = page.getByRole("button", { name: "Request a new link" });
