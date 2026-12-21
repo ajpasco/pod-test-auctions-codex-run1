@@ -33,12 +33,29 @@ function uploadMessage(error: unknown): string {
 export function DraftImage({
   id, number, variant,
 }: { id: string; number: number; variant: "preview" | "thumbnail" }) {
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const query = attempt ? `?retry=${attempt}` : "";
+
+  if (failed) {
+    return (
+      <div className="note">
+        <p role="alert">{retryMessage}</p>
+        <button type="button" onClick={() => { setAttempt(attempt + 1); setFailed(false); }}>
+          Retry loading photo {number}
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <picture>
-      {variant === "preview" && <source media="(min-width: 741px)" srcSet={draftPhotoUrl(id, "preview")} />}
-      {/* Private endpoint serves pre-sized WebP variants. */}
-      <img src={draftPhotoUrl(id, "thumbnail")} alt={`Photo ${number}`} />
-    </picture>
+    <figure className="art photo">
+      <picture>
+        {variant === "preview" && <source media="(min-width: 741px)" srcSet={draftPhotoUrl(id, "preview") + query} />}
+        {/* Private endpoint serves pre-sized WebP variants. */}
+        <img src={draftPhotoUrl(id, "thumbnail") + query} alt={`Photo ${number}`} onError={() => setFailed(true)} />
+      </picture>
+    </figure>
   );
 }
 
@@ -149,7 +166,7 @@ export function PhotoPicker({
         {photos.map((photo, index) => (
           <li key={photo.id}>
             {photo.status === "ready" ? (
-              <figure className="art photo"><DraftImage id={photo.id} number={index + 1} variant="thumbnail" /></figure>
+              <DraftImage id={photo.id} number={index + 1} variant="thumbnail" />
             ) : <p role="status">{photo.file?.name ?? `Photo ${index + 1}`} · {busy ? "Checking…" : "Check photo"}</p>}
             <div className="actions">
               {photo.status !== "ready" && !busy && (

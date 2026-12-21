@@ -283,7 +283,7 @@ export default function ListingForm({ seller }: { seller: number }) {
           <div className="lot listing-preview">
             <div className="lot-photo">
               {preview.photo_ids.map((id, index) => (
-                <figure className="art photo" key={id}><DraftImage id={id} number={index + 1} variant="preview" /></figure>
+                <DraftImage id={id} key={id} number={index + 1} variant="preview" />
               ))}
             </div>
             <div className="lot-bidding">

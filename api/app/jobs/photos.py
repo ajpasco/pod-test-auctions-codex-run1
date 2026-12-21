@@ -10,7 +10,16 @@ from procrastinate import App
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.auctions.photos import MAX_BYTES, PHOTO_TYPES, columns, enqueue, read_object, storage_client
+from app.auctions.photos import (
+    MAX_BYTES,
+    PHOTO_QUEUE,
+    PHOTO_TYPES,
+    columns,
+    draft_variant_key,
+    enqueue,
+    read_object,
+    storage_client,
+)
 from app.db.domain import seller_draft_photos
 from app.settings import PhotoStorage
 
@@ -110,7 +119,7 @@ async def prepare_photo(engine: AsyncEngine, storage: PhotoStorage | None, photo
             return
         preview, thumbnail = converted
         if storage is not None and original_key:
-            key = original_key.replace("draft-originals/", "draft-variants/", 1)
+            key = draft_variant_key(original_key)
             await to_thread.run_sync(write_variants, storage, key, preview, thumbnail)
             statement = statement.values(storage_key=key)
         else:
@@ -126,16 +135,16 @@ def delete_original(storage: PhotoStorage, key: str) -> None:
 def register_photo_jobs(queue: App, engine: AsyncEngine, storage: PhotoStorage | None) -> None:
     register_heif_opener(thumbnails=False)
 
-    @queue.task(name="convert_draft_photo", retry=3)
+    @queue.task(name="convert_draft_photo", queue=PHOTO_QUEUE, retry=3)
     async def convert(argument: str) -> None:
         await prepare_photo(engine, storage, UUID(argument))
 
-    @queue.task(name="delete_draft_photo", retry=3)
+    @queue.task(name="delete_draft_photo", queue=PHOTO_QUEUE, retry=3)
     async def remove(argument: str) -> None:
         if storage is not None:
             await to_thread.run_sync(delete_variants, storage, argument)
 
-    @queue.task(name="delete_draft_original", retry=3)
+    @queue.task(name="delete_draft_original", queue=PHOTO_QUEUE, retry=3)
     async def remove_original(argument: str) -> None:
         if storage is not None:
             await to_thread.run_sync(delete_original, storage, argument)

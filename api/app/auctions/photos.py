@@ -20,6 +20,7 @@ from app.errors import ApiError
 from app.settings import PhotoStorage
 
 MAX_BYTES = 10_000_000
+PHOTO_QUEUE = "draft-photos"
 PHOTO_TYPES = {"image/jpeg": "JPEG", "image/png": "PNG", "image/heic": "HEIF"}
 Variant = Literal["preview", "thumbnail"]
 columns = seller_draft_photos.c
@@ -57,11 +58,11 @@ async def enqueue(db: AsyncSession | AsyncConnection, task: str, argument: str) 
     await db.execute(
         text(
             "SELECT lotline_queue.procrastinate_defer_jobs_v1(ARRAY["
-            "ROW('default', CAST(:task AS varchar), 0, NULL, NULL, "
+            "ROW(CAST(:queue AS varchar), CAST(:task AS varchar), 0, NULL, NULL, "
             "jsonb_build_object('argument', CAST(:argument AS text)), NULL)"
             "::lotline_queue.procrastinate_job_to_defer_v1])"
         ),
-        {"task": task, "argument": argument},
+        {"queue": PHOTO_QUEUE, "task": task, "argument": argument},
     )
 
 
@@ -221,18 +222,26 @@ async def lookup_photo(db: AsyncSession, seller_id: int, photo_id: UUID) -> Draf
     return photo_status(row)
 
 
+def draft_variant_key(original_key: str) -> str:
+    return original_key.replace("draft-originals/", "draft-variants/", 1)
+
+
 async def remove_photo(db: AsyncSession, seller_id: int, photo_id: UUID) -> None:
     await lock_seller(db, seller_id)
     removed = (
         await db.execute(
             delete(seller_draft_photos)
             .where(*owned_photo(seller_id, photo_id))
-            .returning(columns.storage_key, columns.original_key)
+            .returning(columns.storage_key, columns.original_key, columns.status)
         )
     ).one_or_none()
     if removed:
-        if removed.storage_key:
-            await enqueue(db, "delete_draft_photo", removed.storage_key)
+        variant_key = removed.storage_key
+        if removed.status == "pending" and removed.original_key:
+            # The original key survives failed conversion transactions, including partial writes.
+            variant_key = draft_variant_key(removed.original_key)
+        if variant_key:
+            await enqueue(db, "delete_draft_photo", variant_key)
         if removed.original_key:
             await enqueue(db, "delete_draft_original", removed.original_key)
     await db.commit()

@@ -60,5 +60,17 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("LOCK TABLE seller_draft_photos, seller_drafts IN ACCESS EXCLUSIVE MODE")
+    op.execute("""
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM seller_drafts)
+                OR EXISTS (SELECT 1 FROM seller_draft_photos) THEN
+                RAISE EXCEPTION 'Cannot downgrade with seller drafts or photos'
+                    USING ERRCODE = '55000';
+            END IF;
+        END;
+        $$
+    """)
     op.drop_table("seller_draft_photos")
     op.drop_table("seller_drafts")

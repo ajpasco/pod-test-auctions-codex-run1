@@ -39,7 +39,7 @@ FEATURES: dict[str, tuple[Callable[[Connection], None], tuple[str, ...]]] = {
 }
 
 
-def seed_features(db: Connection, feature: str | None) -> None:
+def seed_features(db: Connection, feature: str | None, *, include_drafts: bool = True) -> None:
     seeded: set[str] = set()
 
     def seed(name: str) -> None:
@@ -52,4 +52,6 @@ def seed_features(db: Connection, feature: str | None) -> None:
         seeded.add(name)
 
     for name in FEATURES if feature is None else (feature,):
+        if feature is None and name == "drafts" and not include_drafts:
+            continue
         seed(name)

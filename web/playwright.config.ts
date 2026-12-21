@@ -14,7 +14,7 @@ export default defineConfig({
       url: `${api}/healthz`,
     },
     {
-      command: "uv run --directory ../api --locked python -m app.worker",
+      command: "uv run --directory ../api --locked python -m app.worker --photos-only",
       url: `${api}/healthz/worker`,
     },
     {

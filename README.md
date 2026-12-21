@@ -68,7 +68,10 @@ Hosted drafts use the existing `R2_BUCKET` credentials. Keep the bucket
 private and allow browser `PUT` requests from `APP_HOST` with the
 `Content-Type` header through R2 CORS. Set a one-day object lifecycle for the
 `draft-originals/` prefix to clear abandoned uploads. Apply migration `0007`
-before starting the new API and worker.
+before starting the new API and worker. Draft photo jobs use the
+`draft-photos` queue, which the new worker consumes. Leave migration `0007`
+applied during an application rollback. Alembic refuses to downgrade past it
+while either draft table contains data.
 
 To try sign-in from a live lot, open `/browse` and find
 **Hasselblad 500C/M with 80 mm Planar** on the first page of a freshly seeded catalog.
@@ -198,6 +201,8 @@ with `npm --prefix web exec -- playwright install --with-deps chromium`.
 the browser suite and local runs still execute it.
 After building the web app, the browser suite resets and seeds the disposable
 test database so live auction fixtures start with fresh deadlines.
+Playwright starts the worker with `--photos-only` so it can convert uploads
+while registration tests inspect confirmation messages still in the email queue.
 
 `checks/lint` uses Ruff, ESLint, dependency audits, redacted Gitleaks and both
 stack rule checks. Gitleaks uses Docker when the CLI is unavailable.

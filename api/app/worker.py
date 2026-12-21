@@ -1,3 +1,4 @@
+import argparse
 import asyncio
 import logging
 from uuid import uuid4
@@ -8,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.accounts.sessions import purge_expired_attempts
+from app.auctions.photos import PHOTO_QUEUE
 from app.auctions.tasks import close_due_auctions as close_due_auctions
 from app.auctions.tasks import prepare_photo
 from app.db.engine import make_engine
@@ -62,8 +64,10 @@ def register_tasks(queue: App) -> None:
     queue.task(name="nightly_backup")(nightly_backup)
 
 
-async def run() -> None:
+async def run(*, photos_only: bool = False) -> None:
     settings = load_settings("worker")
+    if photos_only and settings.environment != "test":
+        raise ValueError("--photos-only requires APP_ENV=test")
     configure_telemetry(settings.sentry_dsn, settings.environment)
     engine = make_engine(settings.database_connect_args)
     queue = App(
@@ -71,34 +75,42 @@ async def run() -> None:
             kwargs={**settings.database_connect_args, "options": "-c search_path=lotline_queue"},
         )
     )
-    register_tasks(queue)
     register_photo_jobs(queue, engine, settings.photo_storage)
-    register_delivery_jobs(
-        queue, engine, select_provider(settings, engine), seal_key=settings.seal_key
-    )
+    if not photos_only:
+        register_tasks(queue)
+        register_delivery_jobs(
+            queue, engine, select_provider(settings, engine), seal_key=settings.seal_key
+        )
     try:
         async with queue.open_async(), asyncio.TaskGroup() as tasks:
-            next_heartbeat = tasks.create_task(heartbeat(engine))
-            email_scheduler = tasks.create_task(schedule_email_scans(queue))
-            delivery_worker = tasks.create_task(
-                queue.run_worker_async(
-                    queues=[EMAIL_QUEUE],
-                    install_signal_handlers=False,
-                    shutdown_graceful_timeout=10,
-                    delete_jobs="successful",
+            background = [tasks.create_task(heartbeat(engine))]
+            queues = [PHOTO_QUEUE]
+            if not photos_only:
+                queues.append("default")
+                background.append(tasks.create_task(schedule_email_scans(queue)))
+                background.append(
+                    tasks.create_task(
+                        queue.run_worker_async(
+                            queues=[EMAIL_QUEUE],
+                            install_signal_handlers=False,
+                            shutdown_graceful_timeout=10,
+                            delete_jobs="successful",
+                        )
+                    )
                 )
-            )
             try:
-                await queue.run_worker_async(queues=["default"], shutdown_graceful_timeout=10)
+                await queue.run_worker_async(queues=queues, shutdown_graceful_timeout=10)
             finally:
-                email_scheduler.cancel()
-                delivery_worker.cancel()
-                next_heartbeat.cancel()
+                for task in background:
+                    task.cancel()
     finally:
         await engine.dispose()
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--photos-only", action="store_true", help="Run only photo jobs in tests.")
+    args = parser.parse_args()
     logging.basicConfig(level=logging.ERROR)
     for logger_name in ("procrastinate", "psycopg", "psycopg.pool"):
         logger = logging.getLogger(logger_name)
@@ -106,7 +118,7 @@ def main() -> None:
         logger.propagate = False
     finished = False
     try:
-        asyncio.run(run())
+        asyncio.run(run(photos_only=args.photos_only))
         finished = True
     finally:
         if not finished:
