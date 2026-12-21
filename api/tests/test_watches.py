@@ -100,3 +100,13 @@ def test_watchlist_returns_service_unavailable_when_session_lookup_fails() -> No
                 )
                 assert [result.status_code for result in responses] == [503, 503, 503]
                 assert all(result.json()["code"] == "database_unavailable" for result in responses)
+
+
+def test_watchlist_reconciliation_refuses_a_changed_account() -> None:
+    with TestClient(app, base_url=ORIGIN) as client:
+        headers = sign_in(client, "seller", SELLER)
+        confirmed = client.get("/account/watchlist", headers=headers)
+        assert confirmed.status_code == 200
+        other_account = client.get("/account/watchlist", headers={"X-Watch-Account": str(BUYER)})
+        assert other_account.status_code == 409
+        assert other_account.json()["code"] == "watch_account_changed"

@@ -492,3 +492,97 @@ test("a featured watch failure is visible after advancing the carousel", async (
   await featured.getByRole("button", { name: "Previous featured lot" }).click();
   await expect(heart).toBeEnabled();
 });
+
+test("watch attempts leave no persistent browser storage after sign-out", async ({ page }) => {
+  await signIn(page, "seller");
+  const title = "1989 Porsche 911 Turbo";
+  const featured = page.getByRole("region", { name: "Featured auctions" });
+  const storageKeys = () => page.evaluate(() => Object.keys(localStorage).sort());
+  const before = await storageKeys();
+
+  await featured.getByRole("button", { name: `Watch ${title}`, exact: true }).click();
+  const reverse = featured.getByRole("button", { name: `Unwatch ${title}`, exact: true });
+  await reverse.click();
+  await expect(featured.getByRole("button", { name: `Watch ${title}`, exact: true })).toBeEnabled();
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse$/);
+  expect(await storageKeys()).toEqual(before);
+});
+
+test("overlapping watches keep the heart disabled until the saved state is known", async ({ page, context }) => {
+  await signIn(page, "seller");
+  const other = await context.newPage();
+  await other.goto("/browse");
+  const title = "1989 Porsche 911 Turbo";
+  const heart = (tab: typeof page) => tab.getByRole("region", { name: "Featured auctions" })
+    .getByRole("button", { name: new RegExp(`^(Unwatch|Watch) ${title}$`) });
+  await expect(heart(other)).toHaveAttribute("aria-pressed", "false");
+  let releaseWrite!: () => void;
+  const delayed = new Promise<void>((resolve) => { releaseWrite = resolve; });
+  let releaseReads!: () => void;
+  const held = new Promise<void>((resolve) => { releaseReads = resolve; });
+  await page.route("**/api/account/watchlist/*", async (route) => {
+    await delayed;
+    await route.continue();
+  }, { times: 1 });
+  const refresh = page.waitForRequest((request) => new URL(request.url()).searchParams.has("_rsc"));
+  await page.route((url) => url.searchParams.has("_rsc") || url.pathname === "/api/account/watchlist", async (route) => {
+    await held;
+    await route.continue();
+  });
+
+  try {
+    await heart(page).click();
+    await heart(other).click();
+    await expect(heart(other)).toHaveAttribute("aria-pressed", "true");
+    await refresh;
+    const confirmed = page.waitForResponse((response) =>
+      response.url().includes("/api/account/watchlist/") && response.request().method() === "PUT");
+    const reconciling = page.waitForRequest("**/api/account/watchlist", { timeout: 5_000 });
+    releaseWrite();
+    expect((await confirmed).ok()).toBe(true);
+    await reconciling;
+    await expect(heart(page)).toBeDisabled();
+    releaseReads();
+    await expect(heart(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(heart(page)).toBeEnabled();
+
+    const reversed = page.waitForResponse((response) =>
+      response.url().includes("/api/account/watchlist/") && response.request().method() === "DELETE");
+    await heart(page).click();
+    expect((await reversed).ok()).toBe(true);
+    await expect(heart(page)).toHaveAttribute("aria-pressed", "false");
+  } finally {
+    releaseWrite();
+    releaseReads();
+    await page.unrouteAll({ behavior: "wait" });
+    await other.goto("/watchlist");
+    const remove = other.getByRole("button", { name: `Unwatch ${title}`, exact: true });
+    if (await remove.count()) await remove.click();
+    await expect(other.getByRole("heading", { name: "Empty watchlist" })).toBeVisible();
+  }
+});
+
+test("detail shows feedback when the card's pending write fails", async ({ page }) => {
+  await signIn(page, "seller");
+  const title = "1989 Porsche 911 Turbo";
+  const card = page.locator(".catalog-card").filter({ has: page.getByRole("link", { name: title }) });
+  const dialog = page.getByRole("dialog", { name: title });
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/account/watchlist/*", async (route) => {
+    await delayed;
+    await route.fulfill({ status: 503, json: { code: "database_unavailable" } });
+  }, { times: 1 });
+
+  try {
+    await card.getByRole("button", { name: `Watch ${title}`, exact: true }).click();
+    await card.getByRole("link", { name: title }).click();
+    await expect(dialog.getByRole("button", { name: `Watch ${title}`, exact: true })).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(dialog.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+  await expect(dialog.getByRole("button", { name: `Watch ${title}`, exact: true })).toBeEnabled();
+});
