@@ -32,7 +32,7 @@ export function AccountBar({ signedIn, catalogPage, adminInitials, canInvite = f
           event.preventDefault();
           onInvite();
         }}>Invite a user</Link>
-      ) : <NavigationLink href="/admin/invite">Invite a user</NavigationLink>)}
+      ) : <NavigationLink href="/admin/invite">{auditCurrent ? "Invite" : "Invite a user"}</NavigationLink>)}
       {admin && (
         // eslint-disable-next-line @next/next/no-html-link-for-pages -- Load the private audit log through a fresh document request.
         <a href="/admin/audit" aria-current={auditCurrent ? "page" : undefined}>Admin log</a>

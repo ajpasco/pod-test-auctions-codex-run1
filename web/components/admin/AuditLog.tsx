@@ -33,26 +33,29 @@ export function AuditLog({ items, newer_than: newer, older_than: older }: AuditP
       <h1>Admin log</h1>
       {items.length === 0 ? <p>No actions on this page.</p> : (
         <ul className="rows">
-          {items.map((entry) => (
-            <li key={entry.id}>
-              <div className="row">
-                <div>
-                  <strong>{entry.action === "invite" && entry.outcome === "queued"
-                    ? "Invite queued"
-                    : (actionLabels[entry.action] ?? entry.action)}</strong>
-                  <small>
-                    <LocalTime instant={entry.created_at} /> · {entry.target_label
-                      ?? `${targetLabels[entry.target_kind] ?? entry.target_kind} #${entry.target_id}`}
-                    {entry.target_label && entry.target_kind === "rating" && ` · Rating #${entry.target_id}`}
-                  </small>
-                  <small>
-                    {entry.actor_name ?? `Admin #${entry.admin_id}`} · {outcomeLabels[entry.outcome] ?? entry.outcome}
-                  </small>
-                  {entry.reason && <small>{entry.reason}</small>}
+          {items.map((entry) => {
+            const target = `${targetLabels[entry.target_kind] ?? entry.target_kind} #${entry.target_id}`;
+            const showTargetId = entry.target_kind === "listing" || entry.target_kind === "rating";
+            return (
+              <li key={entry.id}>
+                <div className="row">
+                  <div>
+                    <strong>{entry.action === "invite" && entry.outcome === "queued"
+                      ? "Invite queued"
+                      : (actionLabels[entry.action] ?? entry.action)}</strong>
+                    <small>
+                      <LocalTime instant={entry.created_at} /> · {entry.target_label ?? target}
+                      {entry.target_label && showTargetId && ` · ${target}`}
+                    </small>
+                    <small>
+                      {entry.actor_name ?? `Admin #${entry.admin_id}`} · {outcomeLabels[entry.outcome] ?? entry.outcome}
+                    </small>
+                    {entry.reason && <small>{entry.reason}</small>}
+                  </div>
                 </div>
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
       {(newer || older) && (

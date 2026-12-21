@@ -70,6 +70,8 @@ export function InviteForm({ adminInitials }: { adminInitials: string }) {
           <h1 ref={resultHeading} tabIndex={-1}>Invite sent</h1>
           <p className="note good">{sentTo} can use the invite once in the next seven days.</p>
           <div className="actions">
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Load the private log through a fresh document request. */}
+            <a href="/admin/audit" className="button">View admin log</a>
             <button type="button" onClick={() => {
               setEmail("");
               setSentTo(undefined);
