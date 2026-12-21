@@ -27,3 +27,11 @@ Account deletion and individual message triggers.
 ## Notes
 
 Needs STR-2 and STR-3.
+
+### Privacy decision for the account-switch test
+
+The existing second matrix row and REQ-14 AC3 govern a confirmed account switch. The original account’s email and choices must disappear from view. Draft retention means the original account can recover the draft after signing back in. It never entitles the other account to see it.
+
+The locked assertion in `web/e2e/preferences.spec.ts` that requires the original checkbox to remain readable after the server confirms a mismatch contradicts that rule. Correct that assertion through the test-change process. Verify the old identity and preferences are hidden, the newly signed-in account’s data is unchanged, and only the original verified account can recover and save its draft. Preserve the denial, timeout, ordinary error and retry checks. Independent review must rule on the change.
+
+The navigation rule from STR-1 still applies on both Settings screens. Show only enabled destinations. Keep the checks for enabled navigation, stalled saves and cached document restoration.
