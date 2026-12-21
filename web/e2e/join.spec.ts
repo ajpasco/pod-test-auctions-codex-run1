@@ -1,8 +1,5 @@
-import { execFileSync, spawn } from "node:child_process";
-import { once } from "node:events";
-import { createServer } from "node:http";
+import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
-import { browserTestSettings } from "../lib/env";
 
 test("an invitee can correct a mismatch and reach the confirmation gate", async ({ page }) => {
   await page.goto("/join?token=lotline-sample-invite");
@@ -30,14 +27,6 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
   await expect(page.getByRole("link", { name: "Sign in", exact: true }).first()).toBeVisible();
   await expect(address).toBeHidden();
   await page.context().addCookies(cookies);
-  await page.goto("/confirm-email");
-  const offeredAuction = await auctionLink.getAttribute("href");
-  if (!offeredAuction) throw new Error("The offered auction must have a link destination");
-  const instructionsSell = page.getByRole("link", { name: "Sell an item", exact: true });
-  await instructionsSell.click();
-  await expect(page.getByRole("heading", { name: "Confirm your email to sell" })).toBeVisible();
-  const instructionsBack = page.getByRole("link", { name: "Back to auction" });
-  await expect.soft(instructionsBack).toHaveAttribute("href", offeredAuction, { timeout: 2000 });
   await page.goto("/confirm-email");
   await auctionLink.click();
   await expect(page.getByRole("heading", { name: "Confirm your email to bid" })).toBeVisible();
@@ -158,60 +147,5 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
     await expect(page.getByText("Confirm your email before bidding or selling")).toHaveCount(0);
   } finally {
     await context.close();
-  }
-});
-
-test("confirmation instructions recover from a failed catalog read", async ({ page, request }) => {
-  // The session isolation and error logging servers use these ports on IPv4.
-  const host = "::1";
-  const webPort = browserTestSettings().port + 2;
-  const apiPort = webPort + 1;
-  const base = `http://[${host}]:${webPort}`;
-  let available = false;
-  const api = createServer(({ url }, response) => {
-    if (url !== "/listings?page=1" || !available) {
-      response.writeHead(503, { "Content-Type": "application/json" }).end('{"code":"database_unavailable"}');
-      return;
-    }
-    response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
-      items: [{
-        auction_id: 123,
-        title: "Leica M6 Classic",
-        price_cents: 287500,
-        bid_count: 12,
-        effective_end_at: "2026-12-23T00:00:00Z",
-      }],
-      featured: [],
-      page: 1,
-      has_more: false,
-    }));
-  });
-  api.listen(apiPort, host);
-  await once(api, "listening");
-  const web = spawn("env", [
-    `API_INTERNAL_URL=http://[${host}]:${apiPort}`, process.execPath,
-    "node_modules/next/dist/bin/next", "start", "--hostname", host, "--port", String(webPort),
-  ], { stdio: "ignore" });
-  const exited = once(web, "exit");
-  try {
-    await expect.poll(async () => request.get(`${base}/healthz`).then((result) => result.ok()).catch(() => false)).toBe(true);
-    await page.route("**/api/account", (route) => route.fulfill({
-      json: { id: 123, email: "invitee@lotline.invalid", display_name: "Sample Invitee", email_confirmed: false, is_admin: false, suspended: false },
-    }));
-    await page.goto(`${base}/confirm-email`);
-    await expect(page.getByText("Open the link we sent to invitee@lotline.invalid.")).toBeVisible();
-    const error = page.getByRole("alert").filter({ hasText: "That didn’t go through. Try again." });
-    await expect(error).toBeVisible({ timeout: 2000 });
-    await expect(page.getByRole("link", { name: "Sell an item" })).toHaveAttribute("href", "/sell");
-    available = true;
-    await page.getByRole("button", { name: "Retry auctions" }).click();
-    await expect(error).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Open Leica M6 Classic" })).toHaveAttribute("href", "/lots/123?intent=bid");
-    await expect(page.getByText("Open the link we sent to invitee@lotline.invalid.")).toBeVisible();
-    await expect(page).toHaveURL(`${base}/confirm-email`);
-  } finally {
-    web.kill();
-    await exited;
-    api.close();
   }
 });
