@@ -80,7 +80,7 @@ test("retry reloads the admin log after a failed read", async ({ page, request, 
     }]);
     const url = `${base}/admin/audit`;
     await page.goto(url);
-    const alert = page.getByRole("alert");
+    const alert = page.getByRole("region", { name: "Admin log" }).getByRole("alert");
     await expect(alert).toHaveText("That didn’t go through. Try again.");
     await expect(page.getByText("Sample ownership review")).toHaveCount(0);
 
