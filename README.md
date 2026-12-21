@@ -108,8 +108,8 @@ it to exercise baseline migrations before creating marketplace records.
 Docker binds the local databases to loopback and assigns free ports by default.
 Development web and API use `POD_PORT` (default 3000) and the next port.
 Playwright uses offsets +4 and +5 for the web and API servers, +6 for the
-session isolation server, +7 for the error logging server and +8 and +9 for
-the catalog retry servers.
+session isolation server and +7 for the error logging server on IPv4.
+The catalog retry test uses +6 and +7 on IPv6 loopback.
 When `POD_PORT` is set, development and test PostgreSQL use offsets +2 and +3.
 `POD_DATABASE` overrides the test database name inside its own project. Docker
 assigns free loopback ports to both disposable databases in the fresh-clone setup

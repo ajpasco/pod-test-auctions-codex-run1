@@ -152,7 +152,7 @@ export function ConfirmationInstructions({ auction, catalogFailed }: {
             )}
             {unconfirmed && auction ? (
               // Open the standalone bid gate through a document navigation.
-              <a className="button" href={`/lots/${auction.id}?intent=bid`}>Open {auction.title}</a>
+              <a className="button wrap-text" href={`/lots/${auction.id}?intent=bid`}>Open {auction.title}</a>
             ) : <Link className="button" href="/browse">Browse lots</Link>}
             {unconfirmed && (auction
               ? <SellFromAuction lotId={String(auction.id)} bidIntent />

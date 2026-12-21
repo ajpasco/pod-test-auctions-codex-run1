@@ -84,12 +84,14 @@ p { margin-bottom: 16px; }
 .warn, .error { color: var(--warning); font-weight: 700; }
 .note { padding: 12px 16px; background: var(--soft); border-radius: 8px; overflow-wrap: anywhere; }
 .note p:last-child { margin-bottom: 0; }
+.wrap-text { overflow-wrap: anywhere; }
 .button, button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 44px; min-width: 44px; padding: 8px 16px; border-radius: 999px;
   border: 1px solid var(--edge); background: var(--paper); color: var(--text);
   font: inherit; font-weight: 700; text-decoration: none; cursor: pointer;
 }
+.button.wrap-text { text-align: center; }
 .primary { color: var(--action-text); background: var(--action); border-color: var(--action); }
 .button:hover, button:hover { background: var(--soft); }
 .primary:hover { background: var(--action-hover); border-color: var(--action-hover); }

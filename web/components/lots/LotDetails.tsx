@@ -51,7 +51,7 @@ export async function LotDetails({ params, searchParams, overlay = false }: LotP
   const content = lot === "failed" ? <LotRetry /> : lot === null ? <LotUnavailable overlay /> : showConfirmation ? (
     <>
       <h1>{confirmationTitle}</h1>
-      <p>{lot.title} · {formatUsd(lot.price_cents)}</p>
+      <p className="wrap-text">{lot.title} · {formatUsd(lot.price_cents)}</p>
       <p className="note">Confirm your email before bidding or selling.</p>
       <div className="actions">
         <Link className="button primary" href="/confirm-email">View confirmation instructions</Link>
