@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 test.use({ viewport: { width: 390, height: 750 }, timezoneId: "America/New_York" });
@@ -92,4 +93,137 @@ test("seller can retry one failed thumbnail without losing the other photo", asy
   }));
   expect(dimensions.width).toBeGreaterThan(1);
   expect(dimensions.width).toBe(dimensions.frame);
+});
+
+test("a scheduled draft reloads with distinguishable photos in selection order", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-admin@lotline.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse/);
+  await page.goto("/sell");
+  const fields = {
+    Title: "Scheduled camera",
+    Description: "A working camera with a waist-level finder.",
+    "Starting price (USD)": "275.00",
+  };
+  for (const [label, value] of Object.entries(fields)) await page.getByLabel(label).fill(value);
+  await page.getByLabel("Category").selectOption("Cameras");
+  await page.getByLabel("Duration").selectOption("3");
+  await page.getByLabel("Start", { exact: true }).selectOption("scheduled");
+  const scheduled = await page.evaluate(() => {
+    const date = new Date();
+    date.setDate(date.getDate() + 1);
+    date.setHours(12, 0, 0, 0);
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  });
+  const local = page.getByLabel("Scheduled date and time");
+  await local.fill(scheduled);
+  const widePixel = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADElEQVR4nGP8zwACAAYIAQFazwZIAAAAAElFTkSuQmCC",
+    "base64",
+  );
+  await page.getByLabel("Photos").setInputFiles([
+    { name: "front.png", mimeType: "image/png", buffer: pixel },
+    { name: "finder.png", mimeType: "image/png", buffer: widePixel },
+  ]);
+  await expect(page.getByRole("img", { name: "Photo 1" })).toHaveJSProperty("naturalWidth", 1);
+  await expect(page.getByRole("img", { name: "Photo 2" })).toHaveJSProperty("naturalWidth", 2);
+  await page.getByRole("button", { name: "Preview listing" }).click();
+  await expect(page.getByRole("heading", { name: "Preview listing" })).toBeVisible();
+  await page.reload();
+
+  for (const [label, value] of Object.entries(fields)) await expect(page.getByLabel(label)).toHaveValue(value);
+  await expect(page.getByLabel("Category")).toHaveValue("Cameras");
+  await expect(page.getByLabel("Duration")).toHaveValue("3");
+  await expect(page.getByLabel("Start", { exact: true })).toHaveValue("scheduled");
+  await expect(local).toHaveValue(scheduled);
+  await expect(page.getByRole("img", { name: "Photo 1" })).toHaveJSProperty("naturalWidth", 1);
+  await expect(page.getByRole("img", { name: "Photo 2" })).toHaveJSProperty("naturalWidth", 2);
+});
+
+async function fillStartNow(page: Page, title: string) {
+  await page.getByLabel("Title").fill(title);
+  await page.getByLabel("Description").fill("A working camera with a waist-level finder.");
+  await page.getByLabel("Category").selectOption("Cameras");
+  await page.getByLabel("Starting price (USD)").fill("275.00");
+  await page.getByLabel("Duration").selectOption("3");
+  await page.getByLabel("Start", { exact: true }).selectOption("now");
+}
+
+for (const event of ["focus", "restore", "save"]) {
+  test(`the seller form hides the private draft when access expires on ${event}`, async ({ page, context }) => {
+    await page.goto("/sign-in");
+    await page.getByLabel("Email").fill("demo-admin@lotline.invalid");
+    await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).toHaveURL(/\/browse/);
+    await page.goto("/sell");
+    await fillStartNow(page, "Private unsaved listing title");
+    const title = page.getByLabel("Title");
+    await page.getByLabel("Photos").setInputFiles({ name: "private.png", mimeType: "image/png", buffer: pixel });
+    await expect(page.getByRole("button", { name: "Preview listing" })).toBeEnabled();
+    await expect(page.getByRole("img", { name: "Photo 1" })).toBeVisible();
+    if (event === "restore") {
+      // Chromium's Playwright defaults disable the actual back-forward cache.
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+      await expect(title).toBeHidden();
+    }
+    await context.clearCookies();
+    if (event === "save") {
+      await page.getByRole("button", { name: "Preview listing" }).click();
+    } else {
+      await page.evaluate((event) => window.dispatchEvent(event === "focus" ? new Event("focus")
+        : new PageTransitionEvent("pageshow", { persisted: true })), event);
+    }
+    await expect(page.getByRole("heading", { name: "Sign in to sell" })).toBeVisible();
+    await expect(title).toHaveCount(0);
+    await expect(page.getByRole("img", { name: /^Photo / })).toHaveCount(0);
+  });
+}
+
+test("confirmed removal updates the Start now draft and preserves its other fields", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-seller@lotline.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse/);
+  await page.goto("/sell");
+  await fillStartNow(page, "Sample camera with finder");
+  await page.getByLabel("Photos").setInputFiles([
+    { name: "front.png", mimeType: "image/png", buffer: pixel },
+    { name: "finder.png", mimeType: "image/png", buffer: pixel },
+  ]);
+  await page.getByRole("button", { name: "Preview listing" }).click();
+  await expect(page.getByRole("heading", { name: "Preview listing" })).toBeVisible();
+  await page.getByRole("button", { name: "Edit listing" }).click();
+  await expect(page.getByLabel("Start", { exact: true })).toHaveValue("now");
+
+  const draftUrl = "/api/seller/draft";
+  const saved = await (await page.request.get(draftUrl)).json();
+  const ids: string[] = saved.details.photo_ids;
+  expect(ids.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(ids).size).toBe(ids.length);
+  const remove = page.getByRole("button", { name: "Remove photo 1" });
+  await remove.click();
+  await page.getByRole("button", { name: "Keep photo" }).click();
+  await expect(remove).toBeFocused();
+  expect(await (await page.request.get(draftUrl)).json()).toEqual(saved);
+  for (const [index, removed] of ids.entries()) {
+    const remaining = ids.slice(index + 1);
+    await remove.click();
+    const deletion = page.waitForResponse((response) =>
+      response.request().method() === "DELETE" && response.url().includes(removed));
+    await page.getByRole("button", { name: "Confirm removal" }).click();
+    expect((await deletion).status()).toBe(204);
+    const snapshot = await page.request.get(draftUrl);
+    expect(snapshot.ok()).toBe(true);
+    expect(await snapshot.json()).toEqual({
+      details: { ...saved.details, photo_ids: remaining },
+      photos: saved.photos.filter((photo: { id: string }) => remaining.includes(photo.id)),
+    });
+  }
+  await page.reload();
+  await expect(page.getByLabel("Title")).toHaveValue("Sample camera with finder");
+  await expect(page.getByRole("img", { name: /^Photo / })).toHaveCount(0);
 });
