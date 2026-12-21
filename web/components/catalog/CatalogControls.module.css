@@ -37,6 +37,7 @@
 }
 
 @media (min-width: 741px) {
+  .phoneProgress,
   .form:global(.toolbar)[data-desktop-open="false"] {
     display: none;
   }

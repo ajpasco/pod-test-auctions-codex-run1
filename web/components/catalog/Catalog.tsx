@@ -48,7 +48,7 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
   const isSearch = !invalid && Boolean(query.query || query.category ||
     typeof query.min_price_cents === "number" || typeof query.max_price_cents === "number");
   const heading = catalogHeading(filters.view, query, isSearch);
-  const guestWatch = account === null && (filters.view === "closed" || isSearch);
+  const guestWatch = account === null && (filters.view !== "live" || isSearch);
   const featured = page === 1 && !invalid ? data?.featured ?? [] : [];
   const timedView = filters.view === "live" || filters.view === "ending_soon";
   const Clock = timedView && (data?.items.length || featured.length) ? CatalogClock : Fragment;

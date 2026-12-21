@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
 
-from sqlalchemy import Text, cast, func, select
+from sqlalchemy import Text, cast, false, func, select
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.db.domain import auctions, listings
@@ -20,9 +20,7 @@ SORT_ORDER = {
 }
 
 
-def text_match(query: str) -> ColumnElement[bool]:
-    # A copied "Lot 123" label names the same public ID as "123".
-    query = re.sub(r"\blot\s+#?(?=[0-9]+\b)", "", query, flags=re.IGNORECASE)
+def word_match(query: str) -> ColumnElement[bool]:
     terms = func.plainto_tsquery("simple", query)
     indexed_match = listings.c.search_vector.bool_op("@@")(terms)
     lot_numbers = {
@@ -52,6 +50,21 @@ def text_match(query: str) -> ColumnElement[bool]:
     return listings.c.id.in_(candidates) & func.to_tsvector("simple", public_text).bool_op("@@")(
         terms
     )
+
+
+def text_match(query: str) -> ColumnElement[bool]:
+    label = re.compile(r"\blot\s+#?([0-9]+)\b", re.IGNORECASE)
+    public_ids = {int(digits) for digits in label.findall(query)}
+    if not public_ids:
+        return word_match(query)
+    if len(public_ids) > 1 or max(public_ids) > 2**63 - 1:
+        return false()
+
+    public_id_match = auctions.c.id == public_ids.pop()
+    remaining = label.sub(" ", query)
+    if re.search(r"\w", remaining):
+        return public_id_match & word_match(remaining)
+    return public_id_match
 
 
 @dataclass(frozen=True)

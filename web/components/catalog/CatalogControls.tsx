@@ -136,6 +136,9 @@ export function CatalogControls({ account, filters, applied, initialErrors, head
           aria-expanded={mobileOpen} aria-controls={formId}
           onClick={(event) => toggleFilters(mobileOpen, event.currentTarget)}>Filters</button>
       </div>
+      <p role="status" className={`muted ${styles.phoneProgress}`} hidden={!pending || mobileOpen}>
+        {pending && !mobileOpen && "Searching…"}
+      </p>
       <form className={`toolbar ${styles.form}`} data-desktop-open={desktopOpen} data-mobile-open={mobileOpen}
         id={formId} ref={form}
         action="/browse" onSubmit={apply} aria-busy={pending}
