@@ -45,6 +45,7 @@ test("an open settings form cannot save into an account signed in from another t
   await expect(page).toHaveURL(/\/browse$/);
   await page.goto("/settings");
 
+  const initial = await page.getByRole("checkbox", { name: "Outbid" }).isChecked();
   const other = await context.newPage();
   await other.goto("/settings");
   await other.getByRole("button", { name: "Sign out" }).click();
@@ -59,19 +60,41 @@ test("an open settings form cannot save into an account signed in from another t
   const before = await saved.json();
 
   const outbid = page.getByRole("checkbox", { name: "Outbid" });
-  await outbid.setChecked(!before.outbid);
+  await outbid.setChecked(!initial);
   const response = page.waitForResponse((result) =>
     result.url().endsWith("/api/account/settings") && result.request().method() === "PATCH",
   );
   await page.getByRole("button", { name: "Save preferences" }).click();
   expect((await response).status()).toBe(409);
   await expect(page.getByRole("form", { name: "Email preferences" }).getByRole("alert")).toHaveText("Your signed-in account changed. Reopen settings and try again.");
-  await expect(outbid).toBeChecked({ checked: !before.outbid });
+  await expect(page.getByText(/demo-bidder@lotline\.invalid/)).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
   expect(await (await other.request.get("/api/account/settings")).json()).toEqual(before);
 
-  await page.getByRole("link", { name: "Account settings" }).click();
-  await expect(page.getByText(/demo-admin@lotline\.invalid/)).toBeVisible();
-  await expect(outbid).toBeChecked({ checked: before.outbid });
+  await other.goto("/settings");
+  await expect(other.getByText(/demo-admin@lotline\.invalid/)).toBeVisible();
+  await expect(other.getByRole("checkbox", { name: "Outbid" })).toBeChecked({ checked: before.outbid });
+
+  await other.getByRole("button", { name: "Sign out" }).click();
+  await expect(other).toHaveURL(/\/browse$/);
+  const opened = page.waitForEvent("popup");
+  await page.getByRole("link", { name: "Sign in again (opens in a new tab)", exact: true }).click();
+  const signInTab = await opened;
+  await signInTab.getByLabel("Email").fill("demo-bidder@lotline.invalid");
+  await signInTab.getByLabel("Password").fill("Lotline sample account 2026");
+  await signInTab.getByRole("button", { name: "Sign in" }).click();
+  await expect(signInTab).toHaveURL(/\/browse$/);
+  await signInTab.close();
+
+  await page.getByRole("button", { name: "Retry save" }).click();
+  await expect(page.getByRole("heading", { name: "Preferences saved" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to settings" }).click();
+  await expect(page.getByText(/demo-bidder@lotline\.invalid/)).toBeVisible();
+  await expect(outbid).toBeChecked({ checked: !initial });
+
+  await outbid.setChecked(initial);
+  await page.getByRole("button", { name: "Save preferences" }).click();
+  await expect(page.getByRole("heading", { name: "Preferences saved" })).toBeVisible();
 });
 
 test("the private settings proxy returns the account header required for a save", async ({ page, baseURL }) => {
@@ -194,5 +217,90 @@ for (const nextAccount of ["signed out", "demo-admin@lotline.invalid"]) {
       await expect(page.getByText(nextAccount, { exact: false })).toBeVisible();
     }
     await expect(page.getByText(previousAccount, { exact: false })).toHaveCount(0);
+  });
+}
+
+test("settings keeps an unsaved choice when a save times out", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-bidder@lotline.invalid");
+  await page.getByLabel("Password").fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/browse$/);
+  await page.goto("/settings");
+
+  const outbid = page.getByRole("checkbox", { name: "Outbid" });
+  const draft = !(await outbid.isChecked());
+  await outbid.setChecked(draft);
+  let release!: () => void;
+  const stalled = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/account/settings", async (route) => {
+    await stalled;
+    await route.abort();
+  }, { times: 1 });
+  try {
+    const save = page.getByRole("button", { name: "Save preferences" });
+    await save.click();
+    await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    const form = page.getByRole("form", { name: "Email preferences" });
+    await expect(form.getByRole("alert")).toHaveText("That didn’t go through. Try again.", { timeout: 15_000 });
+    await expect(outbid).toBeChecked({ checked: draft });
+    await expect(save).toBeEnabled();
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
+test("settings hides private content before a cached document is restored and reloaded", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-bidder@lotline.invalid");
+  await page.getByLabel("Password").fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/browse$/);
+  await page.goto("/settings");
+
+  await page.getByRole("button", { name: "Save preferences" }).click();
+  const confirmation = page.getByRole("heading", { name: "Preferences saved" });
+  await expect(confirmation).toBeVisible();
+  // Chromium launch defaults disable the actual back-forward cache in this suite.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  await expect(confirmation).toBeHidden();
+  const reload = page.waitForRequest((request) => request.isNavigationRequest() && new URL(request.url()).pathname === "/settings");
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await reload;
+  await expect(page.getByRole("form", { name: "Email preferences" })).toBeVisible();
+});
+
+for (const width of [1280, 390]) {
+  test(`settings and its confirmation show the marketplace menu at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/sign-in");
+    await page.getByLabel("Email").fill("demo-seller@lotline.invalid");
+    await page.getByLabel("Password").fill("Lotline sample account 2026");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/browse$/);
+    await page.goto("/settings");
+    if (width === 390) await page.getByText("Menu", { exact: true }).click();
+    const menu = page.getByRole("navigation", { name: width === 390 ? "Mobile marketplace" : "Marketplace", exact: true });
+    const checkMenu = async () => {
+      for (const name of ["Browse", "Settings"]) {
+        await expect(menu.getByRole("link", { name, exact: true })).toBeVisible();
+      }
+      for (const name of ["My bids", "Watchlist", "Verify a bid", "My listings", "Sell"]) {
+        await expect(menu.getByRole("link", { name, exact: true })).toHaveCount(0);
+      }
+      await expect(menu.getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("aria-current", "page");
+    };
+    await checkMenu();
+    if (width === 390) await page.getByText("Menu", { exact: true }).click();
+    const save = page.getByRole("button", { name: "Save preferences" });
+    const signOut = page.getByRole("button", { name: "Sign out" });
+    const saveBox = await save.boundingBox();
+    const signOutBox = await signOut.boundingBox();
+    expect(signOutBox!.y - saveBox!.y - saveBox!.height).toBeCloseTo(8);
+    await save.click();
+    await expect(page.getByRole("heading", { name: "Preferences saved" })).toBeVisible();
+    if (width === 390) await page.getByText("Menu", { exact: true }).click();
+    await checkMenu();
   });
 }
