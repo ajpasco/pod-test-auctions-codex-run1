@@ -27,6 +27,11 @@
    minutes. Test destructive downgrades on restored scratch data before
    scheduling a separate schema operation.
 
+Downgrade to base is for disposable installations. Alembic refuses it if
+baseline tables contain rows or if the queue contains queued or running jobs.
+The existing marketplace retention guard also applies. A refusal rolls back the
+whole downgrade, preserving the records, queued work and starting revision.
+
 CI exercises an empty baseline, reversal and reapplication. The retained-data
 test captures the previous revision's record IDs, account links, cents,
 sequence, UTC times and verified fingerprints before moving through the
