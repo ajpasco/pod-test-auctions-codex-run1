@@ -96,3 +96,60 @@ def test_ending_soon_includes_exactly_one_hour_and_excludes_ended_lots() -> None
     ids = {lot["auction_id"] for lot in result.json()["items"]}
     assert 1_000_102 in ids
     assert ids.isdisjoint({1_000_103, 1_000_104})
+
+
+def test_search_uses_public_auction_number_when_listing_id_differs() -> None:
+    async def distinct_listing(request: Request) -> AsyncIterator[AsyncSession]:
+        async with database_session(request) as session:
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO listings (
+                        id, title, description, category, starting_price_cents, duration_days
+                    ) VALUES (9000106, 'Red sports car', 'Restored in 1989', 'Cars', 100, 1)
+                    """
+                )
+            )
+            await session.execute(
+                text("UPDATE auctions SET listing_id = 9000106 WHERE id = 1000106")
+            )
+            yield session
+
+    app.dependency_overrides[session_for] = distinct_listing
+    try:
+        with TestClient(app) as client:
+            for query in ("1000106", "Cars #1000106", "1989 restored"):
+                result = client.get("/listings", params={"query": query})
+                assert result.status_code == 200
+                assert [(lot["auction_id"], lot["title"]) for lot in result.json()["items"]] == [
+                    (1_000_106, "Red sports car")
+                ]
+            for query in ("9000106", "Cameras 1000106"):
+                result = client.get("/listings", params={"query": query})
+                assert result.status_code == 200
+                assert result.json()["items"] == []
+    finally:
+        del app.dependency_overrides[session_for]
+
+
+def test_newest_breaks_creation_time_ties_by_public_auction_id_across_pages() -> None:
+    async def identical_creation_times(request: Request) -> AsyncIterator[AsyncSession]:
+        async with database_session(request) as session:
+            await session.execute(
+                text("UPDATE auctions SET created_at = now() WHERE id BETWEEN 1000100 AND 1000127")
+            )
+            yield session
+
+    app.dependency_overrides[session_for] = identical_creation_times
+    try:
+        with TestClient(app) as client:
+            filters = {"query": "sample live catalog", "sort": "newest"}
+            for page, expected in (
+                (1, range(1_000_100, 1_000_124)),
+                (2, range(1_000_124, 1_000_128)),
+            ):
+                result = client.get("/listings", params={**filters, "page": page})
+                assert result.status_code == 200
+                assert [lot["auction_id"] for lot in result.json()["items"]] == list(expected)
+    finally:
+        del app.dependency_overrides[session_for]

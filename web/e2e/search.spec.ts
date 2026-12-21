@@ -76,3 +76,38 @@ test("collapsed phone filters keep all views and the first live names and prices
   await expect(first).toContainText("Sample Technics turntable");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
+
+test("phone price errors and empty results preserve expanded control alignment", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/browse?query=Porsche");
+  const toggle = page.getByRole("button", { name: "Search and filters" });
+  const search = page.getByLabel("Search lots (optional)");
+  const min = page.getByLabel("Min price (optional)");
+  const max = page.getByLabel("Max price (optional)");
+  const sort = page.getByLabel("Sort", { exact: true });
+  const apply = page.getByRole("button", { name: "Apply filters" });
+  const clear = page.getByRole("link", { name: "Clear filters" });
+  const positions = () => Promise.all([search, min, max, sort, apply, clear].map((control) => control.boundingBox()));
+
+  await toggle.click();
+  await expect(search).toBeFocused();
+  const before = await positions();
+  await min.fill("3000");
+  await max.fill("2600");
+  await apply.click();
+  await expect(page.getByText("Enter a maximum at least as high as the minimum", { exact: true })).toBeVisible();
+  await expect(max).toBeFocused();
+  await expect(apply).toBeInViewport({ ratio: 1 });
+  await expect(clear).toBeInViewport({ ratio: 1 });
+  expect(await positions()).toEqual(before);
+  await expect(page.locator(".catalog-card")).toContainText("1989 Porsche 911 Turbo");
+
+  await search.fill("no such auction");
+  await min.fill("");
+  await max.fill("");
+  await apply.click();
+  await expect(page.getByText("No auctions match. Try fewer words or another category.")).toBeVisible();
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  expect(await positions()).toEqual(before);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
