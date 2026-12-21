@@ -27,3 +27,5 @@ Publishing a listing.
 ## Notes
 
 Needs STR-5.
+
+REQ-12 AC3 still applies to permanent photo removal. The first click asks for confirmation. Cancel keeps the photo. Only confirmation may delete it and update the saved draft. Keep the Start now removal checks and the original identical-image fixture. Verify scheduled reload and distinguishable image order separately. Keep the other draft fields unchanged when the last photo is removed.
