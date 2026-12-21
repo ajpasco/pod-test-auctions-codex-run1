@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
   ApiRequestError, completeDraftPhoto, draftPhotoUrl, readDraftPhoto, removeDraftPhoto, retryMessage, uploadDraftPhoto,
   type DraftPhoto,
@@ -8,17 +8,28 @@ import {
 
 export const photoLimitMessage = "Add 1–8 photos";
 const formatMessage = "Use JPEG, PNG or HEIC, up to 10 MB each";
+const acceptPhotos = "image/jpeg,image/png,image/heic,.jpg,.jpeg,.png,.heic";
 
 export type PhotoSelection = {
   id: string;
-  status: DraftPhoto["status"] | "retry";
+  status: DraftPhoto["status"] | "retry" | "reselect";
   file?: File;
+  name?: string;
 };
 
 function mediaType(file: File): string {
   if (["image/jpeg", "image/png", "image/heic"].includes(file.type)) return file.type;
-  if (file.type === "image/heif" || (!file.type && /\.heic$/iu.test(file.name))) return "image/heic";
+  if (file.type === "image/heif") return "image/heic";
+  if (!file.type) {
+    if (/\.jpe?g$/iu.test(file.name)) return "image/jpeg";
+    if (/\.png$/iu.test(file.name)) return "image/png";
+    if (/\.heic$/iu.test(file.name)) return "image/heic";
+  }
   return "";
+}
+
+function isSupported(file: File) {
+  return Boolean(mediaType(file)) && file.size > 0 && file.size <= 10_000_000;
 }
 
 function uploadMessage(error: unknown): string {
@@ -62,6 +73,7 @@ export function DraftImage({
 
 export function PhotoPicker({
   seller, photos, setPhotos, busy, setBusy, disabled, error, onAccessDenial,
+  messages, setMessages,
 }: {
   seller: number;
   photos: PhotoSelection[];
@@ -71,8 +83,9 @@ export function PhotoPicker({
   disabled: boolean;
   error?: string;
   onAccessDenial: (error: unknown) => boolean;
+  messages: string[];
+  setMessages: Dispatch<SetStateAction<string[]>>;
 }) {
-  const [messages, setMessages] = useState<string[]>([]);
   const [confirming, setConfirming] = useState<string | null>(null);
   const pendingAction = useRef(false);
   const photoInput = useRef<HTMLInputElement>(null);
@@ -109,16 +122,25 @@ export function PhotoPicker({
             report(formatMessage);
             current = current.filter(({ id }) => id !== photo.id);
           } else {
-            const ready = result;
+            const ready = { ...result, name: photo.file?.name ?? photo.name };
             current = current.map((item) => item.id === photo.id ? ready : item);
           }
         } catch (failure) {
           if (onAccessDenial(failure)) return;
           const message = uploadMessage(failure);
-          report(message);
-          current = message === retryMessage
-            ? current.map((item) => item.id === photo.id ? { ...photo, status: "retry" } : item)
-            : current.filter(({ id }) => id !== photo.id);
+          if (failure instanceof ApiRequestError && failure.code === "upload_not_received" && !photo.file) {
+            current = current.map((item) => item.id === photo.id ? { ...photo, status: "reselect" } : item);
+          } else {
+            report(message);
+            if (photo.status === "reselect") {
+              // A reservation can only accept the original size and media type.
+              current = current.map((item) => item.id === photo.id ? { ...photo, file: undefined } : item);
+            } else {
+              current = message === retryMessage
+                ? current.map((item) => item.id === photo.id ? { ...photo, status: "retry" } : item)
+                : current.filter(({ id }) => id !== photo.id);
+            }
+          }
         }
         setPhotos(current);
       }
@@ -132,7 +154,7 @@ export function PhotoPicker({
     const additions: PhotoSelection[] = [];
     const errors = new Set<string>();
     for (const file of files) {
-      if (!mediaType(file) || !file.size || file.size > 10_000_000) {
+      if (!isSupported(file)) {
         errors.add(formatMessage);
       } else if (photos.length + additions.length >= 8) {
         errors.add(photoLimitMessage);
@@ -141,6 +163,11 @@ export function PhotoPicker({
       }
     }
     void process([...photos, ...additions], additions, [...errors]);
+  }
+
+  function reselect(photo: PhotoSelection, file: File) {
+    if (isSupported(file)) void process(photos, [{ ...photo, file }], []);
+    else setMessages([formatMessage]);
   }
 
   async function remove(id: string) {
@@ -161,10 +188,16 @@ export function PhotoPicker({
   }
 
   const errors = [...new Set([...messages, ...(error ? [error] : [])])];
+  const kept = photos.flatMap((photo, index) => photo.status === "ready" ? [photo.name ?? `Photo ${index + 1}`] : []);
+  const retainedPhotos = kept.length === 1 ? "this photo" : "these photos";
+  const mayContinue = kept.length === photos.length ? ` or continue with ${retainedPhotos}` : "";
+  const keptHint = messages.includes(formatMessage) && kept.length > 0
+    ? `Kept: ${kept.join(", ")}. Replace the rejected file${mayContinue}.`
+    : null;
   return (
     <div className="field">
       <label htmlFor="listing-photos">Photos</label>
-      <input ref={photoInput} id="listing-photos" type="file" accept="image/jpeg,image/png,image/heic,.heic" multiple
+      <input ref={photoInput} id="listing-photos" type="file" accept={acceptPhotos} multiple
         disabled={disabled || busy || confirming !== null} aria-invalid={errors.length > 0}
         aria-describedby="listing-photo-hint listing-photo-errors"
         onChange={(event) => {
@@ -172,17 +205,29 @@ export function PhotoPicker({
           event.currentTarget.value = "";
         }} />
       <small id="listing-photo-hint">1–8 JPEG, PNG or HEIC photos, up to 10 MB each.</small>
-      <div id="listing-photo-errors" aria-live="polite">
+      <div className="field" id="listing-photo-errors" aria-live="polite">
         {errors.map((message) => <small key={message} className="error">{message}</small>)}
+        {keptHint && <small>{keptHint}</small>}
       </div>
       <ol className="draft-photos">
         {photos.map((photo, index) => (
           <li key={photo.id}>
             {photo.status === "ready" ? (
               <DraftImage id={photo.id} number={index + 1} variant="thumbnail" />
+            ) : photo.status === "reselect" ? (
+              <label className="field">
+                <span>Reselect file for photo {index + 1}</span>
+                <input type="file" accept={acceptPhotos} disabled={disabled || busy || confirming !== null}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    if (file) reselect(photo, file);
+                    event.currentTarget.value = "";
+                  }} />
+                <small role="status">{busy ? "Checking…" : "Choose the original file to finish uploading."}</small>
+              </label>
             ) : <p role="status">{photo.file?.name ?? `Photo ${index + 1}`} · {busy ? "Checking…" : "Check photo"}</p>}
             <div className="actions">
-              {photo.status !== "ready" && !busy && (
+              {photo.status !== "ready" && photo.status !== "reselect" && !busy && (
                 <button type="button" disabled={disabled || confirming !== null}
                   onClick={() => void process(photos, [photo], [])}>
                   Retry photo {index + 1}

@@ -40,6 +40,12 @@ const empty: Values = {
   start: "", scheduled: "", instant: "",
 };
 
+const validationFields: Record<keyof Values, FieldName> = {
+  title: "title", description: "description", category: "category",
+  price: "starting_price_cents", duration: "duration_days",
+  start: "starts_at", scheduled: "starts_at", instant: "starts_at",
+};
+
 function valuesFrom(details: DraftDetails | null): Values {
   if (!details) return empty;
   return {
@@ -70,6 +76,7 @@ function Field({ id, label, hint, error, children }: {
 export default function ListingForm({ seller }: { seller: number }) {
   const [values, setValues] = useState(empty);
   const [photos, setPhotos] = useState<PhotoSelection[]>([]);
+  const [photoMessages, setPhotoMessages] = useState<string[]>([]);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [load, setLoad] = useState<"loading" | "failed" | "ready">("loading");
   const [attempt, setAttempt] = useState(0);
@@ -191,6 +198,13 @@ export default function ListingForm({ seller }: { seller: number }) {
       [key]: value,
       ...(key === "scheduled" ? { instant: "" } : {}),
     }));
+    const field = validationFields[key];
+    setErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
   }
 
   function field(id: FieldName) {
@@ -242,7 +256,10 @@ export default function ListingForm({ seller }: { seller: number }) {
         starts_at: values.start === "now" ? null : scheduled!,
         photo_ids: selected.map(({ id }) => id),
       });
-      setPhotos(saved.photos);
+      setPhotos(saved.photos.map((photo) => ({
+        ...photo, name: selected.find(({ id }) => id === photo.id)?.name,
+      })));
+      setPhotoMessages([]);
       setPreview(saved.details);
     } catch (error) {
       if (handleAccessDenial(error)) return;
@@ -292,7 +309,9 @@ export default function ListingForm({ seller }: { seller: number }) {
   const draftContent = (
     <>
       {!preview && <div className="panel">
-        <h1 ref={editHeading} tabIndex={-1}>List an item</h1>
+        <h1 ref={editHeading} tabIndex={-1}>
+          {photoMessages.length ? "Photo upload error" : Object.keys(errors).length ? "Listing form error" : "List an item"}
+        </h1>
         <form ref={form} className="listing-form draft-form" noValidate onSubmit={submit}>
           <div className="actions listing-actions">
             <button className="primary" type="submit" disabled={saving || photoBusy}>
@@ -317,7 +336,8 @@ export default function ListingForm({ seller }: { seller: number }) {
               </select>
             </Field>
             <PhotoPicker seller={seller} photos={photos} setPhotos={setPhotos} busy={photoBusy}
-              setBusy={setPhotoBusy} disabled={saving} error={errors.photo_ids} onAccessDenial={handleAccessDenial} />
+              setBusy={setPhotoBusy} disabled={saving} error={errors.photo_ids} onAccessDenial={handleAccessDenial}
+              messages={photoMessages} setMessages={setPhotoMessages} />
             <div className="spread">
               <Field id="starting_price_cents" label="Starting price (USD)"
                 hint="$1.00–$10,000.00, up to two decimals." error={errors.starting_price_cents}>
