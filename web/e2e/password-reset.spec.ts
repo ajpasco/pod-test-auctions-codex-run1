@@ -1,0 +1,52 @@
+import { execFileSync } from "node:child_process";
+import { expect, test } from "@playwright/test";
+
+const browserEmail = "demo-reset@lotline.invalid";
+const newPassword = "A new browser sample password";
+const confirmation = "If an account exists for this email, we sent a reset link.";
+
+test("request a reset, correct validation errors, and sign in with the new password", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByRole("link", { name: "Forgot password?" }).click();
+  const email = page.getByLabel("Email", { exact: true });
+  await email.fill("maya@");
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await expect(page.getByText("Enter a valid email address", { exact: true })).toBeVisible();
+  await expect(email).toHaveValue("maya@");
+  await email.fill(browserEmail);
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await expect(page.getByText(confirmation)).toBeVisible();
+
+  const link = execFileSync(
+    "uv", ["run", "--directory", "../api", "--locked", "python", "-m", "app.sample_data.password_reset"],
+    { encoding: "utf8" },
+  ).trim();
+  await page.goto(link);
+  const password = page.getByLabel("New password", { exact: true });
+  const repeat = page.getByLabel("Repeat new password");
+  await password.fill(newPassword);
+  await repeat.fill("Different sample password");
+  await page.getByRole("button", { name: "Save password" }).click();
+  await expect(page.getByText("Passwords must match")).toBeVisible();
+  await expect(password).toHaveValue(newPassword);
+  await expect(repeat).toHaveValue("Different sample password");
+  await repeat.fill(newPassword);
+  await page.getByRole("button", { name: "Save password" }).click();
+  await expect(page.getByText("Sign in with your new password.")).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Sign in", exact: true }).last().click();
+  await page.getByLabel("Email", { exact: true }).fill(browserEmail);
+  await page.getByLabel("Password", { exact: true }).fill(newPassword);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse$/);
+  await page.goto(link);
+  await expect(page.getByText("This reset link is unavailable. Request a new one.")).toBeVisible();
+});
+
+test("unknown emails receive the generic confirmation and invalid links offer a new request", async ({ page }) => {
+  await page.goto("/reset/confirm?token=invalid");
+  await expect(page.getByText("This reset link is unavailable. Request a new one.")).toBeVisible();
+  await page.getByRole("link", { name: "Request a new reset link" }).click();
+  await page.getByLabel("Email", { exact: true }).fill("unknown-reset@lotline.invalid");
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await expect(page.getByText(confirmation)).toBeVisible();
+});

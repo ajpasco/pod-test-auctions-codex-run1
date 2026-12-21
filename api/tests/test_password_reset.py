@@ -1,0 +1,131 @@
+from datetime import timedelta
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Connection, text
+from test_registration import HEADERS, REGISTER, invitation, link_token
+from test_registration import db as db
+
+from app.main import app
+
+REQUEST = "/auth/password-reset"
+CHECK = f"{REQUEST}/check"
+CONFIRM = f"{REQUEST}/confirm"
+SIGN_IN = "/auth/sign-in"
+NEW_CREDENTIAL = "A new sample password"
+
+
+def queued(db: Connection, email: str) -> list[str]:
+    return list(
+        db.scalars(
+            text(
+                "SELECT payload::text FROM notifications "
+                "WHERE kind = 'reset_password' AND payload->>'recipient' = :email"
+            ),
+            {"email": email},
+        )
+    )
+
+
+def reset_form(token: str) -> dict[str, str]:
+    return {"token": token, "password": NEW_CREDENTIAL, "repeat_password": NEW_CREDENTIAL}
+
+
+def test_existing_account_can_reset_and_sign_in(db: Connection) -> None:
+    form = invitation(db)
+    with TestClient(app, base_url="https://testserver") as client:
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        assert (
+            client.post(
+                REQUEST, json={"email": f" {form['email'].upper()} "}, headers=HEADERS
+            ).status_code
+            == 204
+        )
+        [message] = queued(db, form["email"])
+        token = link_token(message)
+        assert token not in message
+        lifetime = db.scalar(
+            text(
+                "SELECT expires_at - clock_timestamp() FROM auth_tokens "
+                "JOIN users ON users.id = auth_tokens.user_id "
+                "WHERE users.email = :email AND kind = 'reset_password'"
+            ),
+            form,
+        )
+        assert timedelta(minutes=59) < lifetime <= timedelta(hours=1)
+        assert client.post(CHECK, json={"token": token}, headers=HEADERS).status_code == 204
+        mismatch = client.post(
+            CONFIRM,
+            json={**reset_form(token), "repeat_password": "Different sample password"},
+            headers=HEADERS,
+        )
+        assert mismatch.status_code == 422
+        assert mismatch.json() == {"code": "password_mismatch", "field": "repeat_password"}
+        assert client.post(CONFIRM, json=reset_form(token), headers=HEADERS).status_code == 204
+        assert client.get("/account").status_code == 401
+        credentials = {"email": form["email"], "password": form["password"]}
+        assert client.post(SIGN_IN, json=credentials, headers=HEADERS).status_code == 401
+        credentials["password"] = NEW_CREDENTIAL
+        assert client.post(SIGN_IN, json=credentials, headers=HEADERS).status_code == 200
+
+
+@pytest.mark.parametrize("state", ["invalid", "used", "expired"])
+def test_unavailable_token_leaves_password_unchanged(db: Connection, state: str) -> None:
+    form = invitation(db)
+    with TestClient(app) as client:
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        assert (
+            client.post(REQUEST, json={"email": form["email"]}, headers=HEADERS).status_code == 204
+        )
+        [message] = queued(db, form["email"])
+        token = link_token(message)
+        if state == "used":
+            assert client.post(CONFIRM, json=reset_form(token), headers=HEADERS).status_code == 204
+        if state == "expired":
+            db.execute(
+                text(
+                    "UPDATE auth_tokens SET expires_at = clock_timestamp() - interval '1 second' "
+                    "WHERE kind = 'reset_password' AND user_id = "
+                    "(SELECT id FROM users WHERE email = :email)"
+                ),
+                form,
+            )
+            db.commit()
+        if state == "invalid":
+            token = uuid4().hex
+        before = db.scalar(text("SELECT password_hash FROM users WHERE email = :email"), form)
+        for path, payload in (
+            (CHECK, {"token": token}),
+            (
+                CONFIRM,
+                {
+                    **reset_form(token),
+                    "password": "Another sample password",
+                    "repeat_password": "Another sample password",
+                },
+            ),
+        ):
+            response = client.post(path, json=payload, headers=HEADERS)
+            assert response.status_code == 404
+            assert response.json()["code"] == "reset_unavailable"
+        assert (
+            db.scalar(text("SELECT password_hash FROM users WHERE email = :email"), form) == before
+        )
+
+
+def test_unknown_account_has_same_response_without_mail(db: Connection) -> None:
+    form = invitation(db)
+    unknown = f"{uuid4().hex}@lotline.invalid"
+    with TestClient(app) as client:
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        existing = client.post(REQUEST, json={"email": form["email"]}, headers=HEADERS)
+        missing = client.post(REQUEST, json={"email": unknown}, headers=HEADERS)
+        assert existing.status_code == missing.status_code == 204
+        assert existing.content == missing.content == b""
+        assert len(queued(db, form["email"])) == 1
+        assert queued(db, unknown) == []
+        for email, code in [("", "email_required"), ("maya@", "email_invalid")]:
+            response = client.post(REQUEST, json={"email": email}, headers=HEADERS)
+            assert response.status_code == 422
+            assert response.json() == {"code": code, "field": "email"}
