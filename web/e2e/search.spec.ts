@@ -360,3 +360,45 @@ test("signed-in Browse keeps the account and active search across pagination and
   await expect(page).toHaveURL(/page=2$/);
   await expect(page.locator(".catalog-card")).toHaveCount(4);
 });
+
+for (const width of [1280, 390]) {
+  for (const view of ["ending_soon", "scheduled"]) {
+    test(`guest cards in ${view} offer sign-in at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(`/browse?view=${view}`);
+      const card = page.locator(".catalog-card").first();
+      const lot = card.getByRole("heading").getByRole("link");
+      const lotPath = (await lot.getAttribute("href"))!;
+      const watch = card.getByRole("link", { name: `Sign in to watch ${await lot.innerText()}` });
+      await expect(watch).toBeInViewport();
+      await expect(watch).toHaveAttribute("href", `/sign-in?lot=${lotPath.split("/").at(-1)}&intent=watch`);
+      expect(await watch.getAttribute("aria-pressed")).toBeNull();
+    });
+  }
+}
+
+test("phone filters can collapse while search progress stays visible", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/browse?view=ending_soon");
+  const filters = page.getByRole("button", { name: "Filters", exact: true });
+  await filters.click();
+  await page.getByLabel("Search lots (optional)").fill("Hasselblad");
+  const { promise, resolve } = Promise.withResolvers<void>();
+  await page.route((url) => url.pathname === "/browse" && url.searchParams.get("query") === "Hasselblad", async (route) => {
+    await promise;
+    await route.continue();
+  });
+
+  try {
+    await page.getByRole("button", { name: "Apply filters" }).click();
+    await expect(page.getByRole("button", { name: "Applying…" })).toBeDisabled();
+    await filters.click();
+    await expect(filters).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByLabel("Search lots (optional)")).toBeHidden();
+    await expect(page.getByRole("status").filter({ hasText: "Searching…" })).toBeInViewport();
+  } finally {
+    resolve();
+  }
+  await expect(page.getByRole("heading", { name: /Search results.*Hasselblad/ })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Searching…" })).toBeHidden();
+});

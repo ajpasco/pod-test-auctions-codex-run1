@@ -197,3 +197,15 @@ def test_search_matches_the_displayed_lot_label(query: str) -> None:
 
     assert response.status_code == 200
     assert [item["auction_id"] for item in response.json()["items"]] == [1_000_101]
+
+
+def test_explicit_lot_label_requires_the_public_auction_number() -> None:
+    with TestClient(app) as client:
+        for query in ("Lot 1989", "Porsche Lot #1989"):
+            response = client.get("/listings", params={"query": query})
+            assert response.status_code == 200
+            assert response.json()["items"] == []
+        for query in ("Porsche Lot #1000106", "Porsche 1989"):
+            response = client.get("/listings", params={"query": query})
+            assert response.status_code == 200
+            assert [item["auction_id"] for item in response.json()["items"]] == [1_000_106]
