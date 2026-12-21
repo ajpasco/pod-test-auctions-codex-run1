@@ -21,6 +21,11 @@
   overflow-wrap: anywhere;
 }
 
+.art > .draft-photo {
+  position: absolute;
+  inset: 0;
+}
+
 @media (max-width: 740px) {
   .draft-form {
     grid-template-rows: auto minmax(0, 1fr);

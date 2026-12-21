@@ -66,8 +66,10 @@ To restore the initial sample in a fresh local database, run `bin/seed --feature
 
 Hosted drafts use the existing `R2_BUCKET` credentials. Keep the bucket
 private and allow browser `PUT` requests from `APP_HOST` with the
-`Content-Type` header through R2 CORS. Set a one-day object lifecycle for the
-`draft-originals/` prefix to clear abandoned uploads. Apply migration `0007`
+`Content-Type` header through R2 CORS. Disable age-based expiration rules for
+`draft-originals/`. The worker uses originals until conversion or seller removal
+queues their deletion. When reconciling abandoned uploads, preserve every key
+still referenced by a draft photo. Apply migration `0007`
 before starting the new API and worker. Draft photo jobs use the
 `draft-photos` queue, which the new worker consumes. Leave migration `0007`
 applied during an application rollback. Alembic refuses to downgrade past it

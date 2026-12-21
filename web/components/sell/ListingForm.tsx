@@ -86,6 +86,7 @@ export default function ListingForm({ seller }: { seller: number }) {
     readSellerDraft(seller, lifetime.signal).then((draft) => {
       if (lifetime.signal.aborted) return;
       setValues(valuesFrom(draft.details));
+      // The snapshot already orders the saved photo IDs ahead of new selections.
       setPhotos(draft.photos);
       setLoad("ready");
     }).catch(() => {
@@ -167,6 +168,7 @@ export default function ListingForm({ seller }: { seller: number }) {
         starts_at: values.start === "now" ? null : scheduled!,
         photo_ids: selected.map(({ id }) => id),
       });
+      setPhotos(saved.photos);
       setPreview(saved.details);
     } catch (error) {
       if (error instanceof ApiRequestError && error.field && Object.hasOwn(messages, error.field)) {

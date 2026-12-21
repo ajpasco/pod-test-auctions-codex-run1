@@ -7,7 +7,7 @@ from anyio import to_thread
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pillow_heif import register_heif_opener
 from procrastinate import App
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.auctions.photos import (
@@ -130,6 +130,31 @@ async def prepare_photo(engine: AsyncEngine, storage: PhotoStorage | None, photo
 def delete_original(storage: PhotoStorage, key: str) -> None:
     with closing(storage_client(storage)) as client:
         client.delete_object(Bucket=storage.bucket, Key=key)
+
+
+async def recover_stalled_photo_cleanup(engine: AsyncEngine) -> None:
+    # Cleanup jobs retain the only copy of the object keys after removal.
+    async with engine.begin() as db:
+        await db.execute(text("SET LOCAL search_path TO lotline_queue"))
+        await db.execute(
+            text("""
+                WITH stalled AS MATERIALIZED (
+                    SELECT job.id
+                    FROM procrastinate_jobs AS job
+                    WHERE job.queue_name = :queue AND job.status = 'doing'
+                      AND job.task_name IN ('delete_draft_photo', 'delete_draft_original')
+                      AND NOT EXISTS (
+                          SELECT 1 FROM procrastinate_workers AS worker
+                          WHERE worker.id = job.worker_id
+                            AND worker.last_heartbeat >= now() - interval '1 minute'
+                      )
+                    FOR UPDATE OF job SKIP LOCKED
+                )
+                SELECT procrastinate_retry_job_v2(id, now(), NULL, NULL, NULL)
+                FROM stalled
+            """),
+            {"queue": PHOTO_QUEUE},
+        )
 
 
 def register_photo_jobs(queue: App, engine: AsyncEngine, storage: PhotoStorage | None) -> None:

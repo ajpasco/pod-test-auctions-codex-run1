@@ -35,6 +35,8 @@ export function DraftImage({
 }: { id: string; number: number; variant: "preview" | "thumbnail" }) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const thumbnail = draftPhotoUrl(id, "thumbnail");
+  const preview = draftPhotoUrl(id, "preview");
   const query = attempt ? `?retry=${attempt}` : "";
 
   if (failed) {
@@ -50,10 +52,10 @@ export function DraftImage({
 
   return (
     <figure className="art photo">
-      <picture>
-        {variant === "preview" && <source media="(min-width: 741px)" srcSet={draftPhotoUrl(id, "preview") + query} />}
+      <picture className="draft-photo photo">
+        {variant === "preview" && <source media="(min-width: 741px)" srcSet={preview + query} />}
         {/* Private endpoint serves pre-sized WebP variants. */}
-        <img src={draftPhotoUrl(id, "thumbnail") + query} alt={`Photo ${number}`} onError={() => setFailed(true)} />
+        <img src={thumbnail + query} alt={`Photo ${number}`} onError={() => setFailed(true)} />
       </picture>
     </figure>
   );
