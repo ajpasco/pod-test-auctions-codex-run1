@@ -35,16 +35,21 @@ export async function LotDetails({ params, searchParams, overlay = false }: LotP
   ]);
   if (!lot && !overlay) notFound();
 
+  const header = <AccountBar signedIn={account !== null} />;
   const content = lot === "failed" ? <LotRetry /> : lot === null ? <LotUnavailable overlay /> : (
     <LotContent key={id} lot={lot} id={id} account={account} intent={intent} overlay={overlay} />
   );
   if (overlay) {
-    return <LotDialog label={lot && lot !== "failed" ? lot.title : "Lot details"}>{content}</LotDialog>;
+    return (
+      <LotDialog id={id} header={header} label={lot && lot !== "failed" ? lot.title : "Lot details"}>
+        {content}
+      </LotDialog>
+    );
   }
   return (
     <main>
       <section className={`page ${styles.direct}`} aria-label="Lot details">
-        <AccountBar signedIn={account !== null} />
+        {header}
         <div className="panel">{content}</div>
       </section>
     </main>
@@ -70,7 +75,7 @@ function LotContent({ lot, account, intent, id, overlay }: {
     : null;
   return (
     <div className={`lot listing-preview ${styles.detail}`}>
-      <LotGallery photos={lot.photo_urls} title={lot.title} />
+      <LotGallery photos={lot.photo_urls} title={lot.title} header={<AccountBar signedIn={account !== null} />} />
       <div className="lot-bidding">
         <p className="caps">
           <strong className={live ? "good" : status === "cancelled" ? "warn" : undefined}>
@@ -94,12 +99,14 @@ function LotContent({ lot, account, intent, id, overlay }: {
             <dd><LocalTime instant={timing.at} /></dd>
           </dl>
         )}
+        {status === "scheduled" && <p className="note">Bidding opens at the scheduled start.</p>}
+        {status === "cancelled" && lot.cancellation_reason && <p className="note">{lot.cancellation_reason}</p>}
         {live && !account && (
           <div className="actions">
             <Link className="button primary" href={signInForLot(id)}>Sign in to bid</Link>
           </div>
         )}
-        {live && account === "failed" && <p role="status">Account details are temporarily unavailable.</p>}
+        {account === "failed" && <LotRetry account />}
         {live && account && account !== "failed" && intent === "bid" && (
           <p className="note" role="status">
             {account.email_confirmed ? "You signed in to bid on this lot." : "Confirm your email before bidding or selling"}

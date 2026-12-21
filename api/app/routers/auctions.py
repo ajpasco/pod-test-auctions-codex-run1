@@ -20,6 +20,7 @@ class PublicAuction(PublicLotCard):
     photo_urls: list[str]
     starts_at: datetime
     closed_at: datetime | None
+    cancellation_reason: str | None
     observed_at: datetime
     revision: int
     minimum_cents: int | None

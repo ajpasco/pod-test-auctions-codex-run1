@@ -19,6 +19,14 @@
   pointer-events: auto;
 }
 
+.linkStatus:empty {
+  position: absolute;
+}
+
+.mobileHeader {
+  display: none;
+}
+
 .photo {
   position: relative;
 }
@@ -28,7 +36,7 @@
 }
 
 .detail .photo img,
-.zoom img {
+.zoomPhoto :global(.photo) img {
   object-fit: contain;
 }
 
@@ -42,7 +50,13 @@
 }
 
 .dialog.zoom :global(figure.art.photo) {
+  border-radius: var(--radius);
   height: min(65dvh, 600px);
+}
+
+.zoomPhoto:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .countdown > span {
@@ -60,7 +74,8 @@
   min-width: 0;
 }
 
-.detail h1 {
+.detail h1,
+.zoom h2 {
   overflow-wrap: anywhere;
 }
 
@@ -76,10 +91,26 @@
     max-height: 100dvh;
   }
 
+  .mobileHeader {
+    display: block;
+    margin: -12px -12px 8px;
+  }
+
+  .zoomPhoto {
+    overflow: auto;
+    max-height: 55dvh;
+  }
+
   .dialog.zoom :global(figure.art.photo) {
-    aspect-ratio: 1;
+    display: block;
+    width: 140%;
+    aspect-ratio: auto;
     height: auto;
-    max-height: 65dvh;
+  }
+
+  .zoomPhoto :global(.photo) img {
+    position: static;
+    height: auto;
   }
 
   .detail .photo :global(.photo) {

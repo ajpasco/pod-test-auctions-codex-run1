@@ -1251,6 +1251,8 @@ export interface components {
             auction_id: number;
             /** Bid Count */
             bid_count: number;
+            /** Cancellation Reason */
+            cancellation_reason: string | null;
             /**
              * Category
              * @enum {string}

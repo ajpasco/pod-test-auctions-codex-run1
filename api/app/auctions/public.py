@@ -1,7 +1,7 @@
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.domain import auctions, listing_photos, listings
+from app.db.domain import auctions, listing_photos, listings, log_entries
 
 _auction_listing = auctions.join(listings, auctions.c.listing_id == listings.c.id)
 _photos = (
@@ -13,6 +13,18 @@ _photos = (
     )
     .correlate(listings)
     .order_by(listing_photos.c.position)
+)
+_cancellation_reason = (
+    select(log_entries.c.payload["reason"].as_string())
+    .where(
+        log_entries.c.auction_id == auctions.c.id,
+        log_entries.c.kind == "cancelled",
+        auctions.c.status == "cancelled",
+    )
+    .correlate(auctions)
+    .order_by(log_entries.c.sequence.desc())
+    .limit(1)
+    .scalar_subquery()
 )
 _card_fields = (
     auctions.c.id.label("auction_id"),
@@ -34,6 +46,7 @@ async def public_lot(db: AsyncSession, auction_id: int) -> dict[str, object] | N
             auctions.c.starts_at,
             auctions.c.revision,
             auctions.c.closed_at,
+            _cancellation_reason.label("cancellation_reason"),
             func.array(_photos.scalar_subquery()).label("photo_urls"),
             func.now().label("observed_at"),
         )
