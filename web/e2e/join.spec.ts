@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 
 test("an invitee can correct a mismatch and reach the confirmation gate", async ({ page }) => {
@@ -14,10 +15,48 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
   await page.getByLabel("Email", { exact: true }).fill("demo-invite@lotline.invalid");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("heading", { name: "Confirm your email" })).toBeVisible();
+  const address = page.getByText("Open the link we sent to demo-invite@lotline.invalid.");
+  await expect(address).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(address).toBeHidden();
+  const cookies = await page.context().cookies();
+  await page.context().clearCookies();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("link", { name: "Sign in", exact: true }).first()).toBeVisible();
+  await expect(address).toBeHidden();
+  await page.context().addCookies(cookies);
   await page.goto("/sell");
   await expect(page.getByText("Confirm your email before bidding or selling")).toBeVisible();
+  await page.getByRole("link", { name: "View confirmation instructions" }).click();
+  await expect(page).toHaveURL(/\/confirm-email$/);
   await page.goto("/lots/1000004");
   await expect(page.getByText("Confirm your email before bidding or selling")).toBeVisible();
   await page.goto("/join?token=lotline-sample-invite");
   await expect(page.getByText("This invite is unavailable. Ask for a new invite.")).toBeVisible();
+
+  const link = new URL(execFileSync(
+    "uv",
+    ["run", "--directory", "../api", "--locked", "python", "-m", "app.sample_data.registration"],
+    { encoding: "utf8" },
+  ).trim());
+  const browser = page.context().browser();
+  if (!browser) throw new Error("Chromium browser context is required");
+  const confirmationUrl = new URL(link.pathname + link.search, page.url()).href;
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(confirmationUrl);
+    await page.getByRole("button", { name: "Confirm email" }).click();
+    await expect(page).toHaveURL(/\/browse$/);
+    await expect(page.getByRole("link", { name: "Account settings" }).first()).toBeVisible();
+    const account = await page.request.get("/api/account");
+    expect(await account.json()).toMatchObject({
+      email: "demo-invite@lotline.invalid",
+      email_confirmed: true,
+    });
+    await page.goto("/lots/1000004");
+    await expect(page.getByText("Confirm your email before bidding or selling")).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
 });

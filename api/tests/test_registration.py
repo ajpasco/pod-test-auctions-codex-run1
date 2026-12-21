@@ -236,3 +236,64 @@ def test_first_admin_bootstrap_from_empty_tables(monkeypatch: pytest.MonkeyPatch
             await engine.dispose()
 
     asyncio.run(run())
+
+
+def test_display_name_rejects_numeric_symbols(db: Connection) -> None:
+    form = invitation(db)
+    with TestClient(app) as client:
+        response = client.post(REGISTER, json={**form, "display_name": "Name ½"}, headers=HEADERS)
+        assert response.status_code == 422
+        assert response.json() == {"code": "name_invalid", "field": "display_name"}
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+
+
+def test_reissue_confirmation_for_signed_in_account(db: Connection) -> None:
+    form = invitation(db)
+    reissue = "/auth/confirm-email/reissue"
+
+    def messages() -> list[str]:
+        return list(
+            db.scalars(
+                text(
+                    "SELECT payload::text FROM notifications "
+                    "WHERE kind = 'confirm_email' AND payload->>'recipient' = :email ORDER BY id"
+                ),
+                form,
+            )
+        )
+
+    with (
+        TestClient(app, base_url="https://testserver") as client,
+        TestClient(app, base_url="https://testserver") as signed_out,
+    ):
+        created = client.post(REGISTER, json=form, headers=HEADERS)
+        assert created.status_code == 200
+        account_id = created.json()["id"]
+        original = link_token(messages()[0])
+        assert signed_out.post(reissue, json={}, headers=HEADERS).status_code == 401
+        assert client.post(reissue, json={}, headers=HEADERS).status_code == 204
+        assert len(messages()) == 1
+        db.execute(
+            text("UPDATE auth_tokens SET expires_at = now() WHERE user_id = :id"),
+            {"id": account_id},
+        )
+        db.commit()
+        assert client.post(CONFIRM, json={"token": original}, headers=HEADERS).status_code == 404
+        with ThreadPoolExecutor(2) as executor:
+            cookies = client.cookies
+
+            def request_reissue(_: int) -> int:
+                with TestClient(app, base_url="https://testserver", cookies=cookies) as retry:
+                    return retry.post(reissue, json={}, headers=HEADERS).status_code
+
+            assert list(executor.map(request_reissue, range(2))) == [204, 204]
+        first, replacement = messages()
+        assert link_token(first) == original
+        refreshed = link_token(replacement)
+        assert refreshed != original
+        confirmed = signed_out.post(CONFIRM, json={"token": refreshed}, headers=HEADERS)
+        assert confirmed.status_code == 200
+        assert confirmed.json()["id"] == account_id
+        assert confirmed.json()["email_confirmed"] is True
+        assert signed_out.post(reissue, json={}, headers=HEADERS).status_code == 204
+        assert len(messages()) == 2
