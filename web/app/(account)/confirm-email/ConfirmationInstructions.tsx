@@ -123,7 +123,8 @@ export function ConfirmationInstructions({ auction }: {
               </button>
             )}
             {account && !account.email_confirmed && auction ? (
-              <Link className="button" href={`/lots/${auction.id}?intent=bid`}>Open {auction.title}</Link>
+              // Open the standalone bid gate through a document navigation.
+              <a className="button" href={`/lots/${auction.id}?intent=bid`}>Open {auction.title}</a>
             ) : <Link className="button" href="/browse">Browse lots</Link>}
             {account && !account.email_confirmed && <Link className="button" href="/sell">Sell an item</Link>}
           </div>
