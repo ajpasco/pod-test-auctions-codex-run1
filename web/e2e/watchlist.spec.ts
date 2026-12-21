@@ -157,9 +157,10 @@ test("keyboard focus moves to another saved lot and then to Browse after unwatch
   } finally {
     for (const href of links) {
       await page.goto(href);
-      const watch = page.getByRole("button", { name: /^Watch / });
-      if (await watch.count()) {
-        await watch.click();
+      const heart = page.getByRole("button", { name: /^(Watch|Unwatch) / });
+      await expect(heart).toBeEnabled();
+      if (await heart.getAttribute("aria-pressed") === "false") {
+        await heart.click();
         await expect(page.getByRole("button", { name: /^Unwatch / })).toHaveAttribute("aria-pressed", "true");
       }
     }
