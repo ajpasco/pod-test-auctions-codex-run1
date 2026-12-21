@@ -9,7 +9,9 @@ export function AccountBar({ signedIn, catalogPage }: { signedIn: boolean; catal
     <>
       <Link href="/browse" aria-current={catalogPage === 1 ? "page" : undefined}>Browse</Link>
       {verificationEnabled && <Link href="/verify">Verify a bid</Link>}
-      {!signedIn && <Link href="/sign-in">Sign in</Link>}
+      {signedIn
+        ? <Link href="/settings">Account settings</Link>
+        : <Link href="/sign-in">Sign in</Link>}
     </>
   );
 

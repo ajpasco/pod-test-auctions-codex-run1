@@ -1,0 +1,14 @@
+.identity {
+  overflow-wrap: anywhere;
+}
+
+.signOut {
+  margin-top: 16px;
+}
+
+.formHeading {
+  font-size: var(--subheading);
+  line-height: 1.25;
+  letter-spacing: normal;
+  margin-bottom: 8px;
+}

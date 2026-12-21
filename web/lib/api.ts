@@ -95,10 +95,35 @@ export async function forwardSample(request: Request, segments: string[], origin
 }
 
 const csrfHeader = "x-csrf-protection";
+const settingsAccountHeader = "x-settings-account";
 export const sessionCookieName = "__Host-lotline_session";
 export const sessionTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 type Credentials = components["schemas"]["SignIn"];
 export type Account = components["schemas"]["PrivateAccount"];
+export type EmailSettings = components["schemas"]["PrivateSettings"];
+
+export async function readEmailSettings(origin: URL, session: string) {
+  const result = await request(new URL("account/settings", origin), {
+    headers: { Cookie: `${sessionCookieName}=${session}` },
+    redirect: "error",
+  });
+  const expectedAccount = result.headers.get(settingsAccountHeader);
+  if (!expectedAccount) throw new Error(retryMessage);
+  const choices = await result.json() as EmailSettings;
+  return { expectedAccount, choices };
+}
+
+export async function saveEmailSettings(settings: EmailSettings, expectedAccount: string) {
+  await request("/api/account/settings", {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      [csrfHeader]: "1",
+      [settingsAccountHeader]: expectedAccount,
+    },
+    body: JSON.stringify(settings),
+  });
+}
 
 export async function signIn(credentials: Credentials) {
   await request("/api/auth/sign-in", {
@@ -136,7 +161,8 @@ export async function readPublicLot(origin: URL, id: string) {
 }
 
 export function isSessionRoute(method: string, path: string): boolean {
-  return (method === "GET" && path === "account")
+  return (method === "GET" && (path === "account" || path === "account/settings"))
+    || (method === "PATCH" && path === "account/settings")
     || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out"));
 }
 
@@ -153,8 +179,8 @@ export async function forwardSession(
     headers.set("cookie", `${sessionCookieName}=${token}`);
   }
 
-  const isSignIn = path === "auth/sign-in";
-  if (request.method === "POST") {
+  const hasJsonBody = path === "auth/sign-in" || request.method === "PATCH";
+  if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     const fetchSite = request.headers.get("sec-fetch-site");
     if (origin !== webOrigin || (fetchSite && fetchSite !== "same-origin") || request.headers.get(csrfHeader) !== "1") {
@@ -162,16 +188,23 @@ export async function forwardSession(
     }
     headers.set("origin", origin);
     headers.set(csrfHeader, "1");
-    if (isSignIn) {
+    if (hasJsonBody) {
       if (request.headers.get("content-type")?.split(";")[0] !== "application/json") {
         return Response.json({ code: "invalid_input" }, { status: 415 });
       }
       headers.set("content-type", "application/json");
     }
   }
-  const response = await proxyResponse(new URL(path, apiOrigin), {
+  if (request.method === "PATCH") {
+    const expectedAccount = request.headers.get(settingsAccountHeader);
+    if (!expectedAccount) return Response.json({ code: "invalid_input" }, { status: 422 });
+    headers.set(settingsAccountHeader, expectedAccount);
+  }
+  const url = new URL(path, apiOrigin);
+  if (path === "account/settings") url.search = request.nextUrl.search;
+  const response = await proxyResponse(url, {
     method: request.method,
-    body: isSignIn ? await request.text() : undefined,
+    body: hasJsonBody ? await request.text() : undefined,
     headers,
   });
   const setCookie = response.headers.get("set-cookie");

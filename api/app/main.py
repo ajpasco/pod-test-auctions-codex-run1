@@ -23,6 +23,7 @@ from app.routers import (
     evidence,
     listings,
     payments,
+    preferences,
     ratings,
     sessions,
     watches,
@@ -58,6 +59,7 @@ for feature in (
     evidence,
     watches,
     payments,
+    preferences,
     ratings,
     admin,
 ):

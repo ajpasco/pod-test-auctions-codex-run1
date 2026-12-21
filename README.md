@@ -62,6 +62,10 @@ Use the documented loopback address during development so the browser accepts
 the Secure session cookie. Each local web port has its own session. Sign in
 again if your browser still has a session from before this change.
 
+To try email preferences, sign in as the sample seller and open **Account
+settings**. A fresh seed has Outbid and Ending within an hour turned off for
+the seller. Change a choice, save, then return to settings to see it persisted.
+
 The Hasselblad lot is live for three days from its first seed. When it expires,
 run `bin/setup` and `bin/seed --feature sessions` in a fresh checkout, then
 start the app there using the commands above. Set a free `POD_PORT` on each

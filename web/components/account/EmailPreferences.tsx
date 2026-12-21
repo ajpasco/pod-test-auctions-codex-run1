@@ -1,0 +1,93 @@
+"use client";
+
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { ApiRequestError, type Account, type EmailSettings, retryMessage, saveEmailSettings } from "../../lib/api";
+import { SignOutButton } from "../auth/SignOutButton";
+import styles from "../../app/(account)/settings/settings.module.css";
+
+const options = [
+  ["outbid", "Outbid"],
+  ["ending_soon", "Ending within an hour"],
+  ["lost", "Lost"],
+  ["unsold", "Unsold"],
+  ["payment_received", "Payment received"],
+] as const satisfies ReadonlyArray<readonly [keyof EmailSettings, string]>;
+
+export function EmailPreferences({ account, initials, initial, expectedAccount }: {
+  account: Account;
+  initials: string;
+  initial: EmailSettings;
+  expectedAccount: string;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const [status, setStatus] = useState<"idle" | "pending" | "failed" | "saved">("idle");
+  const [failureMessage, setFailureMessage] = useState(retryMessage);
+  const saving = useRef(false);
+  const confirmation = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (status === "saved") confirmation.current?.focus();
+  }, [status]);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving.current) return;
+    saving.current = true;
+    setStatus("pending");
+    try {
+      await saveEmailSettings(draft, expectedAccount);
+      setStatus("saved");
+    } catch (error) {
+      setFailureMessage(error instanceof ApiRequestError && error.code === "settings_account_changed"
+        ? "Your signed-in account changed. Reopen settings and try again."
+        : retryMessage);
+      setStatus("failed");
+    } finally {
+      saving.current = false;
+    }
+  }
+
+  if (status === "saved") {
+    return (
+      <div className="panel">
+        <h1 tabIndex={-1} ref={confirmation}>Preferences saved</h1>
+        <p className="note good" role="status">Your email preferences were updated.</p>
+        <div className="actions"><a className="button" href="/settings">Back to settings</a></div>
+      </div>
+    );
+  }
+
+  const pending = status === "pending";
+  return (
+    <div className="panel">
+      <h1>Account settings</h1>
+      <p className={styles.identity}>
+        <span className="profile" aria-hidden="true">{initials}</span>{" "}
+        {account.display_name} · {account.email}
+      </p>
+      <h2 className={styles.formHeading} id="email-preferences">Email preferences</h2>
+      <form onSubmit={handleSubmit} aria-labelledby="email-preferences" aria-busy={pending}>
+        {options.map(([name, label]) => (
+          <label className="check" key={name}>
+            <input
+              type="checkbox"
+              name={name}
+              checked={draft[name]}
+              disabled={pending}
+              onChange={(event) => setDraft({ ...draft, [name]: event.currentTarget.checked })}
+            />
+            {label}
+          </label>
+        ))}
+        <p className="note">Won, sold, listing removed, unpaid-order and account access messages stay on.</p>
+        {status === "failed" && <p className="note warn" role="alert">{failureMessage}</p>}
+        <div className="actions">
+          <button className="primary" type="submit" disabled={pending}>
+            {pending ? "Saving…" : "Save preferences"}
+          </button>
+        </div>
+      </form>
+      <div className={styles.signOut}><SignOutButton /></div>
+    </div>
+  );
+}

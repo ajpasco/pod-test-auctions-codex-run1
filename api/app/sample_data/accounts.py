@@ -3,7 +3,8 @@ from hashlib import sha256
 
 from sqlalchemy import Connection
 
-from app.db.domain import auth_tokens, invites, rate_limits, sessions, user_settings, users
+from app.db.domain import auth_tokens, invites, rate_limits, sessions, users
+from app.sample_data import preferences
 from app.sample_data.common import ADMIN, BUYER, CLOSED_AT, DEMO, SELLER, database_time, put
 
 # Argon2id hash of the documented, public local sample password.
@@ -33,7 +34,7 @@ def seed(db: Connection) -> None:
             email_confirmed_at=confirmed_at,
             is_admin=identifier == ADMIN,
         )
-        put(db, user_settings, user_id=identifier)
+        preferences.seed(db, identifier)
 
     put(
         db,
