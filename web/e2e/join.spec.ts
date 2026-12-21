@@ -31,6 +31,45 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
   await expect(page).toHaveURL(/\/confirm-email$/);
   await page.goto("/lots/1000004");
   await expect(page.getByText("Confirm your email before bidding or selling")).toBeVisible();
+
+  await page.goto("/confirm-email");
+  const requestLink = page.getByRole("button", { name: "Request a new link" });
+  await requestLink.click();
+  await expect(page.getByRole("status")).toHaveText("Check your inbox for your current confirmation link.");
+  await expect.soft(requestLink).toBeEnabled({ timeout: 1500 });
+
+  const other = await page.context().newPage();
+  await other.goto("/sign-in");
+  await other.getByLabel("Email").fill("demo-seller@lotline.invalid");
+  await other.getByLabel("Password").fill("Lotline sample account 2026");
+  await page.bringToFront();
+  await expect(address).toBeVisible();
+  let release = () => {};
+  let captured = () => {};
+  const oldAccountReady = new Promise<void>((resolve) => { captured = resolve; });
+  const holdOldAccount = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/account", async (route) => {
+    const oldAccount = await page.request.get("/api/account");
+    captured();
+    await holdOldAccount;
+    await route.fulfill({ response: oldAccount });
+  }, { times: 1 });
+  try {
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await oldAccountReady;
+    await other.getByRole("button", { name: "Sign in" }).click();
+    await expect(other).toHaveURL(/\/browse$/);
+    await expect(page.getByText("Your email is confirmed.")).toBeVisible();
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+    await expect(address).toHaveCount(0);
+    await expect(requestLink).toHaveCount(0);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+    await other.close();
+  }
+
   await page.goto("/join?token=lotline-sample-invite");
   await expect(page.getByText("This invite is unavailable. Ask for a new invite.")).toBeVisible();
 
