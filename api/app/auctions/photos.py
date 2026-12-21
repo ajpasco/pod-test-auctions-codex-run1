@@ -20,6 +20,8 @@ from app.errors import ApiError
 from app.settings import PhotoStorage
 
 MAX_BYTES = 10_000_000
+UPLOAD_URL_SECONDS = 120
+UPLOAD_DRAIN_SECONDS = 15 * 60
 PHOTO_QUEUE = "draft-photos"
 PHOTO_TYPES = {"image/jpeg": "JPEG", "image/png": "PNG", "image/heic": "HEIF"}
 Variant = Literal["preview", "thumbnail"]
@@ -53,16 +55,27 @@ async def receive_photo(stream: AsyncIterator[bytes], content_type: str) -> byte
     return data.getvalue()
 
 
-async def enqueue(db: AsyncSession | AsyncConnection, task: str, argument: str) -> None:
+async def enqueue(
+    db: AsyncSession | AsyncConnection, task: str, argument: str, *, delay_seconds: int = 0
+) -> None:
     await db.execute(text("SET LOCAL search_path TO public, lotline_queue"))
     await db.execute(
         text(
             "SELECT lotline_queue.procrastinate_defer_jobs_v1(ARRAY["
             "ROW(CAST(:queue AS varchar), CAST(:task AS varchar), 0, NULL, NULL, "
-            "jsonb_build_object('argument', CAST(:argument AS text)), NULL)"
+            "jsonb_build_object('argument', CAST(:argument AS text)), "
+            "clock_timestamp() + NULLIF(CAST(:delay AS integer), 0) * interval '1 second')"
             "::lotline_queue.procrastinate_job_to_defer_v1])"
         ),
-        {"queue": PHOTO_QUEUE, "task": task, "argument": argument},
+        {"queue": PHOTO_QUEUE, "task": task, "argument": argument, "delay": delay_seconds},
+    )
+
+
+async def enqueue_original_cleanup(db: AsyncSession | AsyncConnection, key: str) -> None:
+    # URLs issued before the row was locked can still authorize a PUT.
+    # Retain the key in the durable queue through expiry and the in-flight upload grace period.
+    await enqueue(
+        db, "delete_draft_original", key, delay_seconds=UPLOAD_URL_SECONDS + UPLOAD_DRAIN_SECONDS
     )
 
 
@@ -247,7 +260,7 @@ async def remove_photo(db: AsyncSession, seller_id: int, photo_id: UUID) -> None
         if variant_key:
             await enqueue(db, "delete_draft_photo", variant_key)
         if removed.original_key:
-            await enqueue(db, "delete_draft_original", removed.original_key)
+            await enqueue_original_cleanup(db, removed.original_key)
     await db.commit()
 
 
@@ -280,7 +293,7 @@ def sign_upload(storage: PhotoStorage, key: str, details: UploadDetails) -> str:
                     "ContentType": details.content_type,
                     "ContentLength": details.size,
                 },
-                ExpiresIn=120,
+                ExpiresIn=UPLOAD_URL_SECONDS,
             ),
         )
 

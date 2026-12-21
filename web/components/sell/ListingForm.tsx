@@ -78,11 +78,20 @@ export default function ListingForm({ seller }: { seller: number }) {
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<DraftDetails | null>(null);
   const [denial, setDenial] = useState<"sign-in" | "confirmation" | "changed" | null>(null);
+  const [accessCheck, setAccessCheck] = useState<"verified" | "checking" | "failed">("verified");
+  const accessRequest = useRef<AbortController | null>(null);
   const privateContent = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const editHeading = useRef<HTMLHeadingElement>(null);
   const returnedToEdit = useRef(false);
+
+  const concealDraft = useCallback(() => {
+    // Conceal the draft before the browser can paint a reactivated tab.
+    if (privateContent.current) privateContent.current.hidden = true;
+    accessRequest.current?.abort();
+    accessRequest.current = null;
+  }, []);
 
   const handleAccessDenial = useCallback((error: unknown) => {
     if (!(error instanceof ApiRequestError)) return false;
@@ -91,13 +100,30 @@ export default function ListingForm({ seller }: { seller: number }) {
       : error.code === "draft_account_changed" ? "changed"
       : null;
     if (!reason) return false;
-    if (privateContent.current) privateContent.current.hidden = true;
+    concealDraft();
     setDenial(reason);
     setValues(empty);
     setPhotos([]);
     setPreview(null);
     return true;
-  }, []);
+  }, [concealDraft]);
+
+  const recheck = useCallback(() => {
+    if (denial || load !== "ready" || document.visibilityState !== "visible" || accessRequest.current) return;
+    concealDraft();
+    const pending = new AbortController();
+    accessRequest.current = pending;
+    setAccessCheck("checking");
+    void readSellerDraft(seller, pending.signal).then(() => {
+      if (pending.signal.aborted) return;
+      if (privateContent.current) privateContent.current.hidden = false;
+      setAccessCheck("verified");
+    }).catch((error) => {
+      if (!pending.signal.aborted && !handleAccessDenial(error)) setAccessCheck("failed");
+    }).finally(() => {
+      if (accessRequest.current === pending) accessRequest.current = null;
+    });
+  }, [concealDraft, denial, handleAccessDenial, load, seller]);
 
   useEffect(() => {
     const lifetime = new AbortController();
@@ -115,48 +141,35 @@ export default function ListingForm({ seller }: { seller: number }) {
 
   useLayoutEffect(() => {
     if (denial) return;
-    let check: AbortController | undefined;
-    function hide() {
-      // Hide synchronously so a queued render cannot expose a cached private draft.
-      if (privateContent.current) privateContent.current.hidden = true;
-      check?.abort();
-    }
     function reload() {
-      hide();
+      concealDraft();
       window.location.reload();
     }
     function beforeFreeze(event: PageTransitionEvent) {
-      if (event.persisted) hide();
+      if (event.persisted) concealDraft();
     }
     function restore(event: PageTransitionEvent) {
       if (event.persisted) reload();
     }
-    function recheck() {
-      if (document.visibilityState !== "visible" || privateContent.current?.hidden) return;
-      check?.abort();
-      const pending = new AbortController();
-      check = pending;
-      // A successful check leaves unsaved edits and photo selections in place.
-      void readSellerDraft(seller, pending.signal).catch((error) => {
-        if (!pending.signal.aborted) handleAccessDenial(error);
-      }).finally(() => {
-        if (check === pending) check = undefined;
-      });
+    function visibilityChanged() {
+      if (document.visibilityState === "visible") recheck();
+      else if (load === "ready") concealDraft();
     }
     const stopWatching = onBrowserSessionChange(reload);
     window.addEventListener("focus", recheck);
-    document.addEventListener("visibilitychange", recheck);
+    document.addEventListener("visibilitychange", visibilityChanged);
     window.addEventListener("pagehide", beforeFreeze);
     window.addEventListener("pageshow", restore);
     return () => {
-      check?.abort();
+      accessRequest.current?.abort();
+      accessRequest.current = null;
       stopWatching();
       window.removeEventListener("focus", recheck);
-      document.removeEventListener("visibilitychange", recheck);
+      document.removeEventListener("visibilitychange", visibilityChanged);
       window.removeEventListener("pagehide", beforeFreeze);
       window.removeEventListener("pageshow", restore);
     };
-  }, [denial, handleAccessDenial, seller]);
+  }, [concealDraft, denial, load, recheck]);
 
   useEffect(() => {
     if (preview) previewHeading.current?.focus();
@@ -262,7 +275,7 @@ export default function ListingForm({ seller }: { seller: number }) {
 
   if (load !== "ready") {
     return (
-      <div ref={privateContent}>
+      <div>
         <div className="panel">
           <h1>List an item</h1>
           {load === "loading" ? <p role="status">Loading draft…</p> : (
@@ -276,8 +289,8 @@ export default function ListingForm({ seller }: { seller: number }) {
     );
   }
 
-  return (
-    <div ref={privateContent}>
+  const draftContent = (
+    <>
       {!preview && <div className="panel">
         <h1 ref={editHeading} tabIndex={-1}>List an item</h1>
         <form ref={form} className="listing-form draft-form" noValidate onSubmit={submit}>
@@ -382,6 +395,23 @@ export default function ListingForm({ seller }: { seller: number }) {
           </button>
         </div>
       )}
-    </div>
+    </>
+  );
+
+  return (
+    <>
+      {accessCheck !== "verified" && (
+        <div className="panel">
+          <h1>List an item</h1>
+          {accessCheck === "checking" ? <p role="status">Checking draft access…</p> : (
+            <>
+              <p role="alert">{retryMessage}</p>
+              <button type="button" onClick={recheck}>Retry</button>
+            </>
+          )}
+        </div>
+      )}
+      <div ref={privateContent}>{draftContent}</div>
+    </>
   );
 }

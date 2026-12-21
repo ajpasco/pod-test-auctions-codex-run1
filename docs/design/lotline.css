@@ -337,6 +337,7 @@ summary { min-height: 44px; cursor: pointer; font-weight: 700; padding-block: 8p
 .listing-preview { margin-bottom: 16px; }
 .listing-preview .art + .art { margin-top: 8px; }
 .listing-preview .lot-photo figcaption { padding: 12px; }
+.listing-preview .lot-bidding h2 { overflow-wrap: anywhere; }
 .listing-preview .lot-description p { white-space: pre-wrap; overflow-wrap: anywhere; }
 :root { --field-edge: #827E7A; }
 @media (prefers-color-scheme: dark) {

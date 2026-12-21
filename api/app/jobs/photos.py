@@ -16,7 +16,7 @@ from app.auctions.photos import (
     PHOTO_TYPES,
     columns,
     draft_variant_key,
-    enqueue,
+    enqueue_original_cleanup,
     read_object,
     storage_client,
 )
@@ -97,7 +97,7 @@ async def prepare_photo(engine: AsyncEngine, storage: PhotoStorage | None, photo
         original_key = row["original_key"]
         if storage is not None and original_key:
             payload = await to_thread.run_sync(read_object, storage, original_key, MAX_BYTES + 1)
-            await enqueue(db, "delete_draft_original", original_key)
+            await enqueue_original_cleanup(db, original_key)
             if len(payload) != row["upload_size"]:
                 payload = None
         converted = (
