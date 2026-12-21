@@ -1,13 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { ApiRequestError, createInvite, retryMessage } from "../../lib/api";
 import { AccountBar } from "../auth/AccountBar";
+import { PrivateDocument } from "../auth/PrivateDocument";
 
 const limitMessage = "Invite limit reached. Try again tomorrow.";
 
-export function InviteForm({ adminInitials }: { adminInitials: string }) {
+function focusResultHeading(heading: HTMLHeadingElement | null) {
+  heading?.focus();
+}
+
+export function InviteForm({ accountId, adminInitials }: { accountId: number; adminInitials: string }) {
   const [email, setEmail] = useState("");
   const [sentTo, setSentTo] = useState<string>();
   const [fieldError, setFieldError] = useState<string>();
@@ -16,12 +21,7 @@ export function InviteForm({ adminInitials }: { adminInitials: string }) {
   const running = useRef(false);
   const submission = useRef<{ address: string; id: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const resultHeading = useRef<HTMLHeadingElement>(null);
   const limited = error === limitMessage;
-
-  useEffect(() => {
-    if (sentTo || limited) resultHeading.current?.focus();
-  }, [sentTo, limited]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -63,69 +63,71 @@ export function InviteForm({ adminInitials }: { adminInitials: string }) {
   }
 
   return (
-    <>
-      <AccountBar
-        signedIn
-        adminInitials={adminInitials}
-        canInvite
-        inviteLabel={sentTo ? "Invite" : undefined}
-        onInvite={limited ? () => setError(undefined) : undefined}
-      />
-      {sentTo && (
-        <div className="panel">
-          <h1 ref={resultHeading} tabIndex={-1}>Invite sent</h1>
-          <p className="note good">{sentTo} can use the invite once in the next seven days.</p>
-          <div className="actions">
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Load the private log through a fresh document request. */}
-            <a href="/admin/audit" className="button">View admin log</a>
-            <button type="button" onClick={() => {
-              setEmail("");
-              setSentTo(undefined);
-            }}>Send another invitation</button>
-          </div>
-        </div>
-      )}
-      {limited && (
-        <div className="panel">
-          <h1 ref={resultHeading} tabIndex={-1}>Daily invite limit reached</h1>
-          <p className="note warn" role="alert">{limitMessage}</p>
-          <div className="actions">
-            <Link href="/admin" className="button">Return to admin</Link>
-          </div>
-        </div>
-      )}
-      {!sentTo && (
-        <div className="panel" hidden={limited}>
-          <h1>Invite a user</h1>
-          {error && !limited && <p className="note warn" role="alert">{error}</p>}
-          <form method="post" noValidate onSubmit={submit} aria-busy={pending}>
-            <div className="field">
-              <label htmlFor="invite-email">Email</label>
-              <input
-                ref={input}
-                id="invite-email"
-                name="email"
-                type="email"
-                autoComplete="off"
-                maxLength={254}
-                required
-                readOnly={pending}
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                aria-invalid={!!fieldError}
-                aria-describedby={fieldError ? "invite-email-error invite-email-hint" : "invite-email-hint"}
-              />
-              {fieldError && <small className="error" role="alert" id="invite-email-error">{fieldError}</small>}
-              <small id="invite-email-hint">Use an email address up to 254 characters.</small>
-            </div>
+    <PrivateDocument accountId={accountId} adminPage="invitation page">
+      <section className="page" aria-label="Invite a user">
+        <AccountBar
+          signedIn
+          adminInitials={adminInitials}
+          canInvite
+          inviteLabel={sentTo ? "Invite" : undefined}
+          onInvite={limited ? () => setError(undefined) : undefined}
+        />
+        {sentTo && (
+          <div className="panel">
+            <h1 ref={focusResultHeading} tabIndex={-1}>Invite sent</h1>
+            <p className="note good">{sentTo} can use the invite once in the next seven days.</p>
             <div className="actions">
-              <button className={pending ? "primary pending" : "primary"} type="submit" disabled={pending}>
-                {pending ? "Sending invitation…" : "Send invitation"}
-              </button>
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Load the private log through a fresh document request. */}
+              <a href="/admin/audit" className="button">View admin log</a>
+              <button type="button" onClick={() => {
+                setEmail("");
+                setSentTo(undefined);
+              }}>Send another invitation</button>
             </div>
-          </form>
-        </div>
-      )}
-    </>
+          </div>
+        )}
+        {limited && (
+          <div className="panel">
+            <h1 ref={focusResultHeading} tabIndex={-1}>Daily invite limit reached</h1>
+            <p className="note warn" role="alert">{limitMessage}</p>
+            <div className="actions">
+              <Link href="/admin" className="button">Return to admin</Link>
+            </div>
+          </div>
+        )}
+        {!sentTo && (
+          <div className="panel" hidden={limited}>
+            <h1>Invite a user</h1>
+            {error && !limited && <p className="note warn" role="alert">{error}</p>}
+            <form method="post" noValidate onSubmit={submit} aria-busy={pending}>
+              <div className="field">
+                <label htmlFor="invite-email">Email</label>
+                <input
+                  ref={input}
+                  id="invite-email"
+                  name="email"
+                  type="email"
+                  autoComplete="off"
+                  maxLength={254}
+                  required
+                  readOnly={pending}
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  aria-invalid={!!fieldError}
+                  aria-describedby={fieldError ? "invite-email-error invite-email-hint" : "invite-email-hint"}
+                />
+                {fieldError && <small className="error" role="alert" id="invite-email-error">{fieldError}</small>}
+                <small id="invite-email-hint">Use an email address up to 254 characters.</small>
+              </div>
+              <div className="actions">
+                <button className={pending ? "primary pending" : "primary"} type="submit" disabled={pending}>
+                  {pending ? "Sending invitation…" : "Send invitation"}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </section>
+    </PrivateDocument>
   );
 }

@@ -6,10 +6,10 @@ import styles from "./private-document.module.css";
 
 type Access = "verified" | "checking" | "expired" | "changed" | "failed";
 
-export function PrivateDocument({ children, accountId, adminOnly = false, saveDenial }: {
+export function PrivateDocument({ children, accountId, adminPage, saveDenial }: {
   children: ReactNode | ((verified: boolean, feedback: ReactNode) => ReactNode);
   accountId: number;
-  adminOnly?: boolean;
+  adminPage?: "admin log" | "invitation page";
   saveDenial?: "expired" | "changed";
 }) {
   const content = useRef<HTMLElement>(null);
@@ -39,7 +39,7 @@ export function PrivateDocument({ children, accountId, adminOnly = false, saveDe
 
       void readBrowserAccount(check.signal).then(
         (account) => finish(!account ? "expired" :
-          account.id !== accountId || (adminOnly && !account.is_admin) ? "changed" : "verified"),
+          account.id !== accountId || (adminPage && !account.is_admin) ? "changed" : "verified"),
         () => finish("failed"),
       );
     };
@@ -48,6 +48,7 @@ export function PrivateDocument({ children, accountId, adminOnly = false, saveDe
       if (!event.persisted) return;
       frozen = true;
       pending?.abort();
+      // Keep this attribute outside React so a queued render cannot reveal the cached page.
       page.dataset.verified = "false";
     };
 
@@ -75,7 +76,7 @@ export function PrivateDocument({ children, accountId, adminOnly = false, saveDe
       window.removeEventListener("pagehide", hideBeforeFreeze);
       window.removeEventListener("pageshow", recheckSessionOnRestore);
     };
-  }, [accountId, adminOnly]);
+  }, [accountId, adminPage]);
 
   useLayoutEffect(() => {
     if (saveDenial) checkAccess.current?.();
@@ -85,8 +86,8 @@ export function PrivateDocument({ children, accountId, adminOnly = false, saveDe
     verified: "",
     checking: "Checking your session…",
     expired: "Your session expired. Sign in to the same account, then return here to continue.",
-    changed: adminOnly
-      ? "You don’t have access to this admin log."
+    changed: adminPage
+      ? `You don’t have access to this ${adminPage}.`
       : "Your signed-in account changed. Reopen settings and try again.",
     failed: retryMessage,
   }[access];
@@ -109,7 +110,7 @@ export function PrivateDocument({ children, accountId, adminOnly = false, saveDe
   );
 
   return (
-    <main className={styles.document} data-verified={verified} ref={content}>
+    <main className={styles.document} ref={content}>
       {typeof children === "function" ? children(verified, feedback) : (
         verified ? <div data-private-content>{children}</div> : (
           <section className="page">
