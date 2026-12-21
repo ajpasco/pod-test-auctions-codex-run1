@@ -189,6 +189,7 @@ test("collapsed desktop search shows progress in the header until results arrive
   } finally {
     releaseSearch();
   }
+  await expect(page.locator(".catalog-card")).toHaveCount(1);
   await expect(page.locator(".catalog-card")).toContainText("1989 Porsche 911 Turbo");
   await expect(header.getByText("Searching…", { exact: true })).toBeHidden();
   await expect(search).toBeEditable();
