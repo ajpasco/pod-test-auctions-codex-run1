@@ -188,4 +188,7 @@ worker readiness. Use [backup and restore](docs/runbooks/backup.md) for daily
 dumps and isolated restore drills. To roll back, restore the previous
 compatible application binaries against the live database and follow the
 [migration runbook](docs/runbooks/migrations.md) to verify retained data and
-the ten-minute recovery target. See [load and operational proofs](load/README.md).
+the ten-minute recovery target. During an API or web rollback, keep an email
+worker that supports sealed invitations running with the original `SEAL_KEY`
+until all pending sealed invitations have been delivered. See
+[load and operational proofs](load/README.md).

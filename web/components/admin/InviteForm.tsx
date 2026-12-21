@@ -7,7 +7,7 @@ import { AccountBar } from "../auth/AccountBar";
 
 const limitMessage = "Invite limit reached. Try again tomorrow.";
 
-export function InviteForm() {
+export function InviteForm({ adminInitials }: { adminInitials: string }) {
   const [email, setEmail] = useState("");
   const [sentTo, setSentTo] = useState<string>();
   const [fieldError, setFieldError] = useState<string>();
@@ -64,7 +64,7 @@ export function InviteForm() {
 
   return (
     <>
-      <AccountBar signedIn showAdmin canInvite onInvite={limited ? () => setError(undefined) : undefined} />
+      <AccountBar signedIn adminInitials={adminInitials} canInvite onInvite={limited ? () => setError(undefined) : undefined} />
       {sentTo && (
         <div className="panel">
           <h1 ref={resultHeading} tabIndex={-1}>Invite sent</h1>

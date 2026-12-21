@@ -13,7 +13,7 @@ def invite_message(origin: str, token: str, recipient: str) -> tuple[str, str]:
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="margin:0;background:#F6F5F3;color:#171719;font:16px/1.5 Geist,system-ui,sans-serif">
-  <div style="padding:16px">
+  <div style="padding:16px 32px">
     <article style="box-sizing:border-box;max-width:640px;margin:auto;padding:24px;
       padding:clamp(16px,4vw,32px);background:#FFFFFF;border:1px solid #D3D0CC;border-radius:16px">
       <p style="margin:0 0 16px;font-size:20px;font-weight:850;letter-spacing:-.07em"><span

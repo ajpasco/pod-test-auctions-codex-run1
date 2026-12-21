@@ -16,7 +16,10 @@ export default async function AdminInvitePage() {
             <AccountBar signedIn />
             <CatalogRetry accountOnly />
           </>
-        ) : <InviteForm />}
+        ) : (
+          <InviteForm adminInitials={account.display_name.trim().split(/\s+/).slice(0, 2)
+            .map((word) => Array.from(word)[0]).join("").toUpperCase()} />
+        )}
       </section>
     </main>
   );

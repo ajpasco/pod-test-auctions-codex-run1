@@ -4,18 +4,22 @@ import { SignOutButton } from "./SignOutButton";
 
 const verificationEnabled = featureMenu.some(({ href, enabled }) => href === "/verify" && enabled);
 
-export function AccountBar({ signedIn, catalogPage, showAdmin = false, canInvite = false, onInvite }: {
+export function AccountBar({ signedIn, catalogPage, adminInitials, canInvite = false, onInvite }: {
   signedIn: boolean;
   catalogPage?: number;
-  showAdmin?: boolean;
+  adminInitials?: string;
   canInvite?: boolean;
   onInvite?: () => void;
 }) {
+  const admin = adminInitials !== undefined;
   const links = (
     <>
-      <Link href="/browse" aria-current={catalogPage === 1 ? "page" : undefined}>Browse</Link>
-      {verificationEnabled && <Link href="/verify">Verify a bid</Link>}
-      {showAdmin && <Link href="/admin">Admin</Link>}
+      {admin ? <Link href="/admin">Admin</Link> : (
+        <>
+          <Link href="/browse" aria-current={catalogPage === 1 ? "page" : undefined}>Browse</Link>
+          {verificationEnabled && <Link href="/verify">Verify a bid</Link>}
+        </>
+      )}
       {canInvite && <Link href="/admin/invite" onNavigate={onInvite && ((event) => {
         event.preventDefault();
         onInvite();
@@ -26,7 +30,7 @@ export function AccountBar({ signedIn, catalogPage, showAdmin = false, canInvite
 
   return (
     <header className="bar">
-      <Link className="wordmark" href="/browse">Lotline</Link>
+      <Link className="wordmark" href={admin ? "/admin" : "/browse"}>Lotline</Link>
       {catalogPage === undefined ? (
         <>
           <nav aria-label="Marketplace">{links}</nav>
@@ -38,7 +42,9 @@ export function AccountBar({ signedIn, catalogPage, showAdmin = false, canInvite
       ) : (
         <div><nav aria-label="Catalog navigation">{links}</nav></div>
       )}
-      {signedIn && <SignOutButton />}
+      {admin ? (
+        <Link className="profile" href="/admin" aria-label="Account settings">{adminInitials}</Link>
+      ) : signedIn && <SignOutButton />}
     </header>
   );
 }
