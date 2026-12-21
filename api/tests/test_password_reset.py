@@ -1,6 +1,7 @@
 import asyncio
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from uuid import uuid4
@@ -604,3 +605,60 @@ def test_accepted_retry_waits_for_issuance_cooldown(db: Connection) -> None:
         issue_requests()
         assert len(queued(db, email)) == 2
         assert db.scalar(text("SELECT count(*) FROM password_reset_requests")) == 0
+
+
+def test_confirmation_times_out_while_account_locked_and_can_retry(
+    scratch_database: psycopg.Connection, db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.main import password_reset as reset_router
+
+    monkeypatch.setattr(reset_router, "CONFIRM_TIMEOUT", 0.25, raising=False)
+    form = invitation(db)
+    with TestClient(app) as client, ThreadPoolExecutor(max_workers=1) as executor:
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        assert (
+            client.post(REQUEST, json={"email": form["email"]}, headers=HEADERS).status_code == 204
+        )
+        issue_requests()
+        [message] = queued(db, form["email"])
+        token = link_token(message)
+        with scratch_database.transaction():
+            scratch_database.execute(
+                "SELECT id FROM users WHERE email = %s FOR UPDATE", (form["email"],)
+            )
+            pending = executor.submit(client.post, CONFIRM, json=reset_form(token), headers=HEADERS)
+            response = pending.result(timeout=3)
+            assert response.status_code == 503
+            assert response.json() == {"code": "database_unavailable", "field": None}
+            assert client.post(CHECK, json={"token": token}, headers=HEADERS).status_code == 204
+
+        monkeypatch.setattr(reset_router, "CONFIRM_TIMEOUT", 5)
+        assert client.post(CONFIRM, json=reset_form(token), headers=HEADERS).status_code == 204
+
+
+def test_failed_intake_keeps_client_credit_for_recovery(
+    scratch_database: psycopg.Connection, db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.main import password_reset as reset_router
+
+    monkeypatch.setattr(reset_router, "INTAKE_TIMEOUT", 0.2)
+    monkeypatch.setattr(reset_router, "monotonic", lambda: 0.0)
+    form = invitation(db)
+    with TestClient(app) as client:
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        scratch_database.execute(
+            "CREATE FUNCTION slow_reset_retry() RETURNS trigger LANGUAGE plpgsql AS "
+            "'BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END'"
+        )
+        scratch_database.execute(
+            "CREATE TRIGGER slow_reset_retry BEFORE INSERT ON password_reset_requests "
+            "FOR EACH ROW EXECUTE FUNCTION slow_reset_retry()"
+        )
+        payload = {"email": form["email"]}
+        for _ in range(reset_router.CLIENT_BURST):
+            assert client.post(REQUEST, json=payload, headers=HEADERS).status_code == 503
+
+        scratch_database.execute("DROP TRIGGER slow_reset_retry ON password_reset_requests")
+        assert client.post(REQUEST, json=payload, headers=HEADERS).status_code == 204
+        issue_requests()
+        assert len(queued(db, form["email"])) == 1
