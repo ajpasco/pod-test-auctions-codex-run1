@@ -1,6 +1,7 @@
-from sqlalchemy import func, literal, select
+from sqlalchemy import literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auctions.search import SORT_ORDER, CatalogSearch
 from app.db.domain import auctions, listing_photos, listings
 
 PAGE_SIZE = 24
@@ -8,7 +9,7 @@ FEATURED_SIZE = 3
 
 
 async def read_catalog(
-    session: AsyncSession, page: int
+    session: AsyncSession, page: int, search: CatalogSearch
 ) -> tuple[list[dict[str, object]], list[dict[str, object]], bool]:
     cover_photo = (
         select(listing_photos.c.public_key)
@@ -21,7 +22,7 @@ async def read_catalog(
         .limit(1)
         .scalar_subquery()
     )
-    live = (
+    matching = (
         select(
             auctions.c.id.label("auction_id"),
             listings.c.title,
@@ -29,36 +30,33 @@ async def read_catalog(
             auctions.c.status,
             auctions.c.current_price_cents.label("price_cents"),
             auctions.c.bid_count,
+            auctions.c.starts_at,
             auctions.c.effective_end_at,
             cover_photo.label("photo_url"),
         )
         .select_from(auctions.join(listings, auctions.c.listing_id == listings.c.id))
-        .where(
-            auctions.c.status == "live",
-            auctions.c.starts_at <= func.now(),
-            auctions.c.effective_end_at > func.now(),
-            listings.c.removed_at.is_(None),
-        )
+        .where(*search.conditions())
     )
     page_rows = (
-        live.add_columns(literal(False).label("featured"))
-        .order_by(auctions.c.effective_end_at, auctions.c.id)
+        matching.add_columns(literal(False).label("featured"))
+        .order_by(SORT_ORDER[search.sort], auctions.c.id)
         .offset((page - 1) * PAGE_SIZE)
         .limit(PAGE_SIZE + 1)
+    )
+    if page != 1 or not search.is_default():
+        rows = (await session.execute(page_rows)).mappings().all()
+        return [dict(row) for row in rows[:PAGE_SIZE]], [], len(rows) > PAGE_SIZE
+
+    featured_rows = (
+        matching.add_columns(literal(True).label("featured"))
+        .where(cover_photo.is_not(None))
+        .order_by(auctions.c.current_price_cents.desc(), auctions.c.id)
+        .limit(FEATURED_SIZE)
         .subquery()
     )
-    query = select(page_rows)
-    if page == 1:
-        featured_rows = (
-            live.add_columns(literal(True).label("featured"))
-            .where(cover_photo.is_not(None))
-            .order_by(auctions.c.current_price_cents.desc(), auctions.c.id)
-            .limit(FEATURED_SIZE)
-            .subquery()
-        )
-        # A single statement uses one MVCC snapshot for the grid and carousel.
-        statement = query.union_all(select(featured_rows)).subquery()
-        query = select(statement)
+    # A single statement uses one MVCC snapshot for the grid and carousel.
+    statement = select(page_rows.subquery()).union_all(select(featured_rows)).subquery()
+    query = select(statement)
     rows = (await session.execute(query)).mappings().all()
     items = sorted(
         (row for row in rows if not row["featured"]),

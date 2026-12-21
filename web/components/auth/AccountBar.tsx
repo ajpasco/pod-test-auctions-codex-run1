@@ -1,12 +1,14 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { featureMenu } from "../../lib/features";
 import { SignOutButton } from "./SignOutButton";
 
 const verificationEnabled = featureMenu.some(({ href, enabled }) => href === "/verify" && enabled);
 
-export function AccountBar({ signedIn, catalogPage, adminInitials, canInvite = false, onInvite }: {
+export function AccountBar({ signedIn, catalogPage, catalogTools, adminInitials, canInvite = false, onInvite }: {
   signedIn: boolean | null;
   catalogPage?: number;
+  catalogTools?: ReactNode;
   adminInitials?: string;
   canInvite?: boolean;
   onInvite?: () => void;
@@ -46,6 +48,7 @@ export function AccountBar({ signedIn, catalogPage, adminInitials, canInvite = f
       ) : (
         <div><nav aria-label="Catalog navigation">{links}</nav></div>
       )}
+      {catalogTools}
       {admin ? (
         <Link className="profile" href="/admin" aria-label="Account settings">{adminInitials}</Link>
       ) : signedIn && <SignOutButton />}

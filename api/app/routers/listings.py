@@ -18,6 +18,7 @@ class PublicLotCard(BaseModel):
     status: AuctionStatus
     price_cents: int
     bid_count: int
+    starts_at: datetime
     effective_end_at: datetime
     photo_url: str | None
 
