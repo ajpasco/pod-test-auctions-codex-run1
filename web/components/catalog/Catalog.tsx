@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react";
 import { browseListings, type CatalogQuery } from "../../lib/api";
 import { webSettings } from "../../lib/env";
 import { currentAccount } from "../../lib/session";
+import { SignOutButton } from "../auth/SignOutButton";
 import { CatalogClock } from "./CatalogClock";
 import { CatalogControls } from "./CatalogControls";
 import { CatalogRetry } from "./CatalogRetry";
@@ -30,6 +31,7 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
     loadPage(page, invalid ? { view: applied.view } : query),
     currentAccount().catch(() => "unavailable" as const),
   ]);
+  const viewer = account === "unavailable" ? null : account;
   const heading = filters.view === "ending_soon" ? views.ending_soon : `${views[filters.view]} auctions`;
   const featured = page === 1 && !invalid ? data?.featured ?? [] : [];
   const timedView = filters.view === "live" || filters.view === "ending_soon";
@@ -42,9 +44,10 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
           <CatalogControls
             key={catalogHref(filters, page)}
             account={{
-              signedIn: account !== null,
-              canInvite: account !== "unavailable" && account?.is_admin,
+              signedIn: account === "unavailable" ? null : viewer !== null,
+              canInvite: viewer?.is_admin,
               catalogPage: page,
+              catalogDisplayName: viewer?.display_name,
             }}
             filters={filters}
             applied={applied}
@@ -71,6 +74,7 @@ export async function Catalog({ page, filters = readFilters(() => ""), children 
             </>
           ) : <CatalogRetry />}
         </Clock>
+        {viewer && <footer className="actions"><SignOutButton /></footer>}
       </section>
       {children}
     </main>

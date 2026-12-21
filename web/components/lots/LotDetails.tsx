@@ -6,6 +6,7 @@ import { webSettings } from "../../lib/env";
 import { formatUsd } from "../../lib/format";
 import { currentAccount, isLotId, signInForLot } from "../../lib/session";
 import { AccountBar } from "../auth/AccountBar";
+import { SellFromAuction } from "../auth/ConfirmationAuctionLinks";
 import { CatalogClock, LotCountdown } from "../catalog/CatalogClock";
 import { LocalTime } from "../LocalTime";
 import { LotDialog } from "./LotDialog";
@@ -36,9 +37,29 @@ export async function LotDetails({ params, searchParams, overlay = false }: LotP
   ]);
   if (!lot && !overlay) notFound();
 
-  const header = <AccountBar signedIn={account === "failed" ? null : account !== null} />;
-  const content = lot === "failed" ? <LotRetry /> : lot === null ? <LotUnavailable overlay /> : (
-    <LotContent key={id} lot={lot} id={id} account={account} intent={intent} overlay={overlay} header={header} />
+  const live = Boolean(lot && lot !== "failed" && lot.status === "live" &&
+    Date.parse(lot.effective_end_at) > Date.parse(lot.observed_at));
+  const unconfirmed = live && account && account !== "failed" && !account.email_confirmed ? account : null;
+  const showConfirmation = !overlay && intent === "bid" && unconfirmed;
+  const confirmationTitle = "Confirm your email to bid";
+  const header = (
+    <AccountBar signedIn={account === "failed" ? null : account !== null}
+      confirmationDisplayName={showConfirmation ? showConfirmation.display_name : undefined}
+      sellLink={showConfirmation && <SellFromAuction lotId={id} bidIntent navigation />}
+    />
+  );
+  const content = lot === "failed" ? <LotRetry /> : lot === null ? <LotUnavailable overlay /> : showConfirmation ? (
+    <>
+      <h1>{confirmationTitle}</h1>
+      <p className="wrap-text">{lot.title} · {formatUsd(lot.price_cents)}</p>
+      <p className="note">Confirm your email before bidding or selling.</p>
+      <div className="actions">
+        <Link className="button primary" href="/confirm-email">View confirmation instructions</Link>
+        <SellFromAuction lotId={id} bidIntent />
+      </div>
+    </>
+  ) : (
+    <LotContent key={id} lot={lot} live={live} id={id} account={account} intent={intent} overlay={overlay} header={header} />
   );
   if (overlay) {
     return (
@@ -49,7 +70,7 @@ export async function LotDetails({ params, searchParams, overlay = false }: LotP
   }
   return (
     <main>
-      <section className={`page ${styles.direct}`} aria-label="Lot details">
+      <section className={`page ${styles.direct}`} aria-label={showConfirmation ? confirmationTitle : "Lot details"}>
         {header}
         <div className="panel">{content}</div>
       </section>
@@ -57,8 +78,9 @@ export async function LotDetails({ params, searchParams, overlay = false }: LotP
   );
 }
 
-function LotContent({ lot, account, intent, id, overlay, header }: {
+function LotContent({ lot, live, account, intent, id, overlay, header }: {
   lot: NonNullable<Awaited<ReturnType<typeof readPublicLot>>>;
+  live: boolean;
   account: Awaited<ReturnType<typeof currentAccount>> | "failed";
   intent: string | string[] | undefined;
   id: string;
@@ -66,7 +88,6 @@ function LotContent({ lot, account, intent, id, overlay, header }: {
   header: ReactNode;
 }) {
   const status = lot.status;
-  const live = status === "live" && Date.parse(lot.effective_end_at) > Date.parse(lot.observed_at);
   const priceLabel = status === "sold" ? "Sold for"
     : status === "cancelled" ? "Price at cancellation"
     : status === "unsold" ? "Starting price"
@@ -109,10 +130,23 @@ function LotContent({ lot, account, intent, id, overlay, header }: {
           </div>
         )}
         {account === "failed" && <LotRetry account />}
-        {live && account && account !== "failed" && intent === "bid" && (
-          <p className="note" role="status">
-            {account.email_confirmed ? "You signed in to bid on this lot." : "Confirm your email before bidding or selling"}
-          </p>
+        {live && account && account !== "failed" && !account.email_confirmed && (
+          <>
+            {!overlay && <p className="note">Confirm your email before bidding or selling.</p>}
+            <div className="actions">
+              {/* Open the standalone gate from either the direct lot or Browse's dialog. */}
+              <a className="button primary" href={`/lots/${id}?intent=bid`}>Bid on this lot</a>
+              {!overlay && (
+                <>
+                  <Link className="button" href="/confirm-email">View confirmation instructions</Link>
+                  <SellFromAuction lotId={id} />
+                </>
+              )}
+            </div>
+          </>
+        )}
+        {live && account && account !== "failed" && account.email_confirmed && intent === "bid" && (
+          <p className="note" role="status">You signed in to bid on this lot.</p>
         )}
       </div>
       <div className="lot-description">

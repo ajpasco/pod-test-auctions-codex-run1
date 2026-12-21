@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
 from typing import cast
@@ -25,7 +25,7 @@ def fingerprint(value: str) -> str:
     return sha256(value.encode()).hexdigest()
 
 
-_account_details = (
+account_details = (
     users.c.id,
     users.c.email,
     users.c.display_name,
@@ -37,7 +37,7 @@ _account_details = (
 
 async def active_account(db: AsyncSession, token: str) -> RowMapping | None:
     result = await db.execute(
-        select(*_account_details)
+        select(*account_details)
         .select_from(sessions.join(users, sessions.c.user_id == users.c.id))
         .where(
             sessions.c.token_hash == fingerprint(token),
@@ -87,7 +87,7 @@ async def sign_in(
         raise ApiError(429, "sign_in_paused")
 
     result = await db.execute(
-        select(*_account_details, users.c.password_hash)
+        select(*account_details, users.c.password_hash)
         .where(func.lower(users.c.email) == email)
         .with_for_update()
     )
@@ -111,16 +111,22 @@ async def sign_in(
             raise ApiError(429, "sign_in_paused")
         raise ApiError(401, "invalid_credentials")
 
+    token = await create_marketplace_session(db, account["id"], previous)
+    await db.commit()
+    return account, token
+
+
+async def create_marketplace_session(db: AsyncSession, user_id: int, previous: str | None) -> str:
     if previous is not None:
         await revoke(db, previous)
     token = token_urlsafe(32)
+    now = cast(datetime, await db.scalar(select(func.clock_timestamp()))).astimezone(UTC)
     await db.execute(
         sessions.insert().values(
             token_hash=fingerprint(token),
-            user_id=account["id"],
+            user_id=user_id,
             created_at=now,
             expires_at=now + SESSION_LIFETIME,
         )
     )
-    await db.commit()
-    return account, token
+    return token

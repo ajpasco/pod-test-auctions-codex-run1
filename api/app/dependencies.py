@@ -1,13 +1,14 @@
-import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, cast
 
+from anyio import CapacityLimiter
 from fastapi import Cookie, Depends, Request
 from sqlalchemy import RowMapping, func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.accounts.sessions import active_account
+from app.accounts.tokens import OPAQUE_TOKEN
 from app.baseline import fingerprint
 from app.db.models import BaselineSession
 from app.errors import ApiError
@@ -22,9 +23,13 @@ def settings_for(request: Request) -> Settings:
 
 @asynccontextmanager
 async def database_session(request: Request) -> AsyncIterator[AsyncSession]:
-    engine = cast(AsyncEngine, request.app.state.engine)
+    engine = cast(AsyncEngine, request.state.engine)
     async with AsyncSession(engine) as session:
         yield session
+
+
+def sign_in_slots(request: Request) -> CapacityLimiter:
+    return cast(CapacityLimiter, request.state.sign_in_slots)
 
 
 async def session_for(request: Request) -> AsyncIterator[AsyncSession]:
@@ -56,7 +61,6 @@ RuntimeSettings = Annotated[Settings, Depends(settings_for)]
 
 
 MARKETPLACE_SESSION_COOKIE = "__Host-lotline_session"
-OPAQUE_TOKEN = re.compile(r"[a-zA-Z0-9_-]{43}")
 
 
 def session_token(request: Request) -> str | None:
@@ -83,3 +87,12 @@ async def require_admin(account: CurrentAccount) -> RowMapping:
 
 
 AdminAccount = Annotated[RowMapping, Depends(require_admin)]
+
+
+async def require_confirmed_account(account: CurrentAccount) -> RowMapping:
+    if not account["email_confirmed"]:
+        raise ApiError(403, "email_confirmation_required")
+    return account
+
+
+ConfirmedAccount = Annotated[RowMapping, Depends(require_confirmed_account)]

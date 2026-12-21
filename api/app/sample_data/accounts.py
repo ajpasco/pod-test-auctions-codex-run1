@@ -7,6 +7,9 @@ from app.db.domain import auth_tokens, invites, rate_limits, sessions, users
 from app.sample_data import preferences
 from app.sample_data.common import ADMIN, BUYER, CLOSED_AT, DEMO, SELLER, database_time, put
 
+SAMPLE_EMAIL = "demo-invite@lotline.invalid"
+SAMPLE_INVITE = "lotline-sample-invite"
+
 # Argon2id hash of the documented, public local sample password.
 DEMO_ARGON2_DIGEST = (
     "$argon2id$v=19$m=65536,t=3,p=4$Gs0Re1d6HEnPCD+p0xlO/A"
@@ -41,8 +44,8 @@ def seed(db: Connection) -> None:
         invites,
         id=DEMO,
         issuer_id=ADMIN,
-        email="demo-invite@lotline.invalid",
-        token_hash=digest("lotline-sample-invite"),
+        email=SAMPLE_EMAIL,
+        token_hash=digest(SAMPLE_INVITE),
         expires_at=now + timedelta(days=7),
     )
     put(
