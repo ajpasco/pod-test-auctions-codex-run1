@@ -65,8 +65,27 @@ test("seller retains a draft and ordered approved photos after a rejected file",
   await expect(page.getByLabel("Title")).toHaveValue("Sample camera with finder");
   await page.reload();
   await expect(page.getByLabel("Title")).toHaveValue("Sample camera with finder");
+  await expect(page.getByLabel("Description")).toHaveValue("A working camera with a waist-level finder.");
+  await expect(page.getByLabel("Category")).toHaveValue("Cameras");
+  await expect(page.getByLabel("Starting price (USD)")).toHaveValue("275.00");
+  await expect(page.getByLabel("Duration")).toHaveValue("3");
+  await expect(page.getByLabel("Start", { exact: true })).toHaveValue("now");
   expect(await page.locator('img[alt^="Photo "]').evaluateAll((images) =>
     images.map((image) => image.getAttribute("src")))).toEqual(before);
+
+  await page.getByLabel("Start", { exact: true }).selectOption("scheduled");
+  const scheduled = await page.evaluate(() => {
+    const date = new Date();
+    date.setDate(date.getDate() + 1);
+    date.setHours(12, 0, 0, 0);
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  });
+  await local.fill(scheduled);
+  await preview.click();
+  await expect(page.getByRole("heading", { name: "Preview listing" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Start", { exact: true })).toHaveValue("scheduled");
+  await expect(local).toHaveValue(scheduled);
 
   const draftUrl = "/api/seller/draft";
   const saved: components["schemas"]["DraftSnapshot"] = await (await page.request.get(draftUrl)).json();
@@ -74,10 +93,17 @@ test("seller retains a draft and ordered approved photos after a rejected file",
   if (!saved.details) throw new Error("Expected a saved draft");
   const [firstId, secondId] = saved.details.photo_ids;
   const removals: [string, string[]][] = [[firstId, [secondId]], [secondId, []]];
+  const remove = page.getByRole("button", { name: "Remove photo 1" });
+  await remove.click();
+  await expect(page.getByText("Permanently remove photo 1?")).toBeVisible();
+  await page.getByRole("button", { name: "Keep photo" }).click();
+  expect(await (await page.request.get(draftUrl)).json()).toEqual(saved);
+  await expect(remove).toBeFocused();
   for (const [removed, remaining] of removals) {
     const deletion = page.waitForResponse((response) =>
       response.request().method() === "DELETE" && response.url().includes(removed));
-    await page.getByRole("button", { name: "Remove photo 1" }).click();
+    await remove.click();
+    await page.getByRole("button", { name: "Confirm removal" }).click();
     expect((await deletion).status()).toBe(204);
     const snapshot = await page.request.get(draftUrl);
     expect(snapshot.ok()).toBe(true);
@@ -122,4 +148,22 @@ test("seller can retry one failed thumbnail without losing the other photo", asy
   }));
   expect(dimensions.width).toBeGreaterThan(1);
   expect(dimensions.width).toBe(dimensions.frame);
+});
+
+test("a restored seller form hides the previous session draft and rechecks access", async ({ page, context }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-admin@lotline.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse/);
+  await page.goto("/sell");
+  const title = page.getByLabel("Title");
+  await title.fill("Private unsaved listing title");
+  // Chromium's Playwright defaults disable the actual back-forward cache.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  await expect(title).toBeHidden();
+  await context.clearCookies();
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await expect(page.getByRole("heading", { name: "Sign in to sell" })).toBeVisible();
+  await expect(title).toHaveCount(0);
 });
