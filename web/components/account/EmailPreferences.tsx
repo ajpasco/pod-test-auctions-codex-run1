@@ -102,7 +102,7 @@ export function EmailPreferences({ account, initials, initial, expectedAccount }
           </button>
         </div>
       </form>
-      <div className={styles.signOut}><SignOutButton /></div>
+      <div className="actions"><SignOutButton /></div>
     </div>
   );
 }

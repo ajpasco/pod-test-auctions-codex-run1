@@ -3,8 +3,11 @@ import { EmailPreferences } from "../../../components/account/EmailPreferences";
 import { SignOutButton } from "../../../components/auth/SignOutButton";
 import { ApiRequestError, readAccount, readEmailSettings, retryMessage } from "../../../lib/api";
 import { webSettings } from "../../../lib/env";
+import { featureMenu } from "../../../lib/features";
 import { currentSession } from "../../../lib/session";
 import { SettingsDocument } from "./SettingsDocument";
+
+const settingsNavigation = ["/browse", "/my-bids", "/watchlist", "/verify", "/my-listings", "/sell", "/settings"];
 
 async function loadSettings(session: string) {
   const { apiUrl } = webSettings();
@@ -30,7 +33,16 @@ export default async function SettingsPage() {
   const initials = settings?.account.display_name.trim().split(/\s+/u).slice(0, 2)
     .map((part) => Array.from(part)[0]).join("").toLocaleUpperCase();
   // Document navigation keeps the history entry out of the client router cache.
-  const links = <a href="/browse">Browse</a>;
+  const links = settingsNavigation.map((path) => {
+    const feature = featureMenu.find(({ href }) => href === path);
+    if (!feature) return null;
+    const label = path === "/verify" ? "Verify a bid" : feature.label;
+    return feature.enabled ? (
+      <a key={path} href={path} aria-current={path === "/settings" ? "page" : undefined}>{label}</a>
+    ) : (
+      <a key={path} role="link" aria-disabled="true">{label}</a>
+    );
+  });
   return (
     <SettingsDocument>
       <section className="page" aria-label="Account settings">

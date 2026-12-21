@@ -2,12 +2,12 @@
   display: none;
 }
 
-.identity {
-  overflow-wrap: anywhere;
+.document nav a[aria-disabled="true"] {
+  color: var(--muted);
 }
 
-.signOut {
-  margin-top: 16px;
+.identity {
+  overflow-wrap: anywhere;
 }
 
 .formHeading {
