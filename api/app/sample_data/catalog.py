@@ -29,6 +29,9 @@ COLLECTION = (
     ("Technics turntable", "Audio", "technics", 77_500),
 )
 
+# Each pair gives an edition's remaining minutes and original duration in days.
+COLLECTION_TIMING = ((480, 1), (480, 1), (4 * 24 * 60, 5), (4 * 24 * 60, 5))
+
 # Local sample fixtures share the public demo key used by the older auction seeds.
 SAMPLE_SEALER = AESGCM(sha256(b"Lotline public development fixture").digest())
 
@@ -122,16 +125,17 @@ def seed_bid_history(
 
 def seed(db: Connection) -> None:
     now = database_time(db)
+    lots = [(*lot, 1) for lot in LOTS]
     collection = [
-        (f"{title} · Lot {edition}", category, photo, price, 0, 480)
-        for edition in range(1, 5)
+        (f"{title} · Lot {edition}", category, photo, price, 0, minutes, duration_days)
+        for edition, (minutes, duration_days) in enumerate(COLLECTION_TIMING, start=1)
         for title, category, photo, price in COLLECTION
     ]
-    for lot_id, (title, category, photo, price, count, minutes) in enumerate(
-        (*LOTS, *collection), start=1_000_100
+    for lot_id, (title, category, photo, price, count, minutes, duration_days) in enumerate(
+        (*lots, *collection), start=1_000_100
     ):
         end = now + timedelta(minutes=minutes)
-        start = end - timedelta(days=1)
+        start = end - timedelta(days=duration_days)
         starting_price = min(price, 1_000_000)
         put(
             db,
@@ -142,7 +146,7 @@ def seed(db: Connection) -> None:
             description=f"{title} from the sample live catalog.",
             category=category,
             starting_price_cents=starting_price,
-            duration_days=1,
+            duration_days=duration_days,
             created_at=start,
         )
         put(

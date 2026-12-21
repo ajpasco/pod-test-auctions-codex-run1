@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import { browseListings } from "../../lib/api";
 import { webSettings } from "../../lib/env";
+import { currentAccount } from "../../lib/session";
+import { AccountBar } from "../auth/AccountBar";
 import { CatalogClock } from "./CatalogClock";
 import { CatalogRetry } from "./CatalogRetry";
 import { FeaturedLots } from "./FeaturedLots";
@@ -20,25 +22,23 @@ async function loadPage(page: number) {
 }
 
 export async function Catalog({ page, children }: { page: number; children?: ReactNode }) {
-  const data = await loadPage(page);
+  const [data, account] = await Promise.all([
+    loadPage(page),
+    currentAccount().catch(() => "unavailable" as const),
+  ]);
   const featured = page === 1 ? data?.featured ?? [] : [];
   const Clock = data?.items.length || featured.length ? CatalogClock : Fragment;
   return (
     <main>
-      <section className="page catalog-page" aria-label="Browse">
-        <header className="bar">
-          <Link className="wordmark" href="/browse">Lotline</Link>
-          <div>
-            <nav aria-label="Catalog navigation">
-              <Link href="/browse" aria-current={page === 1 ? "page" : undefined}>Browse</Link>
-            </nav>
-          </div>
-        </header>
+      <section className={data ? "page catalog-page" : "page"} aria-label="Browse">
+        <AccountBar signedIn={account !== null} catalogPage={data ? page : undefined} />
+        <h1 className="sr-only">Browse</h1>
+        {data && account === "unavailable" && <CatalogRetry accountOnly />}
         {data ? (
           <Clock>
             {featured.length > 0 && <FeaturedLots lots={featured} />}
             <div className="catalog-heading">
-              <h1>{page > 1 ? `Live auctions · Page ${page}` : "Live auctions"}</h1>
+              <h2>{page > 1 ? `Live auctions · Page ${page}` : "Live auctions"}</h2>
               <span className="muted">Ending soonest</span>
             </div>
             {data.items.length === 0 ? (
