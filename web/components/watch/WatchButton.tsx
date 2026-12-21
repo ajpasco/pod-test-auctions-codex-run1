@@ -12,6 +12,7 @@ type WatchState = {
   watching: boolean;
   pending: boolean;
   snapshots: Set<string>;
+  operation?: string;
   needsRead?: boolean;
   failedBy?: string;
 };
@@ -247,11 +248,17 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
     if (active?.pending) active.snapshots.add(snapshot);
   }, [key, snapshot, pending]);
 
-  async function toggle(readOnly = false) {
-    if (verifiedAccount !== accountId || watchRefreshPending || states.get(key)?.pending) return;
+  async function toggle(action: "write" | "replay" | "read" = "write") {
+    const previous = states.get(key);
+    const replay = action === "replay";
+    if (verifiedAccount !== accountId) return;
+    if (replay ? !previous?.operation || !previous.failedBy : previous?.pending || watchRefreshPending) return;
     const sessionRevision = browserSessionRevision();
     const revision = watchRevision;
-    let writing: WatchState = { watching, pending: true, snapshots: new Set([snapshot]) };
+    const operation = action === "read" ? undefined : previous?.operation ?? crypto.randomUUID();
+    const snapshots = new Set(replay ? previous?.snapshots : undefined);
+    snapshots.add(snapshot);
+    let writing: WatchState = { watching, pending: true, snapshots, operation };
     const isCurrentSession = () => {
       if (states.get(key) !== writing) return false;
       if (sessionRevision === browserSessionRevision()) return true;
@@ -262,18 +269,51 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
     setAttempts((previous) => previous.includes(key) ? previous : [...previous, key]);
     let saved: boolean | undefined;
     let failedBy: string | undefined;
-    if (!readOnly) {
+    let reconcile = replay;
+    function verifyChangedSession(error: unknown) {
+      if (!(error instanceof ApiRequestError) || (error.status !== 401 && error.code !== "watch_account_changed")) {
+        return false;
+      }
+      states.clear();
+      invalidateViewer();
+      verifyViewer();
+      router.refresh();
+      return true;
+    }
+    if (operation) {
       const deadline = setTimeout(() => {
         if (!isCurrentSession()) return;
         writing = { ...writing, failedBy: view };
         publish(key, writing);
       }, feedbackDeadlineMs);
+      const submit = async () => {
+        const confirmation = await setAuctionWatch(id, accountId, !watching, operation,
+          AbortSignal.timeout(replay ? feedbackDeadlineMs : 2 * feedbackDeadlineMs));
+        saved = confirmation.watching;
+      };
       try {
-        const confirmed = await setAuctionWatch(id, accountId, !watching);
-        saved = confirmed.watching;
-      } catch {
-        // A lost response can follow a committed write.
+        await submit();
+      } catch (error) {
+        if (!isCurrentSession() || verifyChangedSession(error)) return;
         failedBy = view;
+        // These responses reject the first attempt before the mutation starts.
+        const rejected = !replay && error instanceof ApiRequestError &&
+          ["database_unavailable", "origin_refused", "invalid_input", "not_found"].includes(error.code);
+        if (!rejected) {
+          reconcile = true;
+          if (!replay && !writing.failedBy) {
+            try {
+              await submit();
+            } catch (retryError) {
+              if (!isCurrentSession() || verifyChangedSession(retryError)) return;
+            }
+          }
+          if (!isCurrentSession()) return;
+          if (saved === undefined) {
+            publish(key, { ...writing, failedBy });
+            return;
+          }
+        }
       } finally {
         clearTimeout(deadline);
       }
@@ -282,9 +322,9 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
         writing = { ...writing, failedBy };
         publish(key, writing);
       }
-      watchChannel?.postMessage(null);
+      if (saved !== undefined) watchChannel?.postMessage(null);
     }
-    if (saved === undefined || revision !== watchRevision) {
+    if (saved === undefined || reconcile || revision !== watchRevision) {
       // A concurrent change can supersede the write response. Keep the heart
       // disabled until a read that spans no further invalidation has finished.
       const deadline = AbortSignal.timeout(feedbackDeadlineMs);
@@ -298,13 +338,7 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
         } while (readRevision !== watchRevision);
       } catch (error) {
         if (!isCurrentSession()) return;
-        if (error instanceof ApiRequestError && (error.status === 401 || error.status === 409)) {
-          states.clear();
-          invalidateViewer();
-          verifyViewer();
-          router.refresh();
-          return;
-        }
+        if (verifyChangedSession(error)) return;
         saved = undefined;
         failedBy = view;
       }
@@ -322,11 +356,13 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
       <Heart />
     </button>
   );
-  const feedback = viewer === accountId && (error || state?.needsRead) && (
+  const retryWrite = Boolean(state?.operation && state.failedBy);
+  const feedback = viewer === accountId && (error || state?.needsRead || retryWrite) && (
     <>
       {error && <p className="note warn" role="alert">{retryMessage}</p>}
-      {state?.needsRead && (
-        <button type="button" className="button" disabled={busy} onClick={() => void toggle(true)}>Retry watch status</button>
+      {(retryWrite || state?.needsRead) && (
+        <button type="button" className="button" disabled={!retryWrite && busy}
+          onClick={() => void toggle(retryWrite ? "replay" : "read")}>Retry watch status</button>
       )}
     </>
   );

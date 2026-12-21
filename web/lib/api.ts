@@ -106,6 +106,7 @@ export async function forwardSample(request: Request, segments: string[], origin
 
 const csrfHeader = "x-csrf-protection";
 const watchAccountHeader = "x-watch-account";
+const watchOperationHeader = "x-watch-operation";
 const watchlistPath = "account/watchlist";
 const watchPath = /^account\/watchlist\/[0-9]+$/;
 const settingsAccountHeader = "x-settings-account";
@@ -289,12 +290,11 @@ export async function readBrowserWatchlist(accountId: number, signal: AbortSigna
   return result.json() as Promise<PublicLotPage>;
 }
 
-export async function setAuctionWatch(id: number, accountId: number, watching: boolean) {
-  // The watch control handles the UI deadline while this request waits for the write outcome.
+export async function setAuctionWatch(id: number, accountId: number, watching: boolean, operation: string, signal: AbortSignal) {
   const result = await request(`/api/${watchlistPath}/${id}`, {
     method: watching ? "PUT" : "DELETE",
-    headers: { [csrfHeader]: "1", [watchAccountHeader]: String(accountId) },
-  }, null);
+    headers: { [csrfHeader]: "1", [watchAccountHeader]: String(accountId), [watchOperationHeader]: operation },
+  }, signal);
   return result.json() as Promise<components["schemas"]["PrivateWatch"]>;
 }
 
@@ -344,14 +344,17 @@ export async function forwardSession(
     if (!expectedAccount) return Response.json({ code: "invalid_input" }, { status: 422 });
     headers.set(watchAccountHeader, expectedAccount);
   }
+  if (watchPath.test(path)) {
+    const operation = request.headers.get(watchOperationHeader);
+    if (operation) headers.set(watchOperationHeader, operation);
+  }
   const url = new URL(path, apiOrigin);
   if (path === "account/settings" || watchPath.test(path)) url.search = request.nextUrl.search;
   const response = await proxyResponse(url, {
     method: request.method,
     body: hasJsonBody ? await request.text() : undefined,
     headers,
-    // Keep forwarding the database outcome after the browser's feedback deadline.
-    signal: watchPath.test(path) ? null : undefined,
+    signal: watchPath.test(path) ? AbortSignal.timeout(20_000) : undefined,
   }, path === "account/settings" && request.method === "GET" ? [settingsAccountHeader] : []);
   const setCookie = response.headers.get("set-cookie");
   if (cookieName !== sessionCookieName && setCookie?.startsWith(`${sessionCookieName}=`)) {

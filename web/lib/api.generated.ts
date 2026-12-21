@@ -1959,6 +1959,7 @@ export interface operations {
             query?: never;
             header: {
                 "X-Watch-Account": string;
+                "X-Watch-Operation"?: string | null;
             };
             path: {
                 auction_id: number;
@@ -2037,6 +2038,7 @@ export interface operations {
             query?: never;
             header: {
                 "X-Watch-Account": string;
+                "X-Watch-Operation"?: string | null;
             };
             path: {
                 auction_id: number;

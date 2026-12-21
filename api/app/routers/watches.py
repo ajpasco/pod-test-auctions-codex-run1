@@ -1,4 +1,5 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel
@@ -6,7 +7,7 @@ from sqlalchemy import RowMapping
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
-from app.auctions.watches import set_watch, watched_lots
+from app.auctions.watches import WatchOperationConflict, set_watch, watched_lots
 from app.dependencies import Database, RuntimeSettings, require_account
 from app.errors import ApiError, Problem
 from app.routers.listings import PublicLotCard, PublicLotPage
@@ -22,6 +23,7 @@ write_responses: dict[int | str, dict[str, type[Problem]]] = {
     409: {"model": Problem},
 }
 WatchAccount = Annotated[str, Header(alias="X-Watch-Account")]
+WatchOperation = Annotated[UUID | None, Header(alias="X-Watch-Operation")]
 
 
 async def require_watch_viewer(request: Request, db: Database) -> RowMapping:
@@ -67,6 +69,7 @@ async def update_watch(
     db: Database,
     settings: RuntimeSettings,
     expected_account: WatchAccount,
+    operation_id: UUID | None,
 ) -> PrivateWatch:
     check_csrf(request, settings)
     if request.query_params:
@@ -74,9 +77,13 @@ async def update_watch(
     if expected_account != str(account.id):
         raise ApiError(409, "watch_account_changed")
     try:
-        found = await set_watch(db, account.id, auction_id, watching)
+        found = await set_watch(db, account.id, auction_id, watching, operation_id)
+    except WatchOperationConflict:
+        raise ApiError(409, "watch_operation_conflict") from None
     except OperationalError, PoolTimeout:
-        raise ApiError(503, "database_unavailable") from None
+        raise ApiError(
+            503, "watch_outcome_unknown" if operation_id else "database_unavailable"
+        ) from None
     if not found:
         raise ApiError(404, "not_found")
     return PrivateWatch(auction_id=auction_id, watching=watching)
@@ -92,8 +99,11 @@ async def watch(
     db: Database,
     settings: RuntimeSettings,
     expected_account: WatchAccount,
+    operation_id: WatchOperation = None,
 ) -> PrivateWatch:
-    return await update_watch(auction_id, True, request, account, db, settings, expected_account)
+    return await update_watch(
+        auction_id, True, request, account, db, settings, expected_account, operation_id
+    )
 
 
 @router.delete(
@@ -106,5 +116,8 @@ async def unwatch(
     db: Database,
     settings: RuntimeSettings,
     expected_account: WatchAccount,
+    operation_id: WatchOperation = None,
 ) -> PrivateWatch:
-    return await update_watch(auction_id, False, request, account, db, settings, expected_account)
+    return await update_watch(
+        auction_id, False, request, account, db, settings, expected_account, operation_id
+    )
