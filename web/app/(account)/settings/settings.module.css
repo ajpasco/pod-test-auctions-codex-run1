@@ -2,10 +2,6 @@
   display: none;
 }
 
-.document nav a[aria-disabled="true"] {
-  color: var(--muted);
-}
-
 .identity {
   overflow-wrap: anywhere;
 }

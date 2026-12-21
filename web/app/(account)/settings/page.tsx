@@ -6,6 +6,7 @@ import { webSettings } from "../../../lib/env";
 import { featureMenu } from "../../../lib/features";
 import { currentSession } from "../../../lib/session";
 import { SettingsDocument } from "./SettingsDocument";
+import { SettingsHeader } from "./SettingsHeader";
 
 const settingsNavigation = ["/browse", "/my-bids", "/watchlist", "/verify", "/my-listings", "/sell", "/settings"];
 
@@ -35,26 +36,15 @@ export default async function SettingsPage() {
   // Document navigation keeps the history entry out of the client router cache.
   const links = settingsNavigation.map((path) => {
     const feature = featureMenu.find(({ href }) => href === path);
-    if (!feature) return null;
+    if (!feature?.enabled) return null;
     const label = path === "/verify" ? "Verify a bid" : feature.label;
-    return feature.enabled ? (
+    return (
       <a key={path} href={path} aria-current={path === "/settings" ? "page" : undefined}>{label}</a>
-    ) : (
-      <a key={path} role="link" aria-disabled="true">{label}</a>
     );
   });
   return (
     <SettingsDocument>
       <section className="page" aria-label="Account settings">
-        <header className="bar">
-          <a className="wordmark" href="/browse">Lotline</a>
-          <nav aria-label="Marketplace">{links}</nav>
-          <details>
-            <summary>Menu</summary>
-            <nav aria-label="Mobile marketplace">{links}</nav>
-          </details>
-          {initials && <a className="profile" href="/settings" aria-label="Account settings" aria-current="page">{initials}</a>}
-        </header>
         {settings ? (
           <EmailPreferences
             key={settings.preferences.expectedAccount}
@@ -62,16 +52,20 @@ export default async function SettingsPage() {
             initials={initials ?? ""}
             initial={settings.preferences.choices}
             expectedAccount={settings.preferences.expectedAccount}
+            links={links}
           />
         ) : (
-          <div className="panel">
-            <h1>Account settings</h1>
-            <p className="note warn" role="alert">{retryMessage}</p>
-            <div className="actions">
-              <a className="button primary" href="/settings">Retry settings</a>
-              <SignOutButton />
+          <>
+            <SettingsHeader links={links} />
+            <div className="panel">
+              <h1>Account settings</h1>
+              <p className="note warn" role="alert">{retryMessage}</p>
+              <div className="actions">
+                <a className="button primary" href="/settings">Retry settings</a>
+                <SignOutButton />
+              </div>
             </div>
-          </div>
+          </>
         )}
       </section>
     </SettingsDocument>
