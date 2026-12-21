@@ -17,6 +17,7 @@ type WatchState = {
 };
 type Viewer = number | null | "failed" | "retrying" | undefined;
 
+const feedbackDeadlineMs = 10_000;
 const states = new Map<string, WatchState>();
 const listeners = new Set<() => void>();
 let verifiedAccount: Viewer;
@@ -31,6 +32,8 @@ let verification: AbortController | undefined;
 let watchChannel: BroadcastChannel | undefined;
 let watchRevision = 0;
 let watchRefreshPending = false;
+let watchRefreshExpired = false;
+let watchRefreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -86,6 +89,8 @@ export function WatchSync({ accountId }: { accountId: number }) {
   const id = useId();
   const [refreshing, startTransition] = useTransition();
   const viewer = useSyncExternalStore(subscribe, () => verifiedAccount, serverSnapshot);
+  const refreshExpired = useSyncExternalStore(subscribe, () => watchRefreshExpired && refreshOwner === id, serverSnapshot);
+  const writing = useSyncExternalStore(subscribe, () => [...states.values()].some((state) => state.pending), serverSnapshot);
   useEffect(() => {
     if ((typeof viewer === "number" || viewer === null) && viewer !== accountId) router.refresh();
   }, [accountId, router, viewer]);
@@ -93,6 +98,8 @@ export function WatchSync({ accountId }: { accountId: number }) {
     if (!refreshing && refreshOwner === id) {
       refreshOwner = undefined;
       watchRefreshPending = false;
+      watchRefreshExpired = false;
+      clearTimeout(watchRefreshTimer);
       listeners.forEach((listener) => listener());
     }
   }, [id, refreshing]);
@@ -114,6 +121,17 @@ export function WatchSync({ accountId }: { accountId: number }) {
     };
   }, [id, router, startTransition]);
 
+  if (viewer === accountId && refreshExpired) {
+    return (
+      <div className="panel">
+        <p className="note warn" role="alert">{retryMessage}</p>
+        <div className="actions">
+          <button type="button" className="primary" disabled={writing}
+            onClick={() => window.location.reload()}>Retry watch refresh</button>
+        </div>
+      </div>
+    );
+  }
   if (viewer !== "failed" && viewer !== "retrying") return null;
   return (
     <div className="panel" aria-busy={viewer === "retrying"}>
@@ -157,6 +175,12 @@ function startWatchSync(refresh: () => void) {
     watchChannel = new BroadcastChannel("lotline:watch-change");
     watchChannel.onmessage = () => {
       watchRevision += 1;
+      if (!watchRefreshPending) {
+        watchRefreshTimer = setTimeout(() => {
+          watchRefreshExpired = true;
+          listeners.forEach((listener) => listener());
+        }, feedbackDeadlineMs);
+      }
       watchRefreshPending = true;
       refreshAfterWatchChange();
     };
@@ -239,12 +263,19 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
     let saved: boolean | undefined;
     let failedBy: string | undefined;
     if (!readOnly) {
+      const deadline = setTimeout(() => {
+        if (!isCurrentSession()) return;
+        writing = { ...writing, failedBy: view };
+        publish(key, writing);
+      }, feedbackDeadlineMs);
       try {
         const confirmed = await setAuctionWatch(id, accountId, !watching);
         saved = confirmed.watching;
       } catch {
         // A lost response can follow a committed write.
         failedBy = view;
+      } finally {
+        clearTimeout(deadline);
       }
       if (!isCurrentSession()) return;
       if (failedBy) {
@@ -256,7 +287,7 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
     if (saved === undefined || revision !== watchRevision) {
       // A concurrent change can supersede the write response. Keep the heart
       // disabled until a read that spans no further invalidation has finished.
-      const deadline = AbortSignal.timeout(10_000);
+      const deadline = AbortSignal.timeout(feedbackDeadlineMs);
       try {
         let readRevision: number;
         do {

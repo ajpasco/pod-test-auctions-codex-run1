@@ -28,11 +28,11 @@ export class ApiRequestError extends Error {
   }
 }
 
-async function request(path: string | URL, options: RequestInit = {}, signal?: AbortSignal) {
+async function request(path: string | URL, options: RequestInit = {}, signal: AbortSignal | null = AbortSignal.timeout(10_000)) {
   const result = await fetch(path, {
     ...options,
     cache: "no-store",
-    signal: signal ?? AbortSignal.timeout(10_000),
+    signal,
   });
   if (!result.ok) {
     const body: Partial<RegistrationProblems> = await result.json().catch(() => ({}));
@@ -290,10 +290,11 @@ export async function readBrowserWatchlist(accountId: number, signal: AbortSigna
 }
 
 export async function setAuctionWatch(id: number, accountId: number, watching: boolean) {
+  // The watch control handles the UI deadline while this request waits for the write outcome.
   const result = await request(`/api/${watchlistPath}/${id}`, {
     method: watching ? "PUT" : "DELETE",
     headers: { [csrfHeader]: "1", [watchAccountHeader]: String(accountId) },
-  });
+  }, null);
   return result.json() as Promise<components["schemas"]["PrivateWatch"]>;
 }
 
@@ -349,6 +350,8 @@ export async function forwardSession(
     method: request.method,
     body: hasJsonBody ? await request.text() : undefined,
     headers,
+    // Keep forwarding the database outcome after the browser's feedback deadline.
+    signal: watchPath.test(path) ? null : undefined,
   }, path === "account/settings" && request.method === "GET" ? [settingsAccountHeader] : []);
   const setCookie = response.headers.get("set-cookie");
   if (cookieName !== sessionCookieName && setCookie?.startsWith(`${sessionCookieName}=`)) {
@@ -362,7 +365,7 @@ async function proxyResponse(url: URL, options: RequestInit, additionalHeaders: 
     ...options,
     redirect: "error",
     cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
+    signal: options.signal === undefined ? AbortSignal.timeout(10_000) : options.signal,
   });
   const responseHeaders = new Headers({ "Cache-Control": "no-store" });
   for (const name of ["content-type", "x-request-id", "set-cookie", ...additionalHeaders]) {
