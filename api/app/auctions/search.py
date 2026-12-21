@@ -1,8 +1,9 @@
+import re
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
 
-from sqlalchemy import func
+from sqlalchemy import Text, cast, func, select
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.db.domain import auctions, listings
@@ -17,6 +18,38 @@ SORT_ORDER = {
     "price_low": auctions.c.current_price_cents.asc(),
     "price_high": auctions.c.current_price_cents.desc(),
 }
+
+
+def text_match(query: str) -> ColumnElement[bool]:
+    terms = func.plainto_tsquery("simple", query)
+    indexed_match = listings.c.search_vector.bool_op("@@")(terms)
+    lot_numbers = {
+        int(digits)
+        for digits in re.findall(r"[0-9]+", query)
+        if len(digits) <= 19 and int(digits) <= 2**63 - 1
+    }
+    if not lot_numbers:
+        return indexed_match
+
+    # Use the text index and auction primary key to narrow the candidates.
+    # Recheck numeric searches with the displayed auction number in place of
+    # the internal listing ID embedded in the generated search vector.
+    candidates = (
+        select(listings.c.id)
+        .where(indexed_match)
+        .union_all(select(auctions.c.listing_id).where(auctions.c.id.in_(sorted(lot_numbers))))
+    )
+    public_text = func.concat_ws(
+        " ",
+        listings.c.title,
+        listings.c.description,
+        listings.c.category,
+        listings.c.location,
+        cast(auctions.c.id, Text),
+    )
+    return listings.c.id.in_(candidates) & func.to_tsvector("simple", public_text).bool_op("@@")(
+        terms
+    )
 
 
 @dataclass(frozen=True)
@@ -50,9 +83,7 @@ class CatalogSearch:
                 conditions.append(auctions.c.effective_end_at <= now + timedelta(hours=1))
 
         if self.query:
-            conditions.append(
-                listings.c.search_vector.bool_op("@@")(func.plainto_tsquery("simple", self.query))
-            )
+            conditions.append(text_match(self.query))
         if self.category is not None:
             conditions.append(listings.c.category == self.category)
         if self.min_price_cents is not None:
