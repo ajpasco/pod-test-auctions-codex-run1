@@ -165,3 +165,86 @@ test("keyboard focus moves to another saved lot and then to Browse after unwatch
     }
   }
 });
+
+test("Browse and direct detail hide saved hearts while a different session is being verified", async ({ page, context }) => {
+  await signIn(page, "bidder");
+  const saved = await context.newPage();
+  await saved.goto("/watchlist");
+  const firstLot = saved.locator(".catalog-card").last().getByRole("link");
+  const title = (await firstLot.innerText()).trim();
+  const href = (await firstLot.getAttribute("href"))!;
+  const detail = await context.newPage();
+  await detail.goto(href);
+  await page.goto(`/browse?query=${encodeURIComponent(title)}`);
+  const filled = (tab: import("@playwright/test").Page) => tab.getByRole("button", { name: `Unwatch ${title}`, exact: true });
+  await expect(filled(page).first()).toBeVisible();
+  await expect(filled(detail)).toBeVisible();
+
+  let release!: () => void;
+  const stalled = new Promise<void>((resolve) => { release = resolve; });
+  const tabs = [page, detail];
+  for (const tab of tabs) {
+    await tab.route("**/api/account", async (route) => {
+      await stalled;
+      await route.continue();
+    });
+    await tab.route((url) => url.searchParams.has("_rsc"), async (route) => {
+      await stalled;
+      await route.continue();
+    });
+  }
+  try {
+    await signIn(saved, "seller");
+    await expect(filled(page)).toHaveCount(0);
+    await expect(filled(detail)).toHaveCount(0);
+  } finally {
+    release();
+    await Promise.all(tabs.map((tab) => tab.unrouteAll({ behavior: "wait" })));
+  }
+  for (const tab of tabs) {
+    const heart = tab.getByRole("button", { name: `Watch ${title}`, exact: true }).first();
+    await expect(heart).toHaveAttribute("aria-pressed", "false");
+    await expect(heart).toBeEnabled();
+  }
+});
+
+test("a lost unwatch response reconciles an already confirmed local watch", async ({ page, context }) => {
+  await signIn(page, "seller");
+  const title = "1989 Porsche 911 Turbo";
+  const card = page.locator(".catalog-card").filter({ has: page.getByRole("link", { name: title }) });
+  await card.getByRole("button", { name: `Watch ${title}`, exact: true }).click();
+  const filled = card.getByRole("button", { name: `Unwatch ${title}`, exact: true });
+  await expect(filled).toHaveAttribute("aria-pressed", "true");
+
+  await page.route("**/api/account/watchlist/*", async (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    const request = route.request();
+    const response = await context.request.delete(request.url(), { headers: await request.allHeaders() });
+    expect(response.ok()).toBe(true);
+    await route.abort();
+  }, { times: 1 });
+  await filled.click();
+  await expect(page.locator("main").getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+  await expect(card.getByRole("button", { name: `Watch ${title}`, exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("region", { name: "Featured auctions" })
+    .getByRole("button", { name: `Watch ${title}`, exact: true })).toHaveAttribute("aria-pressed", "false");
+});
+
+test("two saved cards share a row at 390 pixels with room for their controls and prices", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, "bidder");
+  await page.goto("/watchlist");
+  const cards = page.locator(".catalog-card");
+  await expect(cards).toHaveCount(2);
+  const first = (await cards.first().boundingBox())!;
+  const second = (await cards.last().boundingBox())!;
+  expect(second.y).toBe(first.y);
+  expect(second.x - (first.x + first.width)).toBeGreaterThanOrEqual(8);
+  expect(second.x + second.width).toBeLessThanOrEqual(390);
+  for (const card of await cards.all()) {
+    const heart = (await card.getByRole("button", { name: /^Unwatch / }).boundingBox())!;
+    expect(heart.width).toBeGreaterThanOrEqual(44);
+    expect(heart.height).toBeGreaterThanOrEqual(44);
+    await expect(card.locator(".card-copy strong")).toBeVisible();
+  }
+});
