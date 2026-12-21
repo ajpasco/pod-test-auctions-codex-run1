@@ -96,3 +96,35 @@ test("retry reloads the admin log after a failed read", async ({ page, request, 
     await new Promise<void>((resolve) => upstream.close(() => resolve()));
   }
 });
+
+test("restoring the audit document rechecks a session changed in another tab", async ({ page, context }) => {
+  await signIn(page, "admin");
+  await page.goto("/admin");
+  const open = page.waitForRequest((request) =>
+    request.isNavigationRequest() && new URL(request.url()).pathname === "/admin/audit",
+  );
+  await page.getByRole("link", { name: "Admin log" }).click();
+  await open;
+
+  const entry = page.getByText("Sample ownership review");
+  await expect(entry).toBeVisible();
+  // The suite's Chromium defaults disable the back-forward cache.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  await expect(entry).toBeHidden();
+
+  const other = await context.newPage();
+  await signIn(other, "bidder");
+  const restored = page.waitForResponse((response) =>
+    response.request().isNavigationRequest() && new URL(response.url()).pathname === "/admin/audit",
+  );
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  expect((await restored).status()).toBe(404);
+  await expect(entry).toHaveCount(0);
+});
+
+test("the audit identifies the removed rating within its order", async ({ page }) => {
+  await signIn(page, "admin");
+  await page.goto("/admin/audit");
+  const entry = page.locator("ul.rows > li").filter({ hasText: "Rating removed" });
+  await expect(entry).toContainText(/Order \d+ · Rating #1000002/);
+});

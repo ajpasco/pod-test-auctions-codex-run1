@@ -95,9 +95,9 @@ def test_actions_sharing_a_timestamp_have_stable_order(client: TestClient, db: C
                 "INSERT INTO admin_actions (admin_id, action, target_kind, target_id, "
                 "reason, outcome, created_at) VALUES "
                 "(1000003, 'suspend_account', 'account', 1000002, 'Sample review', 'suspended', "
-                " '2099-01-01T00:00:00Z'), "
+                " (SELECT max(created_at) + interval '1 second' FROM admin_actions)), "
                 "(1000003, 'restore_account', 'account', 1000002, 'Review complete', 'restored', "
-                " '2099-01-01T00:00:00Z') RETURNING id"
+                " (SELECT max(created_at) + interval '1 second' FROM admin_actions)) RETURNING id"
             )
         )
         .scalars()
@@ -117,6 +117,8 @@ def test_actions_sharing_a_timestamp_have_stable_order(client: TestClient, db: C
 def test_cursor_keeps_timestamp_ties_across_pages_after_insert(
     client: TestClient, db: Connection
 ) -> None:
+    timestamp = db.scalar(text("SELECT max(created_at) + interval '1 second' FROM admin_actions"))
+
     def append(count: int) -> list[int]:
         ids = list(
             db.execute(
@@ -124,10 +126,10 @@ def test_cursor_keeps_timestamp_ties_across_pages_after_insert(
                     "INSERT INTO admin_actions (admin_id, action, target_kind, target_id, "
                     "reason, outcome, created_at) "
                     "SELECT 1000003, 'suspend_account', 'account', 1000002, "
-                    "'Cursor review', 'suspended', '2100-01-01T00:00:00Z' "
+                    "'Cursor review', 'suspended', :timestamp "
                     "FROM generate_series(1, :count) RETURNING id"
                 ),
-                {"count": count},
+                {"count": count, "timestamp": timestamp},
             ).scalars()
         )
         db.commit()
