@@ -62,7 +62,7 @@ test("Browse, featured, detail and Watchlist show the same confirmed state", asy
   await expect(heart).toHaveAttribute("aria-pressed", "false");
 });
 
-async function signIn(page: import("@playwright/test").Page, account: "seller" | "bidder") {
+async function signIn(page: import("@playwright/test").Page, account: "seller" | "bidder" | "admin") {
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(`demo-${account}@lotline.invalid`);
   await page.getByLabel("Password").fill("Lotline sample account 2026");
@@ -246,5 +246,70 @@ test("two saved cards share a row at 390 pixels with room for their controls and
     expect(heart.width).toBeGreaterThanOrEqual(44);
     expect(heart.height).toBeGreaterThanOrEqual(44);
     await expect(card.locator(".card-copy strong")).toBeVisible();
+  }
+});
+
+test("Back from Invite verifies the viewer before showing saved hearts", async ({ page, context }) => {
+  await signIn(page, "admin");
+  const title = "1989 Porsche 911 Turbo";
+  const card = page.locator(".catalog-card").filter({ has: page.getByRole("link", { name: title }) });
+  const oldHeart = card.getByRole("button", { name: `Unwatch ${title}`, exact: true });
+  await card.getByRole("button", { name: `Watch ${title}`, exact: true }).click();
+  await expect(oldHeart).toBeVisible();
+  await page.getByRole("link", { name: "Invite a user", exact: true }).filter({ visible: true }).click();
+  await expect(page).toHaveURL(/\/admin\/invite$/);
+
+  try {
+    const other = await context.newPage();
+    await signIn(other, "seller");
+    // A cached Browse response can still contain the previous viewer’s saved state.
+    await page.route("**/api/account", (route) => route.fulfill({ status: 503 }));
+    await page.goBack();
+    await expect(page).toHaveURL(/\/browse$/);
+    await expect(card).toBeVisible();
+    await expect(oldHeart).toHaveCount(0);
+  } finally {
+    await page.unrouteAll();
+    await signIn(page, "admin");
+    await oldHeart.click();
+    await expect(card.getByRole("button", { name: `Watch ${title}`, exact: true })).toBeVisible();
+  }
+});
+
+test("a fresh Watchlist entry supersedes an unwatch confirmed on this device", async ({ page, browser }) => {
+  await signIn(page, "seller");
+  const title = "1989 Porsche 911 Turbo";
+  const card = page.locator(".catalog-card").filter({ has: page.getByRole("link", { name: title }) });
+  const watch = card.getByRole("button", { name: `Watch ${title}`, exact: true });
+  const unwatch = card.getByRole("button", { name: `Unwatch ${title}`, exact: true });
+  const device = await browser.newContext();
+  try {
+    await watch.click();
+    await expect(unwatch).toHaveAttribute("aria-pressed", "true");
+    const refreshed = page.waitForResponse((response) => new URL(response.url()).pathname === "/browse" &&
+      response.request().headers()["rsc"] === "1");
+    await unwatch.click();
+    await refreshed;
+    await expect(watch).toHaveAttribute("aria-pressed", "false");
+
+    const remote = await device.newPage();
+    await signIn(remote, "seller");
+    const remoteCard = remote.locator(".catalog-card").filter({ has: remote.getByRole("link", { name: title }) });
+    await remoteCard.getByRole("button", { name: `Watch ${title}`, exact: true }).click();
+    await expect(remoteCard.getByRole("button", { name: `Unwatch ${title}`, exact: true })).toBeVisible();
+
+    await page.getByRole("link", { name: "Watchlist", exact: true }).filter({ visible: true }).click();
+    await expect(page.getByRole("link", { name: title, exact: true })).toBeVisible();
+    const saved = page.getByRole("button", { name: `Unwatch ${title}`, exact: true });
+    await expect(saved).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    await device.close();
+    await page.goto("/watchlist");
+    const saved = page.locator(".catalog-card").filter({ has: page.getByRole("link", { name: title }) });
+    await expect(page.getByRole("heading", { name: /^(Empty watchlist|Watchlist)$/ })).toBeVisible();
+    if (await saved.count()) {
+      await saved.getByRole("button", { name: `Unwatch ${title}`, exact: true }).click();
+      await expect(saved).toHaveCount(0);
+    }
   }
 });
