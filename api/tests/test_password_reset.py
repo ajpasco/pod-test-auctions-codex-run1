@@ -1,3 +1,4 @@
+import asyncio
 from datetime import timedelta
 from uuid import uuid4
 
@@ -14,6 +15,22 @@ CHECK = f"{REQUEST}/check"
 CONFIRM = f"{REQUEST}/confirm"
 SIGN_IN = "/auth/sign-in"
 NEW_CREDENTIAL = "A new sample password"
+
+
+def issue_requests() -> None:
+    from app.accounts.password_reset import issue_pending_resets
+    from app.db.engine import make_engine
+    from app.settings import load_settings
+
+    async def run() -> None:
+        settings = load_settings("worker")
+        engine = make_engine(settings.database_connect_args)
+        try:
+            await issue_pending_resets(engine, settings)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
 
 
 def queued(db: Connection, email: str) -> list[str]:
@@ -42,6 +59,7 @@ def test_existing_account_can_reset_and_sign_in(db: Connection) -> None:
             ).status_code
             == 204
         )
+        issue_requests()
         [message] = queued(db, form["email"])
         token = link_token(message)
         assert token not in message
@@ -78,6 +96,7 @@ def test_unavailable_token_leaves_password_unchanged(db: Connection, state: str)
         assert (
             client.post(REQUEST, json={"email": form["email"]}, headers=HEADERS).status_code == 204
         )
+        issue_requests()
         [message] = queued(db, form["email"])
         token = link_token(message)
         if state == "used":
@@ -123,9 +142,39 @@ def test_unknown_account_has_same_response_without_mail(db: Connection) -> None:
         missing = client.post(REQUEST, json={"email": unknown}, headers=HEADERS)
         assert existing.status_code == missing.status_code == 204
         assert existing.content == missing.content == b""
+        issue_requests()
         assert len(queued(db, form["email"])) == 1
         assert queued(db, unknown) == []
         for email, code in [("", "email_required"), ("maya@", "email_invalid")]:
             response = client.post(REQUEST, json={"email": email}, headers=HEADERS)
             assert response.status_code == 422
             assert response.json() == {"code": code, "field": "email"}
+
+
+def test_reset_acceptance_defers_issuance_and_coalesces_retries(db: Connection) -> None:
+    form = invitation(db)
+    email = form["email"]
+    with TestClient(app) as client:
+        assert client.post(REGISTER, json=form, headers=HEADERS).status_code == 200
+        for address in (email, f" {email.upper()} "):
+            assert client.post(REQUEST, json={"email": address}, headers=HEADERS).status_code == 204
+        assert queued(db, email) == []
+        assert (
+            db.scalar(
+                text(
+                    "SELECT count(*) FROM auth_tokens JOIN users ON users.id = auth_tokens.user_id "
+                    "WHERE users.email = :email AND kind = 'reset_password'"
+                ),
+                form,
+            )
+            == 0
+        )
+        issue_requests()
+        [message] = queued(db, email)
+        assert (
+            client.post(CHECK, json={"token": link_token(message)}, headers=HEADERS).status_code
+            == 204
+        )
+        assert client.post(REQUEST, json={"email": email}, headers=HEADERS).status_code == 204
+        issue_requests()
+        assert queued(db, email) == [message]

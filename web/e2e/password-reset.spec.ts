@@ -17,10 +17,12 @@ test("request a reset, correct validation errors, and sign in with the new passw
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByText(confirmation)).toBeVisible();
 
-  const link = execFileSync(
+  const delivered = JSON.parse(execFileSync(
     "uv", ["run", "--directory", "../api", "--locked", "python", "-m", "app.sample_data.password_reset"],
     { encoding: "utf8" },
-  ).trim();
+  )) as { recipient: string; link: string };
+  expect(delivered.recipient).toBe(browserEmail);
+  const { link } = delivered;
   await page.goto(link);
   const password = page.getByLabel("New password", { exact: true });
   const repeat = page.getByLabel("Repeat new password");
