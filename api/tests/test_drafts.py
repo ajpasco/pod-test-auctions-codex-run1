@@ -29,16 +29,36 @@ PASSWORD = "Lotline sample account 2026"  # noqa: S105 -- public sample fixture.
 def test_drafts_extend_the_batch_migration_head() -> None:
     scripts = ScriptDirectory.from_config(Config("alembic.ini"))
     (head,) = scripts.get_heads()
-    revisions = list(scripts.walk_revisions())
+    revisions = list(scripts.iterate_revisions(head, "base"))
 
     assert len({migration.revision for migration in revisions}) == len(revisions)
     draft = next(migration for migration in revisions if "seller drafts" in migration.doc)
-    assert draft.revision == head
+    assert draft.revision == "0009_listing_drafts"
     assert draft.down_revision == "0008_merge_reset_and_watch"
     reset = scripts.get_revision("0007")
     watch = scripts.get_revision("0007_watch_operations")
     assert reset is not None and "reset requests" in reset.doc
     assert watch is not None and "watch outcomes" in watch.doc
+
+
+def test_draft_validation_errors_are_documented_as_problems() -> None:
+    paths = app.openapi()["paths"]
+    draft = "/seller/draft"
+    photo = f"{draft}/photos/{{photo_id}}"
+    operations = (
+        (draft, "post"),
+        (photo, "get"),
+        (photo, "post"),
+        (photo, "delete"),
+        (f"{photo}/prepare", "post"),
+        (f"{photo}/complete", "post"),
+        (f"{photo}/{{variant}}", "get"),
+    )
+    for path, method in operations:
+        response = paths[path][method]["responses"]["422"]
+        assert response["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/Problem"
+        }, (path, method)
 
 
 def sign_in(client: TestClient, role: str) -> None:
