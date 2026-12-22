@@ -99,14 +99,16 @@ export function CatalogClock({ children }: { children: ReactNode }) {
   );
 }
 
-export function LotCountdown({ end, featured = false }: { end: string; featured?: boolean }) {
+export function LotCountdown({ end, featured = false, inline = false }: {
+  end: string; featured?: boolean; inline?: boolean;
+}) {
   const now = useContext(CatalogTime);
   const seconds = now == null ? null : (Date.parse(end) - now) / 1000;
   const soon = seconds !== null && seconds > 0 && seconds < 15 * 60;
   const date = formatDate(end, now === undefined ? "UTC" : undefined);
   const classes = featured ? "feature-countdown" : "countdown";
   const deadline = (
-    <time className={soon ? `${classes} soon` : classes} dateTime={end} title={date}>
+    <time className={inline ? undefined : soon ? `${classes} soon` : classes} dateTime={end} title={date}>
       {soon && <span className="sr-only">Ending soon, </span>}
       {seconds === null ? date : seconds > 0 ? formatCountdown(seconds) : "Ended"}
       {seconds !== null && <span className="sr-only"> · {date}</span>}

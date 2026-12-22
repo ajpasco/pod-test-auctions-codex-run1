@@ -18,6 +18,8 @@ router = feature_router("auctions")
 
 class PublicAuction(PublicLotCard):
     description: str
+    published_from_draft: bool
+    seller_display_name: str | None
     photo_urls: list[str]
     starts_at: datetime
     closed_at: datetime | None

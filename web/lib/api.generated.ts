@@ -1527,8 +1527,12 @@ export interface components {
             photo_urls: string[];
             /** Price Cents */
             price_cents: number;
+            /** Published From Draft */
+            published_from_draft: boolean;
             /** Revision */
             revision: number;
+            /** Seller Display Name */
+            seller_display_name: string | null;
             /**
              * Starts At
              * Format: date-time

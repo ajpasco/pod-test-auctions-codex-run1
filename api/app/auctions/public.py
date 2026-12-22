@@ -1,7 +1,14 @@
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.domain import auctions, listing_photos, listings, log_entries
+from app.db.domain import (
+    auctions,
+    listing_photos,
+    listing_publications,
+    listings,
+    log_entries,
+    users,
+)
 
 _auction_listing = auctions.join(listings, auctions.c.listing_id == listings.c.id)
 _photos = (
@@ -43,6 +50,8 @@ async def public_lot(db: AsyncSession, auction_id: int) -> dict[str, object] | N
         select(
             *_card_fields,
             listings.c.description,
+            listing_publications.c.listing_id.is_not(None).label("published_from_draft"),
+            users.c.display_name.label("seller_display_name"),
             auctions.c.starts_at,
             auctions.c.revision,
             auctions.c.closed_at,
@@ -50,7 +59,13 @@ async def public_lot(db: AsyncSession, auction_id: int) -> dict[str, object] | N
             func.array(_photos.scalar_subquery()).label("photo_urls"),
             func.now().label("observed_at"),
         )
-        .select_from(_auction_listing)
+        .select_from(
+            _auction_listing.outerjoin(listing_publications).outerjoin(
+                users,
+                (users.c.id == listings.c.seller_id)
+                & listing_publications.c.listing_id.is_not(None),
+            )
+        )
         .where(auctions.c.id == auction_id)
     )
     lot = result.mappings().one_or_none()
