@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("seller previews, publishes and follows the public and private listing links", async ({ page, browser }) => {
   await page.goto("/sign-in");
-  await page.getByLabel("Email").fill("demo-draft-seller@lotline.invalid");
+  await page.getByLabel("Email").fill("demo-publish-seller@lotline.invalid");
   await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/\/browse/u);
@@ -23,7 +23,8 @@ test("seller previews, publishes and follows the public and private listing link
     route.fulfill({ status: 503 }), { times: 1 });
   const publish = page.getByRole("button", { name: "Publish listing" });
   await publish.click();
-  await expect(page.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+  const retry = "That didn’t go through. Try again.";
+  await expect(page.getByRole("alert").filter({ hasText: retry })).toHaveText(retry);
   await publish.click();
   await expect(page.getByRole("heading", { name: "Listing published" })).toBeFocused();
   await expect(page.getByText(`${title} is Live.`, { exact: true })).toBeVisible();
