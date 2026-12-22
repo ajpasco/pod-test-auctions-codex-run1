@@ -392,18 +392,21 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
         return;
       }
     }
-    if (saved === undefined || reconcile || revision !== watchRevision) {
-      // A concurrent change can supersede the write response. Keep the heart
-      // disabled until a read that spans no further invalidation has finished.
+    const visibleSnapshots = writing.pendingSnapshots ?? pendingSnapshots;
+    if (saved === undefined || reconcile || revision !== watchRevision || visibleSnapshots.size > 1) {
+      // A concurrent write or a snapshot mounted during the write can be newer
+      // than its response. Keep the heart disabled until the account is read.
       const deadline = AbortSignal.timeout(feedbackDeadlineMs);
       try {
         let readRevision: number;
+        let snapshotCount: number;
         do {
           readRevision = watchRevision;
+          snapshotCount = visibleSnapshots.size;
           const list = await readBrowserWatchlist(accountId, deadline);
           if (!isCurrentAttempt()) return;
           saved = list.items.some((lot) => lot.auction_id === id);
-        } while (readRevision !== watchRevision);
+        } while (readRevision !== watchRevision || snapshotCount !== visibleSnapshots.size);
       } catch (error) {
         if (!isCurrentAttempt()) return;
         if (verifyChangedSession(error)) return;
@@ -413,7 +416,7 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
     }
     publish(key, {
       watching: saved ?? writing.watching,
-      snapshots: saved === undefined ? writing.snapshots : (writing.pendingSnapshots ?? writing.snapshots),
+      snapshots: saved === undefined ? writing.snapshots : visibleSnapshots,
       needsRead: saved === undefined,
       failedBy,
     });
