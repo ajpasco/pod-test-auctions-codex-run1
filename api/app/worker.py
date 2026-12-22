@@ -7,6 +7,7 @@ from procrastinate import App, PsycopgConnector
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.accounts.password_reset import scan_password_resets
 from app.accounts.sessions import purge_expired_attempts
 from app.auctions.tasks import close_due_auctions as close_due_auctions
 from app.auctions.tasks import prepare_photo
@@ -77,6 +78,7 @@ async def run() -> None:
     try:
         async with queue.open_async(), asyncio.TaskGroup() as tasks:
             next_heartbeat = tasks.create_task(heartbeat(engine))
+            password_resets = tasks.create_task(scan_password_resets(engine, settings))
             email_scheduler = tasks.create_task(schedule_email_scans(queue))
             delivery_worker = tasks.create_task(
                 queue.run_worker_async(
@@ -92,6 +94,7 @@ async def run() -> None:
                 email_scheduler.cancel()
                 delivery_worker.cancel()
                 next_heartbeat.cancel()
+                password_resets.cancel()
     finally:
         await engine.dispose()
 

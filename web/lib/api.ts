@@ -176,9 +176,12 @@ export async function signIn(credentials: Credentials) {
   notifyBrowserSessionChange();
 }
 
-const registrationPaths = ["auth/invite/check", "auth/register", "auth/confirm-email", "auth/confirm-email/reissue"];
+const accountFormPaths = [
+  "auth/invite/check", "auth/register", "auth/confirm-email", "auth/confirm-email/reissue",
+  "auth/password-reset", "auth/password-reset/check", "auth/password-reset/confirm",
+];
 
-function postRegistration(path: string, payload: components["schemas"]["Register"] | { token?: string }, signal?: AbortSignal) {
+function postAccountForm(path: string, payload: object, signal?: AbortSignal) {
   return request(`/api/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", [csrfHeader]: "1" },
@@ -187,23 +190,38 @@ function postRegistration(path: string, payload: components["schemas"]["Register
 }
 
 export async function checkInvitation(token: string, signal: AbortSignal) {
-  await postRegistration("auth/invite/check", { token }, signal);
+  await postAccountForm("auth/invite/check", { token }, signal);
 }
 
 export async function registerAccount(payload: components["schemas"]["Register"]) {
-  await postRegistration("auth/register", payload);
+  await postAccountForm("auth/register", payload);
   notifyBrowserSessionChange();
 }
 
 export async function confirmEmail(token: string) {
-  await postRegistration("auth/confirm-email", { token });
+  await postAccountForm("auth/confirm-email", { token });
   notifyBrowserSessionChange();
 }
 
 export async function reissueConfirmation(signal: AbortSignal) {
-  await postRegistration(
+  await postAccountForm(
     "auth/confirm-email/reissue", {}, AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
   );
+}
+
+export async function requestPasswordReset(payload: components["schemas"]["ResetRequest"]) {
+  await postAccountForm("auth/password-reset", payload);
+}
+
+export async function checkPasswordReset(payload: components["schemas"]["RegistrationToken"], signal: AbortSignal) {
+  await postAccountForm(
+    "auth/password-reset/check", payload, AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+  );
+}
+
+export async function resetPassword(payload: components["schemas"]["PasswordReset"]) {
+  await postAccountForm("auth/password-reset/confirm", payload);
+  notifyBrowserSessionChange();
 }
 
 export async function createInvite(payload: components["schemas"]["InviteInput"]) {
@@ -263,7 +281,7 @@ export async function readPublicLot(origin: URL, id: string) {
 export function isSessionRoute(method: string, path: string): boolean {
   return (method === "GET" && (path === "account" || path === "account/settings"))
     || (method === "PATCH" && path === "account/settings")
-    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites" || registrationPaths.includes(path)));
+    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites" || accountFormPaths.includes(path)));
 }
 
 export async function forwardSession(
@@ -274,12 +292,16 @@ export async function forwardSession(
   cookieName: string,
 ) {
   const headers = new Headers();
+  if (path === "auth/password-reset") {
+    const client = request.headers.get("x-lotline-client-ip");
+    if (client) headers.set("x-forwarded-for", client);
+  }
   const token = request.cookies.get(cookieName)?.value;
   if (token && sessionTokenPattern.test(token)) {
     headers.set("cookie", `${sessionCookieName}=${token}`);
   }
 
-  const hasJsonBody = path === "auth/sign-in" || path === "admin/invites" || registrationPaths.includes(path) || request.method === "PATCH";
+  const hasJsonBody = path === "auth/sign-in" || path === "admin/invites" || accountFormPaths.includes(path) || request.method === "PATCH";
   if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     const fetchSite = request.headers.get("sec-fetch-site");

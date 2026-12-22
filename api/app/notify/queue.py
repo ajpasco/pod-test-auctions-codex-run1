@@ -7,13 +7,14 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from cryptography.fernet import Fernet
-from sqlalchemy import and_, case, func, or_, select, text, update
+from sqlalchemy import and_, case, func, or_, select, text, true, update
 from sqlalchemy.dialects.postgresql import Insert, insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.db.domain import notifications
+from app.db.domain import auth_tokens, notifications
 from app.notify.preferences import delivery_eligible
+from app.telemetry import log_event, report_error
 
 LEASE = text("interval '30 seconds'")
 RETRY_DELAY = text("interval '1 minute'")
@@ -115,6 +116,7 @@ class Claim:
     attempt: int
     submitted_at: datetime | None
     submission_scope: str | None
+    kind: str
     subject: str
     payload: object
 
@@ -150,6 +152,7 @@ async def claim_delivery(engine: AsyncEngine, *, notification_id: int | None = N
                 columns.attempts,
                 columns.submitted_at,
                 columns.payload["_submission_scope"].astext.label("submission_scope"),
+                columns.kind,
                 columns.subject,
                 columns.payload,
             )
@@ -163,6 +166,7 @@ async def claim_delivery(engine: AsyncEngine, *, notification_id: int | None = N
             row.attempts,
             row.submitted_at,
             row.submission_scope,
+            row.kind,
             row.subject,
             row.payload,
         )
@@ -177,11 +181,33 @@ def owned_by(claim: Claim) -> ColumnElement[bool]:
     )
 
 
-async def mark_submitted(engine: AsyncEngine, claim: Claim, scope: str) -> datetime | None:
+async def mark_submitted(
+    engine: AsyncEngine,
+    claim: Claim,
+    scope: str,
+    *,
+    reset_token_hash: str | None,
+    prior_rejected: bool,
+) -> datetime | None:
+    needs_reconciliation = False
     async with delivery_transaction(engine) as db:
+        owned_lease = and_(owned_by(claim), columns.lease_expires_at > func.clock_timestamp())
+        token_active: ColumnElement[bool] = true()
+        if claim.kind == "reset_password":
+            user_id = await db.scalar(select(columns.user_id).where(owned_lease).with_for_update())
+            token_active = (
+                select(auth_tokens.c.token_hash).where(
+                    auth_tokens.c.token_hash == reset_token_hash,
+                    auth_tokens.c.user_id == user_id,
+                    auth_tokens.c.kind == "reset_password",
+                    auth_tokens.c.used_at.is_(None),
+                    auth_tokens.c.expires_at > func.clock_timestamp(),
+                )
+            ).exists()
+
         submitted_at: datetime | None = await db.scalar(
             update(notifications)
-            .where(owned_by(claim), columns.lease_expires_at > func.clock_timestamp())
+            .where(owned_lease, token_active)
             .values(
                 submitted_at=func.coalesce(columns.submitted_at, func.clock_timestamp()),
                 payload=columns.payload.op("||")({"_submission_scope": scope}),
@@ -189,7 +215,25 @@ async def mark_submitted(engine: AsyncEngine, claim: Claim, scope: str) -> datet
             )
             .returning(columns.submitted_at)
         )
-        return submitted_at
+        if submitted_at is None and claim.kind == "reset_password":
+            # Preserve uncertain submissions for provider reconciliation.
+            cancelled = claim.submitted_at is None or prior_rejected
+            expired = await db.scalar(
+                update(notifications)
+                .where(owned_lease, ~token_active)
+                .values(
+                    status="cancelled" if cancelled else "reconcile",
+                    payload=sent_payload() if cancelled else columns.payload,
+                    lease_expires_at=None if cancelled else func.clock_timestamp() + RETRY_DELAY,
+                    submitted_at=None if cancelled else columns.submitted_at,
+                )
+                .returning(columns.id)
+            )
+            needs_reconciliation = expired is not None and not cancelled
+    if needs_reconciliation:
+        log_event("email_reconciliation_required")
+        report_error("email_reconciliation_required")
+    return submitted_at
 
 
 def sent_payload() -> ColumnElement[object]:

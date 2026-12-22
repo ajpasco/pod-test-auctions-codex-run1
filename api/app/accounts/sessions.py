@@ -58,9 +58,12 @@ async def purge_expired_attempts(db: AsyncConnection) -> None:
     expired = (
         select(*key_columns)
         .where(
-            rate_limits.c.kind == ATTEMPT_KIND,
-            rate_limits.c.window_start <= now - ATTEMPT_WINDOW,
-            or_(rate_limits.c.blocked_until.is_(None), rate_limits.c.blocked_until <= now),
+            or_(
+                (rate_limits.c.kind == ATTEMPT_KIND)
+                & (rate_limits.c.window_start <= now - ATTEMPT_WINDOW)
+                & or_(rate_limits.c.blocked_until.is_(None), rate_limits.c.blocked_until <= now),
+                (rate_limits.c.kind == "reset_password") & (rate_limits.c.blocked_until <= now),
+            ),
         )
         .order_by(rate_limits.c.window_start)
         .limit(ATTEMPT_CLEANUP_BATCH)
