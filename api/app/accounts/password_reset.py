@@ -165,8 +165,12 @@ async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
                     # Roll back the failed issuance while keeping the request row locked.
                     try:
                         async with db.begin_nested():
-                            if account_id is None and not legacy:
+                            if account_id is None:
                                 await release_replacement_slot(db, email, request.created_at)
+                                # Legacy intake did not record which account it saw.
+                                # Retain the request through expiry without issuing a link.
+                                if legacy:
+                                    retry_at = request.created_at + LIFETIME
                             else:
                                 retry_at = await issue_reset(
                                     db,
@@ -216,15 +220,12 @@ async def issue_reset(
     origin: str,
     seal_key: Fernet,
     *,
-    account_id: int | None,
+    account_id: int,
 ) -> datetime | None:
-    # Older queued requests contain only the destination and use the original
-    # insertion-time check. New requests are bound to the account seen at intake.
-    identity = users.c.created_at <= created_at if account_id is None else users.c.id == account_id
     account = (
         await db.execute(
             select(users.c.id, users.c.email)
-            .where(func.lower(users.c.email) == email, identity)
+            .where(users.c.id == account_id, func.lower(users.c.email) == email)
             .with_for_update(nowait=True)
         )
     ).one_or_none()

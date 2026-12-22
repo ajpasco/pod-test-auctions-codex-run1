@@ -251,12 +251,12 @@ worker readiness. Use [backup and restore](docs/runbooks/backup.md) for daily
 dumps and isolated restore drills. To roll back, restore the previous
 compatible application binaries against the live database and follow the
 [migration runbook](docs/runbooks/migrations.md) to verify retained data and
-the ten-minute recovery target. When rolling back to a sender without reset
-expiry checks, follow the runbook to park unresolved reset mail.
+the ten-minute recovery target. Follow the runbook's separate checks for
+reset scanners and email senders before switching workers.
 During an API or web rollback, keep an email
 worker that supports sealed invitations running with the original `SEAL_KEY`
-until all pending sealed invitations have been delivered. Drain password reset
-intake before switching to a worker without quarantine support or downgrading
-past revision `0007`.
+until all pending sealed invitations have been delivered. Pause and drain
+password reset intake before switching reset components to an earlier release
+or downgrading past revision `0007`.
 See
 [load and operational proofs](load/README.md).

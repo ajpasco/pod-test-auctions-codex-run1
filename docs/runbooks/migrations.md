@@ -11,12 +11,15 @@
    `uv run --directory api --locked --no-dev alembic upgrade head` once before
    shifting traffic. Run migrations with a migration credential and use
    narrower credentials in the running processes. Confirm revision `0007`
-   is applied. When replacing workers that lack the reset email expiry check,
-   pause password reset requests at ingress and drain in-flight requests.
-   Drain and stop those workers before starting the new worker. Retire any
-   older reset scanner before the new scanner starts. Install the current
-   scanner before enabling API replicas that capture account identity at reset
-   intake. The scanner also reads requests already queued by the older API.
+   is applied. Before switching to account-bound reset requests, pause reset
+   intake at ingress and drain in-flight requests. Stop scanners that expect
+   the old payload and drain and stop senders that lack the reset expiry check.
+   Install the current worker before enabling API replicas that capture account
+   identity at intake. The scanner preserves legacy requests until their
+   one-hour expiration. Those requests lack a record of which account was
+   visible at intake, so they yield no new links. Account holders can submit
+   a fresh request after intake reopens. Already issued links and queued mail
+   follow their normal expiry and delivery rules.
    Deploy the web server that redirects query-based reset links before enabling
    a worker that sends them. The confirmation page continues to accept existing
    fragment links.
@@ -42,8 +45,9 @@
    Repeat through any separately configured error or redirect path. Fix
    any leak and repeat the drill before shifting traffic.
 
-   Confirm every email worker checks reset token expiry before allowing the
-   probe clients to use the reset request route.
+   Confirm every email worker checks reset token expiry and all reset intake
+   replicas capture account identity before allowing probe clients to use the
+   reset request route.
    From one client IP, exhaust its reset allowance with
    distinct test addresses, then request a reset for a seeded account from
    a second client IP. Confirm the seeded account receives the email before
@@ -63,23 +67,32 @@ The existing marketplace retention guard also applies. A refusal rolls back the
 whole downgrade, preserving the records, queued work and starting revision.
 
 During an API or web rollback, retain the credential-safe redirect for reset
-links already sent and keep the current worker if it is healthy. To roll back
-to a sender without the reset expiry check, pause reset intake at ingress and
-drain in-flight requests. If the previous worker also runs an older reset
-scanner, keep the current worker until the current scanner clears
-`password_reset_requests`. A previous worker with no reset scanner can run
-with that queue intact. Drain and stop all reset scanners and email senders,
-including email queue workers. With those processes stopped, run
-[`park-reset-email.sql`](park-reset-email.sql) against the live database.
-The infinite lease makes pending, claimed and reconciling reset mail
-ineligible for the previous sender while retaining its delivery ID,
-submission marker and payload. Keep manual reconciliation paused for
-parked rows. Retain revision `0007` and its request queue on binary rollback.
-Restart the previous sender for other mail and keep reset intake paused until
-the current scanner and expiry-aware sender return.
+links already sent. Retain revision `0007` on binary rollback. Pause reset
+intake at ingress and drain in-flight requests before switching any reset
+intake or worker process to an earlier release. Keep the compatible worker
+running with the restored API or web binaries while the request queue drains.
+
+Check the target worker's reset scanner and email sender separately.
+
+- Before starting any scanner that expects the old `email\norigin` payload,
+  stop the compatible scanner after it drains the queue. With intake still
+  paused and all scanners stopped, confirm
+  `SELECT count(*) FROM password_reset_requests;` returns zero. If requests
+  remain, keep the compatible worker running to process them and repeat the
+  check. A worker with no reset scanner can run with the request queue intact.
+- Before starting a sender that lacks the reset expiry check, drain and stop
+  all email senders, including email queue workers. Stop reset scanners
+  before parking the mail so they cannot add unparked rows. Run
+  [`park-reset-email.sql`](park-reset-email.sql) against the live database.
+  The infinite lease keeps pending, claimed and reconciling reset mail out of
+  the earlier sender's queue while preserving delivery IDs, submission markers
+  and payloads. Keep manual reconciliation paused for parked rows.
+
+Keep intake paused until an API that captures account visibility, a compatible
+scanner and an expiry-aware sender are running together again.
 
 To resume reset delivery, stop the older senders before clearing the hold.
-Using the current expiry-aware release, set `lease_expires_at` to `NULL`
+If mail was parked, use the current expiry-aware release to set `lease_expires_at` to `NULL`
 for rows in `notifications` with `kind = 'reset_password'`,
 `status IN ('pending', 'claimed', 'reconcile')` and
 `lease_expires_at = 'infinity'::timestamptz`. The current sender checks provider
