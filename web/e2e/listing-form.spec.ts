@@ -408,3 +408,47 @@ test("a timed-out final upload keeps the next selection until retry resolves", a
   await expect(page.getByText("Use JPEG, PNG or HEIC, up to 10 MB each", { exact: true })).toBeVisible();
   await expect(page.getByRole("img", { name: "Photo 8", exact: true })).toHaveJSProperty("naturalWidth", 2);
 });
+
+for (const { width, height } of [
+  { width: 1280, height: 750 },
+  { width: 390, height: 750 },
+  { width: 390, height: 430 },
+]) {
+  test(`photo count validation stays visible and clears after an upload at ${width} × ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/sign-in");
+    await page.getByLabel("Email").fill("demo-bidder@lotline.invalid");
+    await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).toHaveURL(/\/browse/);
+    await page.route("**/api/seller/draft", async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      // Start with an empty form without deleting another scenario's saved photos.
+      await route.fulfill({ json: { details: null, photos: [] } });
+    });
+    await page.goto("/sell");
+    await fillStartNow(page, "Keep the camera draft");
+    const picker = page.getByLabel("Photos", { exact: true });
+    const preview = page.getByRole("button", { name: "Preview listing" });
+    const error = page.getByText("Add 1–8 photos", { exact: true });
+    await picker.evaluate((element) => { element.closest(".draft-fields")!.scrollTop = 0; });
+    await preview.click();
+    await expect(picker).toBeFocused();
+    await expect(preview).toBeInViewport({ ratio: 1 });
+    await expect(picker).toBeInViewport({ ratio: 1 });
+    await expect.soft(error).toBeInViewport({ ratio: 1, timeout: 1000 });
+    const toolbar = await preview.locator("..").boundingBox();
+    expect((await picker.boundingBox())!.y).toBeGreaterThanOrEqual(toolbar!.y + toolbar!.height);
+    await picker.setInputFiles({ name: "corrupt.png", mimeType: "image/png", buffer: Buffer.from("bad image") });
+    await expect(page.getByText("Use JPEG, PNG or HEIC, up to 10 MB each", { exact: true })).toBeVisible();
+    await expect(error).toBeVisible();
+    await picker.setInputFiles({ name: "camera.png", mimeType: "image/png", buffer: pixel });
+    await expect(page.getByRole("img", { name: "Photo 1", exact: true })).toHaveJSProperty("naturalWidth", 1);
+    await expect.soft(error).toHaveCount(0, { timeout: 1000 });
+    await expect.soft(picker).toHaveAttribute("aria-invalid", "false", { timeout: 1000 });
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Keep the camera draft");
+    await page.getByRole("button", { name: "Remove photo 1" }).click();
+    await page.getByRole("button", { name: "Confirm removal" }).click();
+    await expect(page.getByRole("img", { name: "Photo 1", exact: true })).toHaveCount(0);
+  });
+}
