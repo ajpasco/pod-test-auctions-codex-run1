@@ -5,7 +5,7 @@ import { useEffect, useId, useLayoutEffect, useState, useSyncExternalStore, useT
 import { flushSync } from "react-dom";
 import {
   ApiRequestError, browserSessionRevision, clearLegacyWatchStorage, onBrowserSessionChange, readBrowserAccount,
-  readBrowserWatchlist, retryMessage, setAuctionWatch,
+  readBrowserWatchlist, retryMessage, setAuctionWatch, watchReloadRecoveryKey,
 } from "../../lib/api";
 
 type WatchState = {
@@ -49,6 +49,52 @@ function publish(key: string, state: WatchState | undefined) {
 
 const serverSnapshot = () => undefined;
 
+type ReloadRecovery = {
+  accountId: number;
+  sessionRevision: string | null;
+  expires: number;
+  writes: { key: string; operation: string; watching: boolean }[];
+};
+
+function reloadWatchViews(accountId: number) {
+  const writes = [...states].flatMap(([key, state]) =>
+    key.startsWith(`${accountId}/`) && state.operation
+      ? [{ key, operation: state.operation, watching: state.watching }]
+      : []);
+  if (writes.length) {
+    const recovery: ReloadRecovery = {
+      accountId, writes, sessionRevision: browserSessionRevision(), expires: Date.now() + 60_000,
+    };
+    try {
+      window.sessionStorage.setItem(watchReloadRecoveryKey, JSON.stringify(recovery));
+    } catch {
+      // Storage may be disabled. Reload still reads the account's committed state.
+    }
+  }
+  window.location.reload();
+}
+
+function restoreWatchWrites(accountId: number | null, sessionRevision: string | null) {
+  try {
+    const stored = window.sessionStorage.getItem(watchReloadRecoveryKey);
+    if (!stored) return;
+    window.sessionStorage.removeItem(watchReloadRecoveryKey);
+    const recovery = JSON.parse(stored) as ReloadRecovery;
+    if (recovery?.accountId !== accountId || recovery.sessionRevision !== sessionRevision ||
+        !(recovery.expires > Date.now()) || !Array.isArray(recovery.writes)) return;
+    for (const write of recovery.writes) {
+      if (!write?.key?.startsWith(`${accountId}/`) || typeof write.operation !== "string" ||
+          typeof write.watching !== "boolean" || states.has(write.key)) continue;
+      states.set(write.key, {
+        operation: write.operation, watching: write.watching, pending: true,
+        snapshots: new Set(), failedBy: watchReloadRecoveryKey,
+      });
+    }
+  } catch {
+    // An unavailable or invalid recovery record has no effect on the server snapshot.
+  }
+}
+
 function invalidateViewer() {
   verification?.abort();
   verification = undefined;
@@ -72,6 +118,7 @@ function verifyViewer(retry = false) {
     if (revision !== browserSessionRevision()) return;
     if (typeof accountId === "number" || accountId === null) {
       if (accountId !== lastAccount || revision !== lastSessionRevision) states.clear();
+      restoreWatchWrites(accountId, revision);
       lastAccount = accountId;
       lastSessionRevision = revision;
     }
@@ -91,7 +138,6 @@ export function WatchSync({ accountId }: { accountId: number }) {
   const [refreshing, startTransition] = useTransition();
   const viewer = useSyncExternalStore(subscribe, () => verifiedAccount, serverSnapshot);
   const refreshExpired = useSyncExternalStore(subscribe, () => watchRefreshExpired && refreshOwner === id, serverSnapshot);
-  const writing = useSyncExternalStore(subscribe, () => [...states.values()].some((state) => state.pending), serverSnapshot);
   useEffect(() => {
     if ((typeof viewer === "number" || viewer === null) && viewer !== accountId) router.refresh();
   }, [accountId, router, viewer]);
@@ -127,8 +173,9 @@ export function WatchSync({ accountId }: { accountId: number }) {
       <div className="panel">
         <p className="note warn" role="alert">{retryMessage}</p>
         <div className="actions">
-          <button type="button" className="primary" disabled={writing}
-            onClick={() => window.location.reload()}>Retry watch refresh</button>
+          <button type="button" className="primary" onClick={() => reloadWatchViews(accountId)}>
+            Retry watch refresh
+          </button>
         </div>
       </div>
     );
@@ -259,12 +306,13 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
     const snapshots = new Set(replay ? previous?.snapshots : undefined);
     snapshots.add(snapshot);
     let writing: WatchState = { watching, pending: true, snapshots, operation };
-    const isCurrentSession = () => {
-      if (states.get(key) !== writing) return false;
+    const isCurrentSession = (current: WatchState | undefined) => {
+      if (!current || states.get(key) !== current) return false;
       if (sessionRevision === browserSessionRevision()) return true;
       publish(key, undefined);
       return false;
     };
+    const isCurrentAttempt = () => isCurrentSession(writing);
     publish(key, writing);
     setAttempts((previous) => previous.includes(key) ? previous : [...previous, key]);
     let saved: boolean | undefined;
@@ -282,7 +330,7 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
     }
     if (operation) {
       const deadline = setTimeout(() => {
-        if (!isCurrentSession()) return;
+        if (!isCurrentAttempt()) return;
         writing = { ...writing, failedBy: view };
         publish(key, writing);
       }, feedbackDeadlineMs);
@@ -294,7 +342,7 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
       try {
         await submit();
       } catch (error) {
-        if (!isCurrentSession() || verifyChangedSession(error)) return;
+        if (!isCurrentAttempt() || verifyChangedSession(error)) return;
         failedBy = view;
         // These responses reject the first attempt before the mutation starts.
         const rejected = !replay && error instanceof ApiRequestError &&
@@ -305,10 +353,10 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
             try {
               await submit();
             } catch (retryError) {
-              if (!isCurrentSession() || verifyChangedSession(retryError)) return;
+              if (!isCurrentAttempt() || verifyChangedSession(retryError)) return;
             }
           }
-          if (!isCurrentSession()) return;
+          if (!isCurrentAttempt()) return;
           if (saved === undefined) {
             publish(key, { ...writing, failedBy });
             return;
@@ -317,12 +365,18 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
       } finally {
         clearTimeout(deadline);
       }
-      if (!isCurrentSession()) return;
-      if (failedBy) {
-        writing = { ...writing, failedBy };
+      if (saved !== undefined) {
+        // Either request can confirm this operation. Claim it before reconciliation
+        // so another response cannot publish a competing result.
+        const active = states.get(key);
+        if (active?.operation !== operation || !isCurrentSession(active)) return;
+        reconcile ||= active !== writing;
+        writing = { ...active, operation: undefined, failedBy };
         publish(key, writing);
+        watchChannel?.postMessage(null);
+      } else if (!isCurrentAttempt()) {
+        return;
       }
-      if (saved !== undefined) watchChannel?.postMessage(null);
     }
     if (saved === undefined || reconcile || revision !== watchRevision) {
       // A concurrent change can supersede the write response. Keep the heart
@@ -333,11 +387,11 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
         do {
           readRevision = watchRevision;
           const list = await readBrowserWatchlist(accountId, deadline);
-          if (!isCurrentSession()) return;
+          if (!isCurrentAttempt()) return;
           saved = list.items.some((lot) => lot.auction_id === id);
         } while (readRevision !== watchRevision);
       } catch (error) {
-        if (!isCurrentSession()) return;
+        if (!isCurrentAttempt()) return;
         if (verifyChangedSession(error)) return;
         saved = undefined;
         failedBy = view;

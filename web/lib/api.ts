@@ -111,6 +111,7 @@ const watchlistPath = "account/watchlist";
 const watchPath = /^account\/watchlist\/[0-9]+$/;
 const settingsAccountHeader = "x-settings-account";
 const browserSessionKey = "lotline:session-change";
+export const watchReloadRecoveryKey = "lotline:watch-reload";
 export const sessionCookieName = "__Host-lotline_session";
 export const sessionTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 type Credentials = components["schemas"]["SignIn"];
@@ -150,6 +151,11 @@ export function clearLegacyWatchStorage() {
 
 function notifyBrowserSessionChange() {
   clearLegacyWatchStorage();
+  try {
+    window.sessionStorage.removeItem(watchReloadRecoveryKey);
+  } catch {
+    // The session change still invalidates in-memory watch state.
+  }
   try {
     // A change marker is enough to invalidate cached state across tabs.
     window.localStorage.setItem(browserSessionKey, crypto.randomUUID());
