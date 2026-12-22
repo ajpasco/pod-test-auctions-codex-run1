@@ -28,11 +28,11 @@ export class ApiRequestError extends Error {
   }
 }
 
-async function request(path: string | URL, options: RequestInit = {}, signal?: AbortSignal) {
+async function request(path: string | URL, options: RequestInit = {}, signal: AbortSignal | null = AbortSignal.timeout(10_000)) {
   const result = await fetch(path, {
     ...options,
     cache: "no-store",
-    signal: signal ?? AbortSignal.timeout(10_000),
+    signal,
   });
   if (!result.ok) {
     const body: Partial<RegistrationProblems> = await result.json().catch(() => ({}));
@@ -105,8 +105,13 @@ export async function forwardSample(request: Request, segments: string[], origin
 }
 
 const csrfHeader = "x-csrf-protection";
+const watchAccountHeader = "x-watch-account";
+const watchOperationHeader = "x-watch-operation";
+const watchlistPath = "account/watchlist";
+const watchPath = /^account\/watchlist\/[0-9]+$/;
 const settingsAccountHeader = "x-settings-account";
 const browserSessionKey = "lotline:session-change";
+export const watchReloadRecoveryKey = "lotline:watch-reload";
 export const sessionCookieName = "__Host-lotline_session";
 export const sessionTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 type Credentials = components["schemas"]["SignIn"];
@@ -134,7 +139,23 @@ export function onBrowserSessionChange(listener: () => void) {
   };
 }
 
+export function clearLegacyWatchStorage() {
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith("lotline:watch-change:")) window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Some browsers disable storage entirely.
+  }
+}
+
 function notifyBrowserSessionChange() {
+  clearLegacyWatchStorage();
+  try {
+    window.sessionStorage.removeItem(watchReloadRecoveryKey);
+  } catch {
+    // The session change still invalidates in-memory watch state.
+  }
   try {
     // A change marker is enough to invalidate cached state across tabs.
     window.localStorage.setItem(browserSessionKey, crypto.randomUUID());
@@ -278,8 +299,32 @@ export async function readPublicLot(origin: URL, id: string) {
   }
 }
 
+export async function readWatchlist(origin: URL, session: string) {
+  const result = await request(new URL(watchlistPath, origin), {
+    headers: { Cookie: `${sessionCookieName}=${session}` },
+    redirect: "error",
+  });
+  return result.json() as Promise<operations["getWatchlist"]["responses"][200]["content"]["application/json"]>;
+}
+
+export async function readBrowserWatchlist(accountId: number, signal: AbortSignal) {
+  const result = await request(`/api/${watchlistPath}`, {
+    headers: { [watchAccountHeader]: String(accountId) },
+  }, signal);
+  return result.json() as Promise<PublicLotPage>;
+}
+
+export async function setAuctionWatch(id: number, accountId: number, watching: boolean, operation: string, signal: AbortSignal) {
+  const result = await request(`/api/${watchlistPath}/${id}`, {
+    method: watching ? "PUT" : "DELETE",
+    headers: { [csrfHeader]: "1", [watchAccountHeader]: String(accountId), [watchOperationHeader]: operation },
+  }, signal);
+  return result.json() as Promise<components["schemas"]["PrivateWatch"]>;
+}
+
 export function isSessionRoute(method: string, path: string): boolean {
-  return (method === "GET" && (path === "account" || path === "account/settings"))
+  return (method === "GET" && (path === "account" || path === "account/settings" || path === watchlistPath))
+    || ((method === "PUT" || method === "DELETE") && watchPath.test(path))
     || (method === "PATCH" && path === "account/settings")
     || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites" || accountFormPaths.includes(path)));
 }
@@ -322,12 +367,22 @@ export async function forwardSession(
     if (!expectedAccount) return Response.json({ code: "invalid_input" }, { status: 422 });
     headers.set(settingsAccountHeader, expectedAccount);
   }
+  if (path === watchlistPath || watchPath.test(path)) {
+    const expectedAccount = request.headers.get(watchAccountHeader);
+    if (!expectedAccount) return Response.json({ code: "invalid_input" }, { status: 422 });
+    headers.set(watchAccountHeader, expectedAccount);
+  }
+  if (watchPath.test(path)) {
+    const operation = request.headers.get(watchOperationHeader);
+    if (operation) headers.set(watchOperationHeader, operation);
+  }
   const url = new URL(path, apiOrigin);
-  if (path === "account/settings") url.search = request.nextUrl.search;
+  if (path === "account/settings" || watchPath.test(path)) url.search = request.nextUrl.search;
   const response = await proxyResponse(url, {
     method: request.method,
     body: hasJsonBody ? await request.text() : undefined,
     headers,
+    signal: watchPath.test(path) ? AbortSignal.timeout(20_000) : undefined,
   }, path === "account/settings" && request.method === "GET" ? [settingsAccountHeader] : []);
   const setCookie = response.headers.get("set-cookie");
   if (cookieName !== sessionCookieName && setCookie?.startsWith(`${sessionCookieName}=`)) {
@@ -341,7 +396,7 @@ async function proxyResponse(url: URL, options: RequestInit, additionalHeaders: 
     ...options,
     redirect: "error",
     cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
+    signal: options.signal === undefined ? AbortSignal.timeout(10_000) : options.signal,
   });
   const responseHeaders = new Headers({ "Cache-Control": "no-store" });
   for (const name of ["content-type", "x-request-id", "set-cookie", ...additionalHeaders]) {

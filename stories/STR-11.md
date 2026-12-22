@@ -29,3 +29,5 @@ Ending reminders and live display updates.
 Needs STR-2, STR-9 and STR-10.
 
 Check tap targets and card spacing against [BUG-6](BUG-6.md) and [BUG-8](BUG-8.md).
+
+Step 6 integrates STR-6, then STR-11, then STR-12. Each story starts from the same base. Keep one usable Alembic head on the current branch. At each integration, join or sequence the revisions present after syncing the earlier work, then verify the combined upgrade before merging. STR-12 integrates the draft revision last. Keep unrelated story branches separate until their turn.

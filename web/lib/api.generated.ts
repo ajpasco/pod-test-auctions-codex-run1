@@ -1928,7 +1928,9 @@ export interface operations {
     getWatchlist: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Watch-Account"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -1943,7 +1945,25 @@ export interface operations {
                     "application/json": components["schemas"]["PublicLotPage"];
                 };
             };
-            /** @description Invalid input */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1952,8 +1972,8 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Feature unavailable */
-            501: {
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1966,7 +1986,10 @@ export interface operations {
     watchAuction: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Watch-Account": string;
+                "X-Watch-Operation"?: string | null;
+            };
             path: {
                 auction_id: number;
             };
@@ -1983,7 +2006,43 @@ export interface operations {
                     "application/json": components["schemas"]["PrivateWatch"];
                 };
             };
-            /** @description Invalid input */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1992,8 +2051,8 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Feature unavailable */
-            501: {
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2006,7 +2065,10 @@ export interface operations {
     unwatchAuction: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Watch-Account": string;
+                "X-Watch-Operation"?: string | null;
+            };
             path: {
                 auction_id: number;
             };
@@ -2023,7 +2085,43 @@ export interface operations {
                     "application/json": components["schemas"]["PrivateWatch"];
                 };
             };
-            /** @description Invalid input */
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2032,8 +2130,8 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Feature unavailable */
-            501: {
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -9,6 +9,8 @@ import { AccountBar } from "../auth/AccountBar";
 import { SellFromAuction } from "../auth/ConfirmationAuctionLinks";
 import { CatalogClock, LotCountdown } from "../catalog/CatalogClock";
 import { LocalTime } from "../LocalTime";
+import { currentWatchlist } from "../watch/read";
+import { WatchButton, WatchSync } from "../watch/WatchButton";
 import { LotDialog } from "./LotDialog";
 import { LotGallery } from "./LotGallery";
 import { LotRetry } from "./LotRetry";
@@ -43,7 +45,7 @@ export async function LotDetails({ params, searchParams, overlay = false }: LotP
   const showConfirmation = !overlay && intent === "bid" && unconfirmed;
   const confirmationTitle = "Confirm your email to bid";
   const header = (
-    <AccountBar signedIn={account === "failed" ? null : account !== null}
+    <AccountBar signedIn={account === "failed" ? null : account !== null} showWatchlist={!showConfirmation}
       confirmationDisplayName={showConfirmation ? showConfirmation.display_name : undefined}
       sellLink={showConfirmation && <SellFromAuction lotId={id} bidIntent navigation />}
     />
@@ -78,7 +80,7 @@ export async function LotDetails({ params, searchParams, overlay = false }: LotP
   );
 }
 
-function LotContent({ lot, live, account, intent, id, overlay, header }: {
+async function LotContent({ lot, live, account, intent, id, overlay, header }: {
   lot: NonNullable<Awaited<ReturnType<typeof readPublicLot>>>;
   live: boolean;
   account: Awaited<ReturnType<typeof currentAccount>> | "failed";
@@ -87,6 +89,8 @@ function LotContent({ lot, live, account, intent, id, overlay, header }: {
   overlay: boolean;
   header: ReactNode;
 }) {
+  const watchlist = account && account !== "failed"
+    ? await currentWatchlist().catch(() => "failed" as const) : null;
   const status = lot.status;
   const priceLabel = status === "sold" ? "Sold for"
     : status === "cancelled" ? "Price at cancellation"
@@ -148,6 +152,17 @@ function LotContent({ lot, live, account, intent, id, overlay, header }: {
         {live && account && account !== "failed" && account.email_confirmed && intent === "bid" && (
           <p className="note" role="status">You signed in to bid on this lot.</p>
         )}
+        {account && account !== "failed" && watchlist && watchlist !== "failed" && (
+          <>
+            <WatchSync accountId={account.id} detail />
+            <div className="actions">
+              <WatchButton accountId={account.id} id={lot.auction_id} title={lot.title}
+                snapshot={watchlist.snapshot} watched={watchlist.items.some((item) => item.auction_id === lot.auction_id)}
+                showSharedError />
+            </div>
+          </>
+        )}
+        {watchlist === "failed" && <LotRetry account />}
       </div>
       <div className="lot-description">
         <h2>Description</h2>

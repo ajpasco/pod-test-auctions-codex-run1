@@ -322,6 +322,15 @@ watches = Table(
     created_at(),
 )
 
+watch_operations = Table(
+    "watch_operations",
+    metadata,
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("operation_id", UUID(as_uuid=True), primary_key=True),
+    Column("auction_id", BigInteger, nullable=False),
+    Column("watching", Boolean, nullable=False),
+)
+
 notifications = Table(
     "notifications",
     metadata,

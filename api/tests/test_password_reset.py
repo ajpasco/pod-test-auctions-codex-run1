@@ -276,6 +276,9 @@ def test_reset_intake_limits_database_access_before_checkout(
 def test_downgrade_refuses_pending_password_resets(scratch_database: psycopg.Connection) -> None:
     db = scratch_database
     settings_args = [sys.executable, "-m", "alembic", "downgrade", "0006"]
+    revision_query = "SELECT version_num FROM alembic_version"
+    starting_revisions = db.execute(revision_query).fetchall()
+    assert len(starting_revisions) == 1
     request = db.execute(
         "INSERT INTO password_reset_requests (sealed_destination) VALUES ('sample') RETURNING *"
     ).fetchone()
@@ -283,12 +286,12 @@ def test_downgrade_refuses_pending_password_resets(scratch_database: psycopg.Con
     assert result.returncode != 0
     assert "Cannot downgrade with pending password reset requests" in result.stderr
     assert db.execute("SELECT * FROM password_reset_requests").fetchall() == [request]
-    assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0007",)
+    assert db.execute(revision_query).fetchall() == starting_revisions
 
     issue_requests()
     assert db.execute("SELECT * FROM password_reset_requests").fetchall() == []
     subprocess.run(settings_args, capture_output=True, text=True, check=True)
-    assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0006",)
+    assert db.execute(revision_query).fetchall() == [("0006",)]
 
 
 @pytest.mark.parametrize("expired", [False, True], ids=["key-restored", "request-expired"])

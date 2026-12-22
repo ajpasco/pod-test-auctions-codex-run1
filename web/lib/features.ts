@@ -21,7 +21,7 @@ export const featureMenu: readonly FeatureLink[] = [
   { href: "/reset/confirm", label: "Choose a new password", group: "account", operation: "resetPassword", enabled: true },
   { href: "/settings", label: "Settings", group: "account", operation: "updateSettings", enabled: true },
   { href: "/settings/delete", label: "Delete account", group: "account", operation: "deleteAccount", enabled: false },
-  { href: "/watchlist", label: "Watchlist", group: "account", operation: "getWatchlist", enabled: false },
+  { href: "/watchlist", label: "Watchlist", group: "account", operation: "getWatchlist", enabled: true },
   { href: "/my-bids", label: "My bids", group: "account", operation: "getMyBids", enabled: false },
   { href: "/orders", label: "Orders", group: "account", operation: "getMyOrders", enabled: false },
   { href: "/orders/[id]", label: "Order", group: "account", operation: "getOrder", enabled: false },

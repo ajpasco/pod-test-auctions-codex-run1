@@ -1,0 +1,9 @@
+.panel {
+  max-width: 960px;
+}
+
+@media (min-width: 741px) {
+  .panel .cards {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  }
+}
