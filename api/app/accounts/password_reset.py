@@ -76,15 +76,20 @@ async def request_reset(db: AsyncSession, email: str, origin: str, settings: Set
             )
         )
     else:
-        # Keep one replacement in this window without looking up the account at intake.
+        # Keep one replacement in this window regardless of account visibility.
         await db.execute(
             update(rate_limits)
             .where(*address, rate_limits.c.window_start == active_window.window_start)
             .values(count=2)
         )
+    # An ordinary MVCC read sees only committed accounts, without waiting for
+    # account row locks. Keep the same queue write and response for either result.
+    account_id = await db.scalar(select(users.c.id).where(func.lower(users.c.email) == email))
     await db.execute(
         password_reset_requests.insert().values(
-            sealed_destination=settings.seal_key.encrypt(f"{email}\n{origin}".encode()).decode(),
+            sealed_destination=settings.seal_key.encrypt(
+                f"{account_id if account_id is not None else ''}\n{email}\n{origin}".encode()
+            ).decode(),
             created_at=now,
         )
     )
@@ -142,7 +147,14 @@ async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
                 sealed = request.sealed_destination.encode()
                 try:
                     destination = settings.seal_key.decrypt(sealed)
-                    email, origin = destination.decode().split("\n", 1)
+                    parts = destination.decode().split("\n", 2)
+                    legacy = len(parts) == 2
+                    if legacy:
+                        email, origin = parts
+                        account_id = None
+                    else:
+                        captured_id, email, origin = parts
+                        account_id = int(captured_id) if captured_id else None
                 except InvalidToken:
                     unreadable = request.retry_at is None
                     if is_fernet_envelope(sealed):
@@ -153,9 +165,17 @@ async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
                     # Roll back the failed issuance while keeping the request row locked.
                     try:
                         async with db.begin_nested():
-                            retry_at = await issue_reset(
-                                db, request.created_at, email, origin, settings.seal_key
-                            )
+                            if account_id is None and not legacy:
+                                await release_replacement_slot(db, email, request.created_at)
+                            else:
+                                retry_at = await issue_reset(
+                                    db,
+                                    request.created_at,
+                                    email,
+                                    origin,
+                                    settings.seal_key,
+                                    account_id=account_id,
+                                )
                     except OperationalError as error:
                         if not isinstance(error.orig, LockNotAvailable):
                             raise
@@ -195,11 +215,16 @@ async def issue_reset(
     email: str,
     origin: str,
     seal_key: Fernet,
+    *,
+    account_id: int | None,
 ) -> datetime | None:
+    # Older queued requests contain only the destination and use the original
+    # insertion-time check. New requests are bound to the account seen at intake.
+    identity = users.c.created_at <= created_at if account_id is None else users.c.id == account_id
     account = (
         await db.execute(
             select(users.c.id, users.c.email)
-            .where(func.lower(users.c.email) == email, users.c.created_at <= created_at)
+            .where(func.lower(users.c.email) == email, identity)
             .with_for_update(nowait=True)
         )
     ).one_or_none()

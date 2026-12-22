@@ -14,9 +14,12 @@
    is applied. When replacing workers that lack the reset email expiry check,
    pause password reset requests at ingress and drain in-flight requests.
    Drain and stop those workers before starting the new worker. Retire any
-   older reset scanner before the new scanner starts. Deploy the web server
-   that redirects query-based reset links before enabling a worker that sends
-   them. The confirmation page continues to accept existing fragment links.
+   older reset scanner before the new scanner starts. Install the current
+   scanner before enabling API replicas that capture account identity at reset
+   intake. The scanner also reads requests already queued by the older API.
+   Deploy the web server that redirects query-based reset links before enabling
+   a worker that sends them. The confirmation page continues to accept existing
+   fragment links.
 4. Set the deployment shell variable `TRUSTED_PROXY_IPS` to the verified
    forwarding proxies' comma-separated IPs or CIDRs as described in the
    [README's ingress setup](../../README.md#environments). Start the API with
@@ -59,17 +62,35 @@ baseline tables contain rows or if the queue contains queued or running jobs.
 The existing marketplace retention guard also applies. A refusal rolls back the
 whole downgrade, preserving the records, queued work and starting revision.
 
-Before deploying a worker without reset quarantine or reset email expiry
-checks, or downgrading past `0007`, stop admitting new password reset requests
-at ingress and drain in-flight requests. Keep the current expiry-aware worker
-running until `SELECT count(*) FROM password_reset_requests;` returns zero.
-Keep reset email delivery and reconciliation on expiry-aware workers until
-`SELECT count(*) FROM notifications WHERE kind = 'reset_password' AND status IN ('pending', 'claimed', 'reconcile');`
-also returns zero. Only then start any replacement email worker that lacks the
-reset expiry check. Stop the reset-scanning replicas before removing any schema
-they use. Start workers compatible with the resulting schema and API.
+During an API or web rollback, retain the credential-safe redirect for reset
+links already sent and keep the current worker if it is healthy. To roll back
+to a sender without the reset expiry check, pause reset intake at ingress and
+drain in-flight requests. If the previous worker also runs an older reset
+scanner, keep the current worker until the current scanner clears
+`password_reset_requests`. A previous worker with no reset scanner can run
+with that queue intact. Drain and stop all reset scanners and email senders,
+including email queue workers. With those processes stopped, run
+[`park-reset-email.sql`](park-reset-email.sql) against the live database.
+The infinite lease makes pending, claimed and reconciling reset mail
+ineligible for the previous sender while retaining its delivery ID,
+submission marker and payload. Keep manual reconciliation paused for
+parked rows. Retain revision `0007` and its request queue on binary rollback.
+Restart the previous sender for other mail and keep reset intake paused until
+the current scanner and expiry-aware sender return.
+
+To resume reset delivery, stop the older senders before clearing the hold.
+Using the current expiry-aware release, set `lease_expires_at` to `NULL`
+for rows in `notifications` with `kind = 'reset_password'`,
+`status IN ('pending', 'claimed', 'reconcile')` and
+`lease_expires_at = 'infinity'::timestamptz`. The current sender checks provider
+history for previous submissions and checks token validity before sending.
+Start the current scanner and sender, then reopen reset intake.
+
+For a separate schema downgrade past `0007`, keep reset intake paused and
+let the current scanner clear the request queue before stopping it.
 Revision `0007` refuses to drop the table while any requests remain,
-including requests awaiting retry.
+including requests awaiting retry. Unresolved reset mail stays parked in
+`notifications`, which is retained when downgrading to `0006`.
 
 On `password_reset_request_unreadable`, check that the API and worker have
 the expected `SEAL_KEY` and restore the key used to seal pending work.
