@@ -8,12 +8,13 @@ import { LotLink } from "../lots/LotLink";
 import { LotCountdown } from "./CatalogClock";
 import { LotPhoto } from "./LotPhoto";
 
-export function LotCard({ lot, guestWatch = false, accountId, snapshot, watched = false }: {
+export function LotCard({ lot, guestWatch = false, accountId, snapshot, watched = false, showSharedError = false }: {
   lot: PublicLotCard;
   guestWatch?: boolean;
   accountId?: number;
   snapshot?: string;
   watched?: boolean;
+  showSharedError?: boolean;
 }) {
   const status = { scheduled: "Scheduled", sold: "Sold", unsold: "Unsold", cancelled: "Cancelled" } as const;
   const label = lot.status === "live" ? undefined : status[lot.status];
@@ -33,7 +34,7 @@ export function LotCard({ lot, guestWatch = false, accountId, snapshot, watched 
     <article className="card catalog-card">
       {accountId !== undefined && snapshot ? (
         <WatchButton accountId={accountId} id={lot.auction_id} title={lot.title} watched={watched}
-          snapshot={snapshot} media={media} />
+          snapshot={snapshot} media={media} showSharedError={showSharedError} />
       ) : <div className="media">{media}</div>}
       <div className="card-copy">
         <h3><LotLink id={lot.auction_id}>{lot.title}</LotLink></h3>

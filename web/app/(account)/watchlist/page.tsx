@@ -44,7 +44,8 @@ export default async function WatchlistPage() {
                 <CatalogClock>
                   <div className={`grid ${styles.cards}`}>
                     {watchlist.items.map((lot) => (
-                      <LotCard key={lot.auction_id} lot={lot} accountId={account.id} snapshot={watchlist.snapshot} watched />
+                      <LotCard key={lot.auction_id} lot={lot} accountId={account.id} snapshot={watchlist.snapshot}
+                        watched showSharedError />
                     ))}
                   </div>
                 </CatalogClock>

@@ -111,17 +111,6 @@ async function LotContent({ lot, live, account, intent, id, overlay, header }: {
           {" · Lot "}{id}{" · "}{lot.category}
         </p>
         <h1>{lot.title}</h1>
-        {account && account !== "failed" && watchlist && watchlist !== "failed" && (
-          <>
-            <WatchSync accountId={account.id} detail />
-            <div className="actions">
-              <WatchButton accountId={account.id} id={lot.auction_id} title={lot.title}
-                snapshot={watchlist.snapshot} watched={watchlist.items.some((item) => item.auction_id === lot.auction_id)}
-                showSharedError />
-            </div>
-          </>
-        )}
-        {watchlist === "failed" && <LotRetry account />}
         <p className="muted">{priceLabel}</p>
         <p className="money">{formatUsd(lot.price_cents)}</p>
         <p>{lot.bid_count} {lot.bid_count === 1 ? "bid" : "bids"}</p>
@@ -163,6 +152,17 @@ async function LotContent({ lot, live, account, intent, id, overlay, header }: {
         {live && account && account !== "failed" && account.email_confirmed && intent === "bid" && (
           <p className="note" role="status">You signed in to bid on this lot.</p>
         )}
+        {account && account !== "failed" && watchlist && watchlist !== "failed" && (
+          <>
+            <WatchSync accountId={account.id} detail />
+            <div className="actions">
+              <WatchButton accountId={account.id} id={lot.auction_id} title={lot.title}
+                snapshot={watchlist.snapshot} watched={watchlist.items.some((item) => item.auction_id === lot.auction_id)}
+                showSharedError />
+            </div>
+          </>
+        )}
+        {watchlist === "failed" && <LotRetry account />}
       </div>
       <div className="lot-description">
         <h2>Description</h2>
