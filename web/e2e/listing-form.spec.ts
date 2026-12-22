@@ -409,6 +409,42 @@ test("a timed-out final upload keeps the next selection until retry resolves", a
   await expect(page.getByRole("img", { name: "Photo 8", exact: true })).toHaveJSProperty("naturalWidth", 2);
 });
 
+test("confirmed removal clears the warning for a rejected ninth photo", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-admin@lotline.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse/);
+  await page.goto("/sell");
+  await fillStartNow(page, "Keep the camera draft");
+
+  const picker = page.getByLabel("Photos", { exact: true });
+  const images = page.getByRole("img", { name: /^Photo / });
+  const warning = page.getByText("Add 1–8 photos", { exact: true });
+  const file = { name: "camera.png", mimeType: "image/png", buffer: pixel };
+  await expect(picker).toBeEnabled();
+  const existing = await images.count();
+  if (existing < 8) {
+    await picker.setInputFiles(Array.from({ length: 8 - existing }, () => file));
+  }
+  await expect(images).toHaveCount(8, { timeout: 15_000 });
+  await picker.setInputFiles(file);
+  await expect(warning).toBeVisible();
+
+  const remove = page.getByRole("button", { name: "Remove photo 8", exact: true });
+  await remove.click();
+  await page.getByRole("button", { name: "Keep photo" }).click();
+  await expect(images).toHaveCount(8);
+  await expect(warning).toBeVisible();
+
+  await remove.click();
+  await page.getByRole("button", { name: "Confirm removal" }).click();
+  await expect(images).toHaveCount(7);
+  await expect(warning).toHaveCount(0);
+  await expect(picker).toHaveAttribute("aria-invalid", "false");
+  await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Keep the camera draft");
+});
+
 for (const { width, height } of [
   { width: 1280, height: 750 },
   { width: 390, height: 750 },

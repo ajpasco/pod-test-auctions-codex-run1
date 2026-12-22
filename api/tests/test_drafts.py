@@ -4,6 +4,8 @@ from io import BytesIO
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from PIL import Image
 from pillow_heif import register_heif_opener
@@ -22,6 +24,21 @@ HEADERS = {
     "X-CSRF-Protection": "1",
 }
 PASSWORD = "Lotline sample account 2026"  # noqa: S105 -- public sample fixture.
+
+
+def test_drafts_extend_the_batch_migration_head() -> None:
+    scripts = ScriptDirectory.from_config(Config("alembic.ini"))
+    (head,) = scripts.get_heads()
+    revisions = list(scripts.walk_revisions())
+
+    assert len({migration.revision for migration in revisions}) == len(revisions)
+    draft = next(migration for migration in revisions if "seller drafts" in migration.doc)
+    assert draft.revision == head
+    assert draft.down_revision == "0008_merge_reset_and_watch"
+    reset = scripts.get_revision("0007")
+    watch = scripts.get_revision("0007_watch_operations")
+    assert reset is not None and "reset requests" in reset.doc
+    assert watch is not None and "watch outcomes" in watch.doc
 
 
 def sign_in(client: TestClient, role: str) -> None:
