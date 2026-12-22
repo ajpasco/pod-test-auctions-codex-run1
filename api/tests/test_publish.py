@@ -211,3 +211,38 @@ def test_scheduled_lot_activates_once_under_repeated_delivery(seller):
     assert row["status"] == "live"
     assert row["id"] == listing["id"]
     assert client.get(f"/auctions/{auction_id}").json()["revision"] == 2
+
+
+def test_activation_recovery_skips_expired_scheduled_lot(seller):
+    client, engine, _, photo, _ = seller
+    start = datetime.now(UTC) + timedelta(hours=1)
+    response = publish(client, save(client, photo, start.isoformat()))
+    assert response.status_code == 200, response.text
+    listing = response.json()
+    assert listing["status"] == "scheduled"
+    auction_id = listing["auction_id"]
+
+    with engine.begin() as db:
+        db.execute(
+            text("""
+                UPDATE auctions
+                SET starts_at = statement_timestamp() - interval '4 days',
+                    ends_at = statement_timestamp() - interval '1 day',
+                    effective_end_at = statement_timestamp() - interval '1 day'
+                WHERE id = :lot
+            """),
+            {"lot": auction_id},
+        )
+
+    from app.jobs.activate_lot import activate_due_lots
+
+    async def recover():
+        worker_engine = make_engine(load_settings("worker").database_connect_args)
+        try:
+            await activate_due_lots(worker_engine)
+        finally:
+            await worker_engine.dispose()
+
+    asyncio.run(recover())
+    log = client.get(f"/auctions/{auction_id}/log").json()
+    assert (log["status"], log["entries"]) == ("Scheduled", [])
