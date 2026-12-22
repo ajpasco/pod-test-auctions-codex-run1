@@ -72,6 +72,20 @@ baseline tables contain rows or if the queue contains queued or running jobs.
 The existing marketplace retention guard also applies. A refusal rolls back the
 whole downgrade, preserving the records, queued work and starting revision.
 
+During a binary rollback, keep `0007_watch_operations` applied. Keep the API
+and web components that handle Watch and Unwatch operation IDs in service so
+delayed retries can still match their original receipts. If the rollback
+requires older components for those routes, pause Watch and Unwatch writes at
+ingress and drain in-flight requests before switching. Resume writes once all
+serving components handle operation IDs again.
+
+For a separate schema downgrade past `0007_watch_operations`, pause and drain
+Watchlist writes first. Run Alembic from a release that includes the Watchlist
+receipt guard. The migration holds an exclusive lock while checking and
+dropping the table. It permits the downgrade only when the receipt table is
+empty. If it refuses, keep the live schema and receipts and recover using
+compatible binaries or a forward fix.
+
 During an API or web rollback, retain the credential-safe redirect for reset
 links already sent. Retain revision `0007` on binary rollback. Pause reset
 intake at ingress and drain in-flight requests before switching any reset

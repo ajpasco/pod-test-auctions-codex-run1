@@ -26,4 +26,17 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("LOCK TABLE watch_operations IN ACCESS EXCLUSIVE MODE")
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM watch_operations) THEN
+                RAISE EXCEPTION 'Cannot downgrade with confirmed watch operation receipts'
+                    USING ERRCODE = 'object_not_in_prerequisite_state';
+            END IF;
+        END
+        $$;
+        """
+    )
     op.drop_table("watch_operations")
