@@ -30,6 +30,13 @@
   inset: 0;
 }
 
+@media (min-width: 741px) {
+  .draft-fields .field,
+  #listing-photos {
+    scroll-margin-block-start: 64px;
+  }
+}
+
 @media (max-width: 740px) {
   .draft-form {
     grid-template-rows: auto minmax(0, 1fr);

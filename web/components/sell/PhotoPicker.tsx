@@ -88,6 +88,7 @@ export function PhotoPicker({
 }) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const pendingAction = useRef(false);
+  const waitingForSlot = useRef<PhotoSelection[]>([]);
   const photoInput = useRef<HTMLInputElement>(null);
   const removalTrigger = useRef<HTMLButtonElement>(null);
   const keepPhoto = useRef<HTMLButtonElement>(null);
@@ -96,20 +97,28 @@ export function PhotoPicker({
     if (confirming) keepPhoto.current?.focus();
   }, [confirming]);
 
-  async function process(selected: PhotoSelection[], queue: PhotoSelection[], initial: string[]) {
+  async function process(
+    selected: PhotoSelection[], additions: PhotoSelection[], initial: string[], retry?: PhotoSelection,
+  ) {
     if (pendingAction.current) return;
     pendingAction.current = true;
     setBusy(true);
     setMessages(initial);
+    const queue = [...(retry ? [retry] : []), ...waitingForSlot.current, ...additions];
+    waitingForSlot.current = [];
     let current = selected;
     function report(message: string) {
       setMessages((old) => old.includes(message) ? old : [...old, message]);
     }
     try {
-      for (const photo of queue) {
+      for (const [index, photo] of queue.entries()) {
         if (!current.some(({ id }) => id === photo.id)) {
           if (current.length >= 8) {
-            report(photoLimitMessage);
+            if (current.every(({ status }) => status === "ready")) {
+              report(photoLimitMessage);
+            } else {
+              waitingForSlot.current = queue.slice(index);
+            }
             break;
           }
           current = [...current, photo];
@@ -171,7 +180,7 @@ export function PhotoPicker({
   }
 
   function reselect(photo: PhotoSelection, file: File) {
-    if (isSupported(file)) void process(photos, [{ ...photo, file }], []);
+    if (isSupported(file)) void process(photos, [], [], { ...photo, file });
     else setMessages([formatMessage]);
   }
 
@@ -179,17 +188,20 @@ export function PhotoPicker({
     if (pendingAction.current) return;
     pendingAction.current = true;
     setBusy(true);
+    const remaining = photos.filter((photo) => photo.id !== id);
     try {
       await removeDraftPhoto(seller, id);
-      setPhotos(photos.filter((photo) => photo.id !== id));
+      setPhotos(remaining);
       setConfirming(null);
-      requestAnimationFrame(() => photoInput.current?.focus());
     } catch (failure) {
       if (!onAccessDenial(failure)) setMessages([uploadMessage(failure)]);
+      return;
     } finally {
       pendingAction.current = false;
       setBusy(false);
     }
+    if (waitingForSlot.current.length) await process(remaining, [], []);
+    requestAnimationFrame(() => photoInput.current?.focus());
   }
 
   const errors = [...new Set([...messages, ...(error ? [error] : [])])];
@@ -234,7 +246,7 @@ export function PhotoPicker({
             <div className="actions">
               {photo.status !== "ready" && photo.status !== "reselect" && !busy && (
                 <button type="button" disabled={disabled || confirming !== null}
-                  onClick={() => void process(photos, [photo], [])}>
+                  onClick={() => void process(photos, [], [], photo)}>
                   Retry photo {index + 1}
                 </button>
               )}

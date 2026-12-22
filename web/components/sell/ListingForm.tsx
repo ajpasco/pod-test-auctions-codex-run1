@@ -220,7 +220,11 @@ export default function ListingForm({ seller }: { seller: number }) {
     const first = Object.keys(next)[0];
     if (!first) return;
     requestAnimationFrame(() => {
-      document.getElementById(first === "photo_ids" ? "listing-photos" : first)?.focus();
+      const control = document.getElementById(first === "photo_ids" ? "listing-photos" : first);
+      if (!control) return;
+      control.focus({ preventScroll: true });
+      const field = first === "photo_ids" ? control : control.closest(".field");
+      field?.scrollIntoView({ block: "nearest" });
     });
   }
 
