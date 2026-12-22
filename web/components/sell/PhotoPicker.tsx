@@ -213,18 +213,20 @@ export function PhotoPicker({
     : null;
   return (
     <div className="field">
-      <label htmlFor="listing-photos">Photos</label>
-      <input ref={photoInput} id="listing-photos" type="file" accept={acceptPhotos} multiple
-        disabled={disabled || busy || confirming !== null} aria-invalid={errors.length > 0}
-        aria-describedby="listing-photo-hint listing-photo-errors"
-        onChange={(event) => {
-          if (event.currentTarget.files) select(event.currentTarget.files);
-          event.currentTarget.value = "";
-        }} />
-      <small id="listing-photo-hint">1–8 JPEG, PNG or HEIC photos, up to 10 MB each.</small>
-      <div className="field" id="listing-photo-errors" aria-live="polite">
-        {errors.map((message) => <small key={message} className="error">{message}</small>)}
-        {keptHint && <small>{keptHint}</small>}
+      <div className="field">
+        <label htmlFor="listing-photos">Photos</label>
+        <input ref={photoInput} id="listing-photos" type="file" accept={acceptPhotos} multiple
+          disabled={disabled || busy || confirming !== null} aria-invalid={errors.length > 0}
+          aria-describedby="listing-photo-hint listing-photo-errors"
+          onChange={(event) => {
+            if (event.currentTarget.files) select(event.currentTarget.files);
+            event.currentTarget.value = "";
+          }} />
+        <small id="listing-photo-hint">1–8 JPEG, PNG or HEIC photos, up to 10 MB each.</small>
+        <div className="field" id="listing-photo-errors" aria-live="polite">
+          {errors.map((message) => <small key={message} className="error">{message}</small>)}
+          {keptHint && <small>{keptHint}</small>}
+        </div>
       </div>
       <ol className="draft-photos">
         {photos.map((photo, index) => (

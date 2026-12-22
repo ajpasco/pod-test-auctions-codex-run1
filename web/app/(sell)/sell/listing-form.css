@@ -31,8 +31,7 @@
 }
 
 @media (min-width: 741px) {
-  .draft-fields .field,
-  #listing-photos {
+  .draft-fields .field {
     scroll-margin-block-start: 64px;
   }
 }

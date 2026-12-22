@@ -46,6 +46,10 @@ const validationFields: Record<keyof Values, FieldName> = {
   start: "starts_at", scheduled: "starts_at", instant: "starts_at",
 };
 
+function hasValidPhotos(photos: PhotoSelection[]) {
+  return photos.length >= 1 && photos.length <= 8 && photos.every(({ status }) => status === "ready");
+}
+
 function valuesFrom(details: DraftDetails | null): Values {
   if (!details) return empty;
   return {
@@ -198,13 +202,21 @@ export default function ListingForm({ seller }: { seller: number }) {
       [key]: value,
       ...(key === "scheduled" ? { instant: "" } : {}),
     }));
-    const field = validationFields[key];
+    clearError(validationFields[key]);
+  }
+
+  function clearError(field: FieldName) {
     setErrors((current) => {
       if (!current[field]) return current;
       const next = { ...current };
       delete next[field];
       return next;
     });
+  }
+
+  function updatePhotos(next: PhotoSelection[]) {
+    setPhotos(next);
+    if (hasValidPhotos(next)) clearError("photo_ids");
   }
 
   function field(id: FieldName) {
@@ -223,8 +235,7 @@ export default function ListingForm({ seller }: { seller: number }) {
       const control = document.getElementById(first === "photo_ids" ? "listing-photos" : first);
       if (!control) return;
       control.focus({ preventScroll: true });
-      const field = first === "photo_ids" ? control : control.closest(".field");
-      field?.scrollIntoView({ block: "nearest" });
+      control.closest(".field")?.scrollIntoView({ block: "nearest" });
     });
   }
 
@@ -241,11 +252,10 @@ export default function ListingForm({ seller }: { seller: number }) {
     const duration = durations.find((item) => String(item) === values.duration);
     const price = /^\d+(?:\.\d{1,2})?$/u.test(values.price) ? Math.round(Number(values.price) * 100) : 0;
     const scheduled = choices.length === 1 ? choices[0] : choices.find((instant) => instant === values.instant);
-    const selected = photos.filter(({ status }) => status === "ready");
     if (!title || Array.from(title).length > 80) next.title = messages.title;
     if (!description || Array.from(description).length > 2000) next.description = messages.description;
     if (!category) next.category = messages.category;
-    if (!selected.length || selected.length !== photos.length) next.photo_ids = messages.photo_ids;
+    if (!hasValidPhotos(photos)) next.photo_ids = messages.photo_ids;
     if (price < 100 || price > 1_000_000) next.starting_price_cents = messages.starting_price_cents;
     if (!duration) next.duration_days = messages.duration_days;
     if (!values.start || (values.start === "scheduled" && !scheduled)) next.starts_at = messages.starts_at;
@@ -258,10 +268,10 @@ export default function ListingForm({ seller }: { seller: number }) {
         title, description, category, duration_days: duration,
         starting_price_cents: price,
         starts_at: values.start === "now" ? null : scheduled!,
-        photo_ids: selected.map(({ id }) => id),
+        photo_ids: photos.map(({ id }) => id),
       });
       setPhotos(saved.photos.map((photo) => ({
-        ...photo, name: selected.find(({ id }) => id === photo.id)?.name,
+        ...photo, name: photos.find(({ id }) => id === photo.id)?.name,
       })));
       setPhotoMessages([]);
       setPreview(saved.details);
@@ -339,7 +349,7 @@ export default function ListingForm({ seller }: { seller: number }) {
                 {categories.map((category) => <option key={category}>{category}</option>)}
               </select>
             </Field>
-            <PhotoPicker seller={seller} photos={photos} setPhotos={setPhotos} busy={photoBusy}
+            <PhotoPicker seller={seller} photos={photos} setPhotos={updatePhotos} busy={photoBusy}
               setBusy={setPhotoBusy} disabled={saving} error={errors.photo_ids} onAccessDenial={handleAccessDenial}
               messages={photoMessages} setMessages={setPhotoMessages} />
             <div className="spread">
