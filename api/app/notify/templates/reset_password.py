@@ -9,7 +9,7 @@ PATH = "/reset/confirm"
 
 
 def reset_message(origin: str, token: str, recipient: str) -> tuple[str, str]:
-    link = urljoin(origin, PATH + "#" + urlencode({"token": token}))
+    link = urljoin(origin, PATH + "?" + urlencode({"token": token}))
     return action_message(
         SUBJECT,
         "This link works once and expires in 1 hour.",
@@ -21,7 +21,7 @@ def reset_message(origin: str, token: str, recipient: str) -> tuple[str, str]:
 
 
 def reset_message_token(body: str) -> str | None:
-    # Accept the old query format when reconciling previously queued mail.
+    # Accept fragment links when reconciling previously queued mail.
     link = body.rpartition("\n")[2].removeprefix(f"{ACTION}: ")
     try:
         url = urlsplit(link)

@@ -14,12 +14,9 @@
    is applied. When replacing workers that lack the reset email expiry check,
    pause password reset requests at ingress and drain in-flight requests.
    Drain and stop those workers before starting the new worker. Retire any
-   older reset scanner before the new scanner starts. When upgrading from
-   query-based reset links, pause new reset requests and let existing links
-   expire before switching the web and worker together. Confirm reset intake
-   is drained and no legacy reset message is still eligible for delivery.
-   Users with an older link can request a new one from the unavailable-link
-   screen when reset requests reopen.
+   older reset scanner before the new scanner starts. Deploy the web server
+   that redirects query-based reset links before enabling a worker that sends
+   them. The confirmation page continues to accept existing fragment links.
 4. Set the deployment shell variable `TRUSTED_PROXY_IPS` to the verified
    forwarding proxies' comma-separated IPs or CIDRs as described in the
    [README's ingress setup](../../README.md#environments). Start the API with
@@ -30,10 +27,12 @@
    ingress. Each process receives its own environment.
 5. Confirm readiness and verify forwarding on the target ingress before
    shifting traffic. Configure every web ingress layer and its telemetry
-   exports to record only the path from the request URI and omit Referer
-   values. On the target hostname, visit
-   `/reset/confirm?token=reset-ingress-probe-NEVER-A-REAL-TOKEN` with a unique
-   suffix. Use the request time or request ID to find the corresponding
+   exports to record only the path from the request URI and omit Referer and
+   redirect response header values. Generate a disposable probe with
+   `probe="$(openssl rand -hex 21)A"` and visit
+   `/reset/confirm?token=$probe` on the target hostname. Confirm the redirect
+   moves the probe to a fragment and the browser shows the unavailable-link
+   screen. Use the request time or request ID to find the corresponding
    records across the CDN, load balancer, reverse proxy and log or trace
    collectors. Verify the path is visible wherever the request is logged
    and the probe value is absent from access logs, error logs and traces.

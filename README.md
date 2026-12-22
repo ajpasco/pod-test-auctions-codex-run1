@@ -196,10 +196,13 @@ database connection per API replica for reset intake.
 At every public web ingress, including the CDN, load balancer and reverse
 proxy, log the request method and path. Omit raw request URIs, query strings,
 Referer values and request bodies from access logs, error logs and exported
-telemetry. Reset email links carry the credential in the URL fragment. The
-browser reads it locally and sends it only in the reset check and confirmation
-POST bodies. Disable click tracking for reset emails and verify that the
-delivered link preserves its fragment. Verify ingress logging using the
+telemetry. Reset email links carry the credential in the query string. The
+web server launched by `npm --prefix web run dev` or `npm --prefix web run start`
+redirects the request before it reaches Next.js. It moves the credential into
+a URL fragment, which the browser reads locally and sends in the reset check
+and confirmation POST bodies. Omit redirect response headers from telemetry.
+Disable click tracking for reset emails and verify that the delivered link
+reaches the redirect intact. Verify ingress logging using the
 [pre-traffic drill](docs/runbooks/migrations.md).
 
 ## Checks
