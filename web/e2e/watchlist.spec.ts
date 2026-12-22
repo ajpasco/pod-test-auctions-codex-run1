@@ -1170,3 +1170,76 @@ for (const width of [1280, 390]) {
     }
   });
 }
+
+for (const width of [1280, 390]) {
+  test(`a delayed unwatch reconciles a newer Watchlist snapshot at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, "seller");
+    const title = "1989 Porsche 911 Turbo";
+    const featured = page.getByRole("region", { name: "Featured auctions" });
+    await featured.getByRole("button", { name: `Watch ${title}`, exact: true }).click();
+    const unwatch = featured.getByRole("button", { name: `Unwatch ${title}`, exact: true });
+    await expect(unwatch).toBeEnabled();
+
+    const committed = Promise.withResolvers<void>();
+    const releaseWrite = Promise.withResolvers<void>();
+    const releaseReads = Promise.withResolvers<void>();
+    await page.route("**/api/account/watchlist/*", async (route) => {
+      const request = route.request();
+      expect(request.method()).toBe("DELETE");
+      const response = await context.request.delete(request.url(), { headers: await request.allHeaders() });
+      expect(response.ok()).toBe(true);
+      // A device without this page's broadcast channel saves a newer state.
+      const rewatch = await context.request.put(request.url(), {
+        headers: { ...await request.allHeaders(), "x-watch-operation": crypto.randomUUID() },
+      });
+      expect(rewatch.ok()).toBe(true);
+      committed.resolve();
+      await releaseWrite.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+
+    try {
+      await unwatch.click();
+      await committed.promise;
+      const menu = page.locator("header details > summary").filter({ hasText: "Menu" });
+      if (await menu.isVisible()) await menu.click();
+      await page.getByRole("link", { name: "Watchlist", exact: true }).filter({ visible: true }).click();
+      const saved = page.getByRole("region", { name: "Watchlist" })
+        .getByRole("button", { name: new RegExp(`^(Watch|Unwatch) ${title}$`) });
+      await expect(saved).toBeDisabled();
+      await expect(saved).toHaveAttribute("aria-pressed", "true");
+
+      await page.route((url) => url.pathname === "/watchlist" && url.searchParams.has("_rsc"), async (route) => {
+        await releaseReads.promise;
+        await route.continue();
+      });
+      await page.route("**/api/account/watchlist", async (route) => {
+        await releaseReads.promise;
+        await route.continue();
+      });
+      const read = page.waitForRequest((request) => {
+        const url = new URL(request.url());
+        return url.pathname === "/api/account/watchlist" ||
+          (url.pathname === "/watchlist" && url.searchParams.has("_rsc"));
+      });
+      releaseWrite.resolve();
+      await read;
+      await expect(saved).toBeDisabled();
+      await expect(saved).toHaveAttribute("aria-pressed", "true");
+      releaseReads.resolve();
+      await expect(saved).toBeEnabled();
+      await expect(saved).toHaveAttribute("aria-pressed", "true");
+    } finally {
+      releaseWrite.resolve();
+      releaseReads.resolve();
+      await page.unrouteAll({ behavior: "wait" });
+      await page.goto("/watchlist");
+      const remove = page.getByRole("button", { name: `Unwatch ${title}`, exact: true });
+      const empty = page.getByRole("heading", { name: "Empty watchlist" });
+      await expect(remove.or(empty)).toBeVisible();
+      if (await remove.count()) await remove.click();
+      await expect(empty).toBeVisible();
+    }
+  });
+}
