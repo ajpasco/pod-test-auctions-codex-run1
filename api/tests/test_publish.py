@@ -95,6 +95,9 @@ def test_start_now_commits_public_lot_and_opening_evidence(seller):
         assert lot["title"] == draft["details"]["title"]
         assert lot["description"] == draft["details"]["description"]
         assert lot["category"] == "Cameras"
+        assert lot["published_from_draft"] is True
+        assert lot["seller_display_name"].startswith("Seller ")
+        assert {"seller_id", "email", "seller_pseudonym"}.isdisjoint(lot)
         assert (lot["status"], lot["price_cents"], lot["revision"], lot["bid_count"]) == (
             "live",
             27500,
