@@ -27,3 +27,11 @@ Changing a published listing, placing bids and closing.
 ## Notes
 
 Needs STR-9 and STR-12.
+
+### Grouped review repair
+
+Founder: “Continue once. Fix every related case together, not one at a time.”
+
+Address the remaining independent review findings together in this repair round. Check all STR-13 deployment and rollback instructions against the migrations the feature requires. Compare the documented and actual error responses across the STR-13 publication, public evidence and published-photo routes, including both missing-auction log responses. Update the generated client and verify the related cases together.
+
+Resolve the mixed-commit test restoration through the existing test-lock process. Preserve the original tests-first coverage and exact restored stale-publication assertion, as well as the justified browser fixture isolation and alert checks. Keep the earlier repairs for stale drafts, expired activation and photo validation covered. Use the existing kit and keep the product scope unchanged.
