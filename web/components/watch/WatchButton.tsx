@@ -11,8 +11,8 @@ import {
 type WatchOperation = { id: string; watching: boolean };
 type WatchState = {
   watching?: boolean;
-  pending: boolean;
   snapshots: Set<string>;
+  pendingSnapshots?: Set<string>;
   operation?: WatchOperation;
   needsRead?: boolean;
   failedBy?: string;
@@ -89,7 +89,7 @@ function restoreWatchWrites(accountId: number | null, sessionRevision: string | 
       if (!write?.key?.startsWith(`${accountId}/`) || typeof write.operation !== "string" ||
           typeof write.watching !== "boolean" || states.has(write.key)) continue;
       states.set(write.key, {
-        operation: { id: write.operation, watching: !write.watching }, pending: true,
+        operation: { id: write.operation, watching: !write.watching }, pendingSnapshots: new Set(),
         snapshots: new Set(), failedBy: watchReloadRecoveryKey,
       });
     }
@@ -292,10 +292,10 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
   const state = useSyncExternalStore(subscribe, () => states.get(key), serverSnapshot);
   const viewer = useSyncExternalStore(subscribe, () => verifiedAccount, serverSnapshot);
   const refreshing = useSyncExternalStore(subscribe, () => watchRefreshBlocksWrites, serverSnapshot);
-  // Views displayed during a write can hold a server snapshot from before it committed.
-  // Apply the confirmation to those views while fresh reads supply their own state.
-  const watching = state && (state.pending || state.snapshots.has(snapshot)) ? state.watching ?? watched : watched;
-  const pending = state?.pending ?? false;
+  // Only a confirmed result can override its known server snapshots.
+  // A fresh read can reflect a committed write before the response arrives.
+  const watching = state?.snapshots.has(snapshot) ? state.watching ?? watched : watched;
+  const pending = state?.pendingSnapshots !== undefined;
   const view = useId();
   const [attempts, setAttempts] = useState<readonly string[]>([]);
   const failedHere = useSyncExternalStore(subscribe, () =>
@@ -303,22 +303,23 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
   const error = failedHere || (showSharedError && state?.failedBy !== undefined);
 
   useLayoutEffect(() => {
-    const active = states.get(key);
-    if (active?.pending) active.snapshots.add(snapshot);
+    states.get(key)?.pendingSnapshots?.add(snapshot);
   }, [key, snapshot, pending]);
 
   async function toggle(action: "write" | "replay" | "read" = "write") {
     const previous = states.get(key);
     const replay = action === "replay";
     if (verifiedAccount !== accountId) return;
-    if (replay ? !previous?.operation || !previous.failedBy : previous?.pending || watchRefreshBlocksWrites) return;
+    if (replay ? !previous?.operation || !previous.failedBy : previous?.pendingSnapshots || watchRefreshBlocksWrites) return;
     const sessionRevision = browserSessionRevision();
     const revision = watchRevision;
     const operation = action === "read" ? undefined
       : previous?.operation ?? { id: crypto.randomUUID(), watching: !watching };
-    const snapshots = new Set(replay ? previous?.snapshots : undefined);
-    snapshots.add(snapshot);
-    let writing: WatchState = { watching, pending: true, snapshots, operation };
+    const pendingSnapshots = new Set(replay ? previous?.pendingSnapshots : undefined);
+    pendingSnapshots.add(snapshot);
+    let writing: WatchState = {
+      watching: previous?.watching, snapshots: previous?.snapshots ?? new Set(), pendingSnapshots, operation,
+    };
     const isCurrentSession = (current: WatchState | undefined) => {
       if (!current || states.get(key) !== current) return false;
       if (sessionRevision === browserSessionRevision()) return true;
@@ -411,7 +412,10 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
       }
     }
     publish(key, {
-      watching: saved ?? watching, pending: false, snapshots: writing.snapshots, needsRead: saved === undefined, failedBy,
+      watching: saved ?? writing.watching,
+      snapshots: saved === undefined ? writing.snapshots : (writing.pendingSnapshots ?? writing.snapshots),
+      needsRead: saved === undefined,
+      failedBy,
     });
     if (watchRefreshers.size) refreshAfterWatchChange();
     else router.refresh();
