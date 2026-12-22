@@ -36,6 +36,7 @@
 }
 
 .detail .photo img,
+.scheduled .photo img,
 .zoomPhoto :global(.photo) img {
   object-fit: contain;
 }
@@ -126,4 +127,14 @@
     aspect-ratio: auto;
     height: 176px;
   }
+
+  .detail.published .photo :global(.photo) {
+    aspect-ratio: 4 / 3;
+    height: auto;
+  }
+}
+
+.description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

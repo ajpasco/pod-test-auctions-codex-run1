@@ -302,6 +302,8 @@ export async function readPublicLot(origin: URL, id: string) {
 export type SellerDraft = components["schemas"]["DraftSnapshot"];
 export type DraftDetails = components["schemas"]["DraftDetails"];
 export type DraftPhoto = components["schemas"]["DraftPhoto"];
+export type PublishedListing = components["schemas"]["PublishedListing"];
+export type SellerListingRow = components["schemas"]["SellerListingRow"];
 
 const draftPath = "/api/seller/draft";
 const draftSellerHeader = "x-draft-seller";
@@ -317,13 +319,38 @@ export async function readSellerDraft(seller: number, signal: AbortSignal): Prom
   return result.json();
 }
 
-export async function saveSellerDraft(seller: number, details: DraftDetails): Promise<SellerDraft> {
+export async function saveSellerDraft(seller: number, details: DraftDetails): Promise<components["schemas"]["SavedDraftPreview"]> {
   const result = await request(draftPath, {
     method: "POST",
     headers: { "Content-Type": "application/json", [csrfHeader]: "1", [draftSellerHeader]: String(seller) },
     body: JSON.stringify(details),
   });
   return result.json();
+}
+
+export async function publishSellerDraft(seller: number, version: string): Promise<PublishedListing> {
+  const result = await request(`${draftPath}/publish`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", [csrfHeader]: "1", [draftSellerHeader]: String(seller) },
+    body: JSON.stringify({ version }),
+  });
+  return result.json();
+}
+
+export async function readMyListings(origin: URL, session: string): Promise<SellerListingRow[]> {
+  const result = await request(new URL("seller/listings", origin), {
+    headers: { Cookie: `${sessionCookieName}=${session}` },
+    redirect: "error",
+  });
+  return result.json();
+}
+
+export function isPublishedPhotoRoute(path: string) {
+  return /^listing-photos\/[0-9a-f-]{36}$/u.test(path);
+}
+
+export function forwardPublishedPhoto(path: string, apiOrigin: URL) {
+  return proxyResponse(new URL(path, apiOrigin), {});
 }
 
 export async function uploadDraftPhoto(seller: number, id: string, file: File, type: string): Promise<DraftPhoto> {
@@ -401,6 +428,7 @@ export async function setAuctionWatch(id: number, accountId: number, watching: b
 
 export function isSessionRoute(method: string, path: string): boolean {
   if (path === "seller/draft") return method === "GET" || method === "POST";
+  if (path === "seller/draft/publish") return method === "POST";
   if (photoRoute.test(path)) return ["GET", "POST", "DELETE"].includes(method);
   if (method === "POST" && /\/(?:prepare|complete)$/u.test(path)) {
     return photoRoute.test(path.slice(0, path.lastIndexOf("/")));
@@ -432,7 +460,7 @@ export async function forwardSession(
   }
 
   const photoUpload = request.method === "POST" && photoRoute.test(path);
-  const draftJson = request.method === "POST" && (path === "seller/draft" || (path.endsWith("/prepare") && path.startsWith("seller/draft/")));
+  const draftJson = request.method === "POST" && (path === "seller/draft" || path === "seller/draft/publish" || (path.endsWith("/prepare") && path.startsWith("seller/draft/")));
   const hasJsonBody = draftJson || path === "auth/sign-in" || path === "admin/invites" || accountFormPaths.includes(path) || request.method === "PATCH";
   if (request.method !== "GET") {
     const origin = request.headers.get("origin");

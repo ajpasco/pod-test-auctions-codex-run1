@@ -620,6 +620,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/listing-photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listing Photo */
+        get: operations["getPublishedPhoto"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/listings": {
         parameters: {
             query?: never;
@@ -827,6 +844,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/seller/draft/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Listing */
+        post: operations["publishListing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/seller/listings": {
         parameters: {
             query?: never;
@@ -891,23 +925,6 @@ export interface paths {
         put?: never;
         /** Prepare Photo Upload */
         post: operations["preparePhotoUpload"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/seller/listings/{listing_id}/publish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Publish Listing */
-        post: operations["publishListing"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1133,6 +1150,14 @@ export interface components {
              * @enum {string}
              */
             status: "uploading" | "pending" | "ready" | "rejected";
+        };
+        /** DraftPublication */
+        DraftPublication: {
+            /**
+             * Version
+             * Format: uuid
+             */
+            version: string;
         };
         /** DraftSnapshot */
         DraftSnapshot: {
@@ -1502,8 +1527,12 @@ export interface components {
             photo_urls: string[];
             /** Price Cents */
             price_cents: number;
+            /** Published From Draft */
+            published_from_draft: boolean;
             /** Revision */
             revision: number;
+            /** Seller Display Name */
+            seller_display_name: string | null;
             /**
              * Starts At
              * Format: date-time
@@ -1617,6 +1646,20 @@ export interface components {
             /** Receipt Code */
             receipt_code: string;
         };
+        /** PublishedListing */
+        PublishedListing: {
+            /** Auction Id */
+            auction_id: number;
+            /** Id */
+            id: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scheduled" | "live";
+            /** Title */
+            title: string;
+        };
         /** RatingInput */
         RatingInput: {
             /** Comment */
@@ -1714,6 +1757,17 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** SavedDraftPreview */
+        SavedDraftPreview: {
+            details: components["schemas"]["SavedDraftDetails"] | null;
+            /** Photos */
+            photos: components["schemas"]["DraftPhoto"][];
+            /**
+             * Version
+             * Format: uuid
+             */
+            version: string;
+        };
         /** SealedBid */
         SealedBid: {
             /** Bidder */
@@ -1760,6 +1814,29 @@ export interface components {
              * @constant
              */
             version: 1;
+        };
+        /** SellerListingRow */
+        SellerListingRow: {
+            /** Auction Id */
+            auction_id: number;
+            /** Bid Count */
+            bid_count: number;
+            /** Id */
+            id: number;
+            /** Price Cents */
+            price_cents: number;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scheduled" | "live" | "sold" | "unsold" | "cancelled";
+            /** Title */
+            title: string;
         };
         /** SignIn */
         SignIn: {
@@ -2912,6 +2989,15 @@ export interface operations {
                     "application/json": components["schemas"]["PublicLog"];
                 };
             };
+            /** @description Auction not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Invalid input */
             422: {
                 headers: {
@@ -2950,6 +3036,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicLog"];
+                };
+            };
+            /** @description Auction not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Invalid input */
@@ -3888,6 +3983,55 @@ export interface operations {
             };
         };
     };
+    getPublishedPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     browseListings: {
         parameters: {
             query?: {
@@ -4200,7 +4344,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DraftSnapshot"];
+                    "application/json": components["schemas"]["SavedDraftPreview"] | components["schemas"]["DraftSnapshot"];
                 };
             };
         };
@@ -4224,7 +4368,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DraftSnapshot"];
+                    "application/json": components["schemas"]["SavedDraftPreview"];
                 };
             };
             /** @description Invalid input */
@@ -4433,6 +4577,66 @@ export interface operations {
             };
         };
     };
+    publishListing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftPublication"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishedListing"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getMyListings: {
         parameters: {
             query?: never;
@@ -4448,7 +4652,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PrivateListing"][];
+                    "application/json": components["schemas"]["SellerListingRow"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Invalid input */
@@ -4677,64 +4899,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PrivatePhotoUpload"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Invalid input */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Feature unavailable */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    publishListing: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                listing_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PrivateListing"];
                 };
             };
             /** @description Unauthorized */

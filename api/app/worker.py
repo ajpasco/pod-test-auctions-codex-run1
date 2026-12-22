@@ -14,6 +14,7 @@ from app.auctions.photos import PHOTO_QUEUE
 from app.auctions.tasks import close_due_auctions as close_due_auctions
 from app.auctions.tasks import prepare_photo
 from app.db.engine import make_engine
+from app.jobs.activate_lot import scan_scheduled_lots
 from app.jobs.delivery import (
     EMAIL_QUEUE,
     discard_stalled_delivery_jobs,
@@ -89,6 +90,7 @@ async def run(*, photos_only: bool = False) -> None:
             queues = [PHOTO_QUEUE]
             if not photos_only:
                 queues.append("default")
+                background.append(tasks.create_task(scan_scheduled_lots(engine)))
                 background.append(tasks.create_task(scan_password_resets(engine, settings)))
                 background.append(tasks.create_task(schedule_email_scans(queue)))
                 background.append(

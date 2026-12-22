@@ -1,0 +1,123 @@
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { expect, test } from "@playwright/test";
+
+test("seller previews, publishes and follows the public and private listing links", async ({ page, browser }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-publish-seller@lotline.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse/u);
+  await page.goto("/sell");
+  const title = "Sample camera with finder";
+  const description = "A working film camera with a waist-level finder and light wear on the body.";
+  await expect(page.getByLabel("Title")).toHaveValue(title);
+  await page.getByRole("button", { name: "Preview listing" }).click();
+  await expect(page.getByRole("heading", { name: "Preview listing" })).toBeFocused();
+  await expect(page.getByText(description, { exact: true })).toBeVisible();
+  await expect(page.getByText("$275.00", { exact: true })).toBeVisible();
+  await expect(page.getByText("3 days", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit listing" }).click();
+  await expect(page.getByLabel("Title")).toHaveValue(title);
+  await page.getByRole("button", { name: "Preview listing" }).click();
+
+  await page.route("**/api/seller/draft/publish", (route) =>
+    route.fulfill({ status: 503 }), { times: 1 });
+  const publish = page.getByRole("button", { name: "Publish listing" });
+  await publish.click();
+  const retry = "That didn’t go through. Try again.";
+  await expect(page.getByRole("alert").filter({ hasText: retry })).toHaveText(retry);
+  await publish.click();
+  await expect(page.getByRole("heading", { name: "Listing published" })).toBeFocused();
+  await expect(page.getByText(`${title} is Live.`, { exact: true })).toBeVisible();
+  const publicHref = await page.getByRole("link", { name: "View listing" }).getAttribute("href");
+  expect(publicHref).toMatch(/^\/lots\/\d+$/u);
+  await page.getByRole("link", { name: "My listings", exact: true }).last().click();
+  const row = page.getByRole("listitem").filter({ hasText: title });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("Live");
+  await expect(row.getByRole("link", { name: "View listing" })).toHaveAttribute("href", publicHref!);
+
+  const visitor = await browser.newPage();
+  try {
+    await visitor.goto(new URL(publicHref!, page.url()).href);
+    await expect(visitor.getByRole("heading", { name: title })).toBeVisible();
+    await expect(visitor.getByText(description, { exact: true })).toBeVisible();
+    await expect(visitor.locator(".lot-photo img").first()).toHaveJSProperty("naturalWidth", 480);
+    await visitor.getByRole("button", { name: "Next photo" }).click();
+    await expect(visitor.getByText("Photo 2 of 2")).toBeVisible();
+
+    for (const width of [1280, 390]) {
+      await visitor.setViewportSize({ width, height: 844 });
+      const details = visitor.getByRole("region", { name: "Lot details" });
+      await expect(details.getByText("Time left", { exact: true })).toBeVisible();
+      await expect(details.locator(".lot-bidding time")).toHaveText(/^\d+d \d+h/u);
+      await expect(details.getByRole("link", { name: "Sign in to watch" })).toHaveAttribute(
+        "href", `/sign-in?lot=${publicHref!.split("/").pop()}&intent=watch`,
+      );
+      const copy = details.locator(".lot-description");
+      await expect(copy.getByText("Listed by Sample Publish Seller", { exact: true })).toBeVisible();
+      const [photo, bidding, descriptionBox] = await Promise.all(
+        [details.locator(".lot-photo"), details.locator(".lot-bidding"), copy].map((part) => part.boundingBox()),
+      );
+      if (width === 390) {
+        expect(photo!.y + photo!.height).toBeLessThan(bidding!.y);
+        expect(bidding!.y + bidding!.height).toBeLessThan(descriptionBox!.y);
+      } else {
+        expect(photo!.x + photo!.width).toBeLessThan(bidding!.x);
+        expect(descriptionBox!.x).toBe(photo!.x);
+      }
+    }
+  } finally {
+    await visitor.close();
+  }
+});
+
+test("a published scheduled lot leads with the title and full-width photo", async ({ page, browser }) => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  execFileSync("./bin/seed", ["--feature", "publish"], { cwd: root });
+
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-scheduled-seller@lotline.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse/u);
+  await page.goto("/sell");
+  const title = await page.getByLabel("Title").inputValue();
+  const description = await page.getByLabel("Description").inputValue();
+  await page.getByRole("button", { name: "Preview listing" }).click();
+  await page.getByRole("button", { name: "Publish listing" }).click();
+  await expect(page.getByText(`${title} is Scheduled.`, { exact: true })).toBeVisible();
+  const publicHref = await page.getByRole("link", { name: "View listing" }).getAttribute("href");
+  expect(publicHref).toMatch(/^\/lots\/\d+$/u);
+
+  const visitor = await browser.newPage();
+  try {
+    await visitor.goto(new URL(publicHref!, page.url()).href);
+    const details = visitor.getByRole("region", { name: "Lot details" });
+    const heading = details.getByRole("heading", { name: title });
+    const photo = details.getByRole("img", { name: title });
+    const status = details.getByText("Scheduled", { exact: true });
+    const starts = details.getByText("Starts", { exact: true });
+    const price = details.getByText("Starting price", { exact: true });
+    const notice = details.getByText("Bidding opens at the scheduled start.", { exact: true });
+    const copy = details.getByText(description, { exact: true });
+    await expect(photo).toHaveJSProperty("naturalWidth", 480);
+    await expect(starts).toBeVisible();
+    await expect(details.getByRole("link", { name: "Sign in to bid" })).toHaveCount(0);
+    for (const width of [1280, 390]) {
+      await visitor.setViewportSize({ width, height: 844 });
+      const [titleBox, photoBox, ...rows] = await Promise.all(
+        [heading, photo, status, starts, price, notice, copy].map((part) => part.boundingBox()),
+      );
+      expect(photoBox!.x).toBe(titleBox!.x);
+      expect(photoBox!.width).toBe(titleBox!.width);
+      expect(titleBox!.y + titleBox!.height).toBeLessThan(photoBox!.y);
+      expect(photoBox!.y + photoBox!.height).toBeLessThan(rows[0]!.y);
+      const rowPositions = rows.map((row) => row!.y);
+      expect(rowPositions).toEqual([...rowPositions].sort((a, b) => a - b));
+    }
+  } finally {
+    await visitor.close();
+  }
+});

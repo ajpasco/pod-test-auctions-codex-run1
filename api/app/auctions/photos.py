@@ -141,6 +141,11 @@ async def reserve_slot(db: AsyncSession, seller_id: int, photo_id: UUID, **value
     )
     if created is None:
         raise ApiError(409, "photo_id_unavailable")
+    await db.execute(
+        update(seller_drafts)
+        .where(seller_drafts.c.seller_id == seller_id)
+        .values(preview_version=None)
+    )
 
 
 async def stage_photo(
@@ -250,8 +255,8 @@ async def remove_photo(db: AsyncSession, seller_id: int, photo_id: UUID) -> None
         draft = seller_drafts.c
         await db.execute(
             update(seller_drafts)
-            .where(draft.seller_id == seller_id, draft.photo_ids.any_() == photo_id)
-            .values(photo_ids=func.array_remove(draft.photo_ids, photo_id))
+            .where(draft.seller_id == seller_id)
+            .values(photo_ids=func.array_remove(draft.photo_ids, photo_id), preview_version=None)
         )
         variant_key = removed.storage_key
         if removed.status == "pending" and removed.original_key:

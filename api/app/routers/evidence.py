@@ -4,6 +4,9 @@ from typing import Annotated, Literal
 from fastapi import Path
 from pydantic import BaseModel, Field, RootModel
 
+from app.dependencies import Database
+from app.errors import Problem
+from app.log.entries import read_public_log
 from app.routers.stubs import feature_router, unavailable
 
 router = feature_router("verification")
@@ -125,14 +128,22 @@ class PublicPublication(BaseModel):
     publication_url: str | None
 
 
-@router.get("/auctions/{auction_id}/log", operation_id="getAuctionLog")
-async def auction_log(auction_id: int) -> PublicLog:
-    unavailable()
+@router.get(
+    "/auctions/{auction_id}/log",
+    operation_id="getAuctionLog",
+    responses={404: {"model": Problem, "description": "Auction not found"}},
+)
+async def auction_log(auction_id: int, db: Database) -> PublicLog:
+    return PublicLog.model_validate(await read_public_log(db, auction_id))
 
 
-@router.get("/auctions/{auction_id}/log.json", operation_id="downloadAuctionLog")
-async def download_log(auction_id: int) -> PublicLog:
-    unavailable()
+@router.get(
+    "/auctions/{auction_id}/log.json",
+    operation_id="downloadAuctionLog",
+    responses={404: {"model": Problem, "description": "Auction not found"}},
+)
+async def download_log(auction_id: int, db: Database) -> PublicLog:
+    return await auction_log(auction_id, db)
 
 
 @router.get("/receipts/{receipt_code}", operation_id="getReceipt")

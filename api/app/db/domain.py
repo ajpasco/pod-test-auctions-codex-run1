@@ -182,6 +182,34 @@ listing_photos = Table(
     UniqueConstraint("listing_id", "position", name="uq_listing_photos_position"),
 )
 
+listing_publications = Table(
+    "listing_publications",
+    metadata,
+    Column("draft_version", UUID, primary_key=True),
+    Column("listing_id", ForeignKey("listings.id"), nullable=False, unique=True),
+    Column("title", String(80), nullable=False),
+    Column("status", String(12), nullable=False),
+    CheckConstraint("status IN ('scheduled', 'live')", name="ck_listing_publications_status"),
+)
+
+published_listing_photos = Table(
+    "published_listing_photos",
+    metadata,
+    Column("id", UUID, primary_key=True),
+    Column(
+        "listing_photo_id",
+        ForeignKey("listing_photos.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    ),
+    Column("preview", LargeBinary),
+    Column("storage_key", Text),
+    CheckConstraint(
+        "(preview IS NOT NULL) <> (storage_key IS NOT NULL)",
+        name="ck_published_listing_photos_variant",
+    ),
+)
+
 seller_drafts = Table(
     "seller_drafts",
     metadata,
@@ -193,6 +221,8 @@ seller_drafts = Table(
     Column("duration_days", Integer, nullable=False),
     Column("starts_at", utc_timestamp),
     Column("photo_ids", ARRAY(UUID), nullable=False),
+    Column("version", UUID, nullable=False, server_default=func.gen_random_uuid()),
+    Column("preview_version", UUID),
 )
 
 seller_draft_photos = Table(

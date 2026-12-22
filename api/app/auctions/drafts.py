@@ -1,7 +1,7 @@
 import re
 from datetime import datetime, timedelta
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import RowMapping, func, select
@@ -62,6 +62,10 @@ class DraftSnapshot(BaseModel):
     photos: list[DraftPhoto]
 
 
+class SavedDraftPreview(DraftSnapshot):
+    version: UUID
+
+
 async def lock_seller(db: AsyncSession, seller_id: int) -> None:
     row = (
         await db.execute(
@@ -76,7 +80,7 @@ async def lock_seller(db: AsyncSession, seller_id: int) -> None:
         raise ApiError(403, "email_confirmation_required")
 
 
-async def read_draft(db: AsyncSession, seller_id: int) -> DraftSnapshot:
+async def read_draft(db: AsyncSession, seller_id: int) -> SavedDraftPreview | DraftSnapshot:
     # One statement gives a consistent snapshot if a photo is removed in another tab.
     draft = seller_drafts.alias()
     photos = seller_draft_photos.c
@@ -100,25 +104,29 @@ async def read_draft(db: AsyncSession, seller_id: int) -> DraftSnapshot:
     row = rows[0] if rows else None
     selected = [DraftPhoto.model_validate(dict(item)) for item in rows if item["id"] is not None]
     details = None
+    version = None
     if row and row["title"] is not None:
         # Older drafts can still contain IDs removed before updates became atomic.
         ready = {photo.id for photo in selected if photo.status == "ready"}
         values = dict(row)
         values["photo_ids"] = [photo_id for photo_id in row["photo_ids"] if photo_id in ready]
         details = SavedDraftDetails.model_validate(values)
+        if values["photo_ids"] == row["photo_ids"]:
+            version = row["preview_version"]
     ordered = {
         identifier: index for index, identifier in enumerate(details.photo_ids if details else [])
     }
     selected.sort(key=lambda photo: ordered.get(photo.id, len(ordered)))
+    if version is not None:
+        return SavedDraftPreview(details=details, photos=selected, version=version)
     return DraftSnapshot(details=details, photos=selected)
 
 
-async def save_draft(db: AsyncSession, seller_id: int, details: DraftDetails) -> DraftSnapshot:
+async def save_draft(db: AsyncSession, seller_id: int, details: DraftDetails) -> SavedDraftPreview:
     await lock_seller(db, seller_id)
     if details.starts_at is not None:
         now: datetime = (await db.execute(select(func.clock_timestamp()))).scalar_one()
-        if not now < details.starts_at <= now + timedelta(days=7):
-            raise ApiError(422, "invalid_start", "starts_at")
+        validate_start(details.starts_at, now)
 
     photos = seller_draft_photos.c
     approved = set(
@@ -133,7 +141,8 @@ async def save_draft(db: AsyncSession, seller_id: int, details: DraftDetails) ->
     if len(approved) != len(details.photo_ids):
         raise ApiError(422, "invalid_photos", "photo_ids")
 
-    values = details.model_dump()
+    version = uuid4()
+    values = details.model_dump() | {"preview_version": version}
     await db.execute(
         insert(seller_drafts)
         .values(seller_id=seller_id, **values)
@@ -141,7 +150,12 @@ async def save_draft(db: AsyncSession, seller_id: int, details: DraftDetails) ->
     )
     snapshot = await read_draft(db, seller_id)
     await db.commit()
-    return snapshot
+    return SavedDraftPreview(details=snapshot.details, photos=snapshot.photos, version=version)
+
+
+def validate_start(starts_at: datetime | None, now: datetime) -> None:
+    if starts_at is not None and not now < starts_at <= now + timedelta(days=7):
+        raise ApiError(422, "invalid_start", "starts_at")
 
 
 def photo_status(row: RowMapping) -> DraftPhoto:

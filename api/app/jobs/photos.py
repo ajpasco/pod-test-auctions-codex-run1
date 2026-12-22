@@ -114,7 +114,7 @@ async def prepare_photo(engine: AsyncEngine, storage: PhotoStorage | None, photo
                 upload_size=None,
             )
         )
-        if converted is None:
+        if converted is None or payload is None:
             await db.execute(statement.values(status="rejected"))
             return
         preview, thumbnail = converted
@@ -124,7 +124,7 @@ async def prepare_photo(engine: AsyncEngine, storage: PhotoStorage | None, photo
             statement = statement.values(storage_key=key)
         else:
             statement = statement.values(preview=preview, thumbnail=thumbnail)
-        await db.execute(statement.values(status="ready"))
+        await db.execute(statement.values(status="ready", upload_size=len(payload)))
 
 
 def delete_original(storage: PhotoStorage, key: str) -> None:

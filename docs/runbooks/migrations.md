@@ -10,8 +10,10 @@
 3. With the target database injected, run
    `uv run --directory api --locked --no-dev alembic upgrade head` once before
    shifting traffic. Run migrations with a migration credential and use
-   narrower credentials in the running processes. Confirm revision `0007`
-   is applied. Before switching to account-bound reset requests, pause reset
+   narrower credentials in the running processes. For listing publication,
+   confirm `0011_draft_preview_version` is applied before starting the API
+   and worker. For password resets, confirm revision `0007` is applied.
+   Before switching to account-bound reset requests, pause reset
    intake at ingress and drain in-flight requests. Stop scanners that expect
    the old payload and drain and stop senders that lack the reset expiry check.
    Install the current worker before enabling API replicas that capture account
@@ -57,10 +59,13 @@
    the drill run `bin/operational-proof` and trace successful reads and bid
    receipts through the transition as covered features become available.
 6. On a bad release, route to the previous compatible service binaries while
-   preserving the live database. Confirm readiness, successful requests and
-   accepted receipts. Measure from rollback decision to recovery, targeting ten
-   minutes. Test destructive downgrades on restored scratch data before
-   scheduling a separate schema operation.
+   preserving the live database, including `0011_draft_preview_version` and
+   its draft and publication prerequisites. While scheduled lots or draft
+   photo jobs are pending, keep a compatible worker running to activate the
+   lots and process the `draft-photos` queue. Confirm readiness, successful
+   requests and accepted receipts. Measure from rollback decision to recovery,
+   targeting ten minutes. Test destructive downgrades on restored scratch
+   data before scheduling a separate schema operation.
 
 Downgrade to base is for disposable installations. Alembic refuses it if
 baseline tables contain rows or if the queue contains queued or running jobs.
