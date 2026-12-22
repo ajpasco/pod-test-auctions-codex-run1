@@ -707,3 +707,57 @@ def test_replacement_for_used_link_is_retained_during_intake_cooldown(db: Connec
         )
         assert queued(db, unknown) == []
         assert db.scalar(text("SELECT count(*) FROM password_reset_requests")) == 0
+
+
+def test_reset_cannot_attach_to_account_uncommitted_at_intake(
+    scratch_database: psycopg.Connection,
+) -> None:
+    email = f"{uuid4().hex}@lotline.invalid"
+    with TestClient(app) as client, scratch_database.transaction():
+        scratch_database.execute(
+            "INSERT INTO users (email, display_name, password_hash, created_at) "
+            "VALUES (%s, 'Pending reset account', 'fixture', clock_timestamp())",
+            (email,),
+        )
+        response = client.post(REQUEST, json={"email": email}, headers=HEADERS)
+        assert (response.status_code, response.content) == (204, b"")
+
+    issue_requests()
+    assert scratch_database.execute(
+        "SELECT count(*) FROM notifications WHERE kind = 'reset_password'"
+    ).fetchone() == (0,)
+    assert scratch_database.execute("SELECT count(*) FROM password_reset_requests").fetchone() == (
+        0,
+    )
+
+
+def test_rollback_parks_unresolved_reset_mail_and_preserves_submission(
+    scratch_database: psycopg.Connection,
+) -> None:
+    from pathlib import Path
+
+    db = scratch_database
+    rows = db.execute(
+        "INSERT INTO notifications "
+        "(event_id, recipient_key, kind, subject, payload, status, delivery_id, submitted_at) "
+        "VALUES ('uncertain-reset', 'test', 'reset_password', 'Reset', "
+        """'{"sealed_body":"fixture","_submission_scope":"test"}', 'reconcile', """
+        "gen_random_uuid(), clock_timestamp()), "
+        "('other-email', 'test', 'invite', 'Invite', '{}', 'pending', NULL, NULL) "
+        "RETURNING id, delivery_id, submitted_at, payload"
+    ).fetchall()
+    sql = Path("../docs/runbooks/park-reset-email.sql").read_text()
+    db.execute(sql)
+    subprocess.run([sys.executable, "-m", "alembic", "downgrade", "0006"], check=True)
+
+    assert (
+        db.execute(
+            "SELECT id, delivery_id, submitted_at, payload FROM notifications ORDER BY id"
+        ).fetchall()
+        == rows
+    )
+    # The previous sender uses this lease predicate to find work.
+    assert db.execute(
+        "SELECT id FROM notifications WHERE status IN ('pending', 'claimed', 'reconcile') "
+        "AND (lease_expires_at IS NULL OR lease_expires_at <= clock_timestamp())"
+    ).fetchall() == [(rows[1][0],)]
