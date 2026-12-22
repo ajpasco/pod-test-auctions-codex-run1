@@ -1115,6 +1115,22 @@ test("refresh reload displays the committed state and preserves the original wri
 });
 
 for (const width of [1280, 390]) {
+  test(`the lot detail heart follows the bidding information at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, "seller");
+    const title = "1989 Porsche 911 Turbo";
+    const card = page.locator(".catalog-card").filter({ has: page.getByRole("link", { name: title, exact: true }) });
+    await card.getByRole("link", { name: title, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: title });
+    const heart = dialog.getByRole("button", { name: new RegExp(`^(Watch|Unwatch) ${title}$`) });
+    await expect(heart).toBeVisible();
+    expect(await heart.evaluate((button) => {
+      const timing = button.closest(".lot-bidding")?.querySelector("dl");
+      return timing !== null && timing !== undefined &&
+        (timing.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    })).toBe(true);
+  });
+
   test(`Watchlist shows a committed watch with its response stalled at ${width}px`, async ({ page, context }) => {
     await page.setViewportSize({ width, height: 900 });
     await signIn(page, "seller");
@@ -1151,6 +1167,7 @@ for (const width of [1280, 390]) {
 
       const retry = card.getByRole("button", { name: "Retry watch status" });
       await expect(retry).toBeEnabled({ timeout: 15_000 });
+      await expect(card.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
       const replay = page.waitForRequest("**/api/account/watchlist/*");
       await retry.click();
       const request = await replay;
