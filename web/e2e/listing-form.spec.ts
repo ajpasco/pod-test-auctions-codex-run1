@@ -343,3 +343,68 @@ test("a missing hosted original can be reselected for the same slot after reload
   await expect(page.getByRole("img", { name: `Photo ${number}`, exact: true })).toHaveJSProperty("naturalWidth", 1);
   await expect(reselect).toHaveCount(0);
 });
+
+for (const width of [1280, 390]) {
+  test(`validation returns to the entire field below Preview at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 430 : 560 });
+    await page.goto("/sign-in");
+    await page.getByLabel("Email").fill("demo-draft-seller@lotline.invalid");
+    await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).toHaveURL(/\/browse/);
+    await page.goto("/sell");
+    await fillStartNow(page, "Keep the scheduled draft");
+    await page.getByLabel("Start", { exact: true }).selectOption("scheduled");
+    const scheduled = page.getByLabel("Scheduled date and time");
+    await scheduled.fill(await page.evaluate(() => {
+      const date = new Date();
+      date.setDate(date.getDate() + 8);
+      return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    }));
+    const input = width === 1280 ? page.getByLabel("Title", { exact: true }) : scheduled;
+    if (width === 1280) await input.clear();
+    await scheduled.focus();
+    if (width === 1280) await input.evaluate((element) => {
+      window.scrollBy(0, element.getBoundingClientRect().top - 10);
+    });
+    const preview = page.getByRole("button", { name: "Preview listing" });
+    await preview.click();
+    const error = page.getByText(width === 1280 ? "Enter a title of up to 80 characters"
+      : "Choose now or a date and time within the next 7 days", { exact: true });
+    await expect(input).toBeFocused();
+    await expect(preview).toBeInViewport({ ratio: 1 });
+    await expect(input).toBeInViewport({ ratio: 1 });
+    await expect(error).toBeInViewport({ ratio: 1 });
+    const toolbar = await preview.locator("..").boundingBox();
+    expect((await input.boundingBox())!.y).toBeGreaterThanOrEqual(toolbar!.y + toolbar!.height);
+  });
+}
+
+test("a timed-out final upload keeps the next selection until retry resolves", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("demo-draft-seller@lotline.invalid");
+  await page.getByLabel("Password", { exact: true }).fill("Lotline sample account 2026");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/browse/);
+  await page.goto("/sell");
+  const picker = page.getByLabel("Photos");
+  await expect(picker).toBeEnabled();
+  const existing = await page.getByRole("img", { name: /^Photo / }).count();
+  await picker.setInputFiles(Array.from({ length: 7 - existing }, (_, index) => ({
+    name: `camera-${index}.png`, mimeType: "image/png", buffer: pixel,
+  })));
+  await expect(page.getByRole("img", { name: /^Photo / })).toHaveCount(7);
+  await page.route("**/photos/*/prepare", (route) => route.abort("timedout"), { times: 1 });
+  const widePixel = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADElEQVR4nGP8zwACAAYIAQFazwZIAAAAAElFTkSuQmCC",
+    "base64",
+  );
+  await picker.setInputFiles([
+    { name: "corrupt.png", mimeType: "image/png", buffer: Buffer.from("bad image") },
+    { name: "finder.png", mimeType: "image/png", buffer: widePixel },
+  ]);
+  await expect(page.getByText("That didn’t go through. Try again.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Retry photo 8" }).click();
+  await expect(page.getByText("Use JPEG, PNG or HEIC, up to 10 MB each", { exact: true })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Photo 8", exact: true })).toHaveJSProperty("naturalWidth", 2);
+});
