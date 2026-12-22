@@ -27,3 +27,21 @@ Publishing a listing.
 ## Notes
 
 Needs STR-5.
+
+REQ-12 AC3 still applies to permanent photo removal. The first click asks for confirmation. Cancel keeps the photo. Only confirmation may delete it and update the saved draft. Keep the Start now removal checks and the original identical-image fixture. Verify scheduled reload and distinguishable image order separately. Keep the other draft fields unchanged when the last photo is removed.
+
+### Integrating the existing stories
+
+While the sync is pending, resolve and stage the four existing conflicts in `api/app/worker.py`, `web/app/api/[...path]/route.ts`, `web/components/auth/AccountBar.tsx` and `web/lib/api.ts`. Both parents have committed tests. Keep the existing reset, watch and seller behavior together. Check the resolution with the existing lint, type and regression commands and report any remaining migration blocker. Leave the merge commit to the orchestrator. This step adds no behavior and needs no edits to tests or other files.
+
+After the orchestrator commits the sync, handle any remaining repairs in a separate tests-first build. The batch has already joined reset and watch at `0008_merge_reset_and_watch`. Check the draft revision for a duplicate identifier, preserve the batch history and verify one working upgrade path for all three features. Verify rollback with populated data. Keep the restored two-photo test intact. Recheck the photo count warning after a rejected ninth file and confirmed removal.
+
+### BUG-214 · Pillow audit
+
+Allan approved this single exception on 21 December 2026 at 21:29 EST. Keep Pillow 13.0.0. Verify the rationale against the photo processing code. Add only `--ignore-vuln CVE-2026-137940` to the pip-audit command in `checks/lint` and place this one-line comment above it.
+
+```sh
+# CVE-2026-137940 affects ImageMath integer divide and modulo on TIFF mode-I images. The app never uses ImageMath and decodes only JPEG, PNG and HEIC (PHOTO_TYPES in api/app/auctions/photos.py). Remove the exception when Pillow ships a fixed release.
+```
+
+Keep all other audit findings blocking. Run the checks and report the result. No other dependency, audit or specification change is approved.

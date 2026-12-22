@@ -39,7 +39,7 @@ export function AccountBar({
           {signedIn && (showWatchlist || watchlistCurrent) && (
             <Link href="/watchlist" prefetch={false} aria-current={watchlistCurrent ? "page" : undefined}>Watchlist</Link>
           )}
-          {confirmation && (sellLink ?? <Link href="/sell">Sell</Link>)}
+          {(confirmation || catalogAccount) && (sellLink ?? <Link href="/sell">Sell</Link>)}
           {!confirmation && verificationEnabled && <NavigationLink href="/verify">Verify a bid</NavigationLink>}
           {initials === undefined && signedIn && (
             // eslint-disable-next-line @next/next/no-html-link-for-pages -- Load private settings through a fresh document request.

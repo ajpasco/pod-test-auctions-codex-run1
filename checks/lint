@@ -8,7 +8,8 @@ exec bin/check-env bash -euc '
   uv run --directory api --locked ruff format --check
   npm --prefix web run lint
   uv export --project api --locked --no-emit-project -o "$requirements" --format requirements-txt --quiet
-  uv run --directory api --locked pip-audit --disable-pip --require-hashes -r "$requirements"
+  # CVE-2026-137940 affects ImageMath integer divide and modulo on TIFF mode-I images. The app never uses ImageMath and decodes only JPEG, PNG and HEIC (PHOTO_TYPES in api/app/auctions/photos.py). Remove the exception when Pillow ships a fixed release.
+  uv run --directory api --locked pip-audit --disable-pip --require-hashes --ignore-vuln CVE-2026-137940 -r "$requirements"
   npm --prefix web audit --audit-level=high
   bin/scan-secrets
   bin/rules fastapi

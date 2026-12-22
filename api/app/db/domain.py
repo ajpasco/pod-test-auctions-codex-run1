@@ -18,9 +18,10 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR, UUID
 
 from app.db.models import Base
 
@@ -180,6 +181,40 @@ listing_photos = Table(
     CheckConstraint("status IN ('pending', 'ready', 'rejected')", name="ck_listing_photos_status"),
     UniqueConstraint("listing_id", "position", name="uq_listing_photos_position"),
 )
+
+seller_drafts = Table(
+    "seller_drafts",
+    metadata,
+    Column("seller_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("title", String(80), nullable=False),
+    Column("description", String(2000), nullable=False),
+    Column("category", String(16), nullable=False),
+    Column("starting_price_cents", BigInteger, nullable=False),
+    Column("duration_days", Integer, nullable=False),
+    Column("starts_at", utc_timestamp),
+    Column("photo_ids", ARRAY(UUID), nullable=False),
+)
+
+seller_draft_photos = Table(
+    "seller_draft_photos",
+    metadata,
+    Column("id", UUID, primary_key=True),
+    Column("seller_id", ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("content_type", String(24), nullable=False),
+    Column("original", LargeBinary),
+    Column("original_key", Text),
+    Column("upload_size", Integer),
+    Column("preview", LargeBinary),
+    Column("thumbnail", LargeBinary),
+    Column("storage_key", Text),
+    Column("status", String(12), nullable=False, server_default="pending"),
+    Column("created_at", utc_timestamp, nullable=False, server_default=func.clock_timestamp()),
+    CheckConstraint(
+        "status IN ('uploading', 'pending', 'ready', 'rejected')",
+        name="ck_seller_draft_photo_status",
+    ),
+)
+
 
 auctions = Table(
     "auctions",

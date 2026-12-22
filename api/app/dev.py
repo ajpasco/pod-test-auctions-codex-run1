@@ -67,7 +67,8 @@ def main() -> None:
                     )
                 )
                 if not args.baseline_only:
-                    seed_features(connection, None)
+                    # The general test seed must allow the legacy migration round trips.
+                    seed_features(connection, None, include_drafts=settings.environment != "test")
             elif args.action == "seed-proof":
                 seed_proof_catalog(connection)
                 print(f"{PROOF_COUNT:,} proof listings seeded for Browse")

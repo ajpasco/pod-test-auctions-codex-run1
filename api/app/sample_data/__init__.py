@@ -8,6 +8,7 @@ from app.sample_data import (
     auctions,
     catalog,
     delivery,
+    drafts,
     evidence,
     invites,
     listings,
@@ -22,6 +23,7 @@ from app.sample_data import (
 
 FEATURES: dict[str, tuple[Callable[[Connection], None], tuple[str, ...]]] = {
     "accounts": (accounts.seed, ()),
+    "drafts": (drafts.seed, ()),
     "listings": (listings.seed, ("accounts",)),
     "auctions": (auctions.seed, ("listings",)),
     "catalog": (catalog.seed, ("auctions",)),
@@ -39,7 +41,7 @@ FEATURES: dict[str, tuple[Callable[[Connection], None], tuple[str, ...]]] = {
 }
 
 
-def seed_features(db: Connection, feature: str | None) -> None:
+def seed_features(db: Connection, feature: str | None, *, include_drafts: bool = True) -> None:
     seeded: set[str] = set()
 
     def seed(name: str) -> None:
@@ -52,4 +54,6 @@ def seed_features(db: Connection, feature: str | None) -> None:
         seeded.add(name)
 
     for name in FEATURES if feature is None else (feature,):
+        if feature is None and name == "drafts" and not include_drafts:
+            continue
         seed(name)

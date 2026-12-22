@@ -59,6 +59,23 @@ email. Use `bin/sent-messages` to see its subject once the worker accepts it.
 The sample accounts are `demo-bidder@lotline.invalid`,
 `demo-seller@lotline.invalid` and `demo-admin@lotline.invalid`. They share the
 public developer fixture password `Lotline sample account 2026`.
+To try Sell, sign in as `demo-draft-seller@lotline.invalid` with the same
+password. Open **Sell** to edit the saved draft and preview its two sample
+photos. Keep the local worker running to check new JPEG, PNG or HEIC uploads.
+To restore the initial sample in a fresh local database, run `bin/seed --feature drafts`.
+
+Hosted drafts use the existing `R2_BUCKET` credentials. Keep the bucket
+private and allow browser `PUT` requests from `APP_HOST` with the
+`Content-Type` header through R2 CORS. Disable age-based expiration rules for
+`draft-originals/`. Conversion and seller removal queue original deletion after
+the two-minute upload URL expiry and a fifteen-minute grace period for in-flight
+uploads. When reconciling abandoned uploads, preserve every key
+still referenced by a draft photo. Apply migration `0009_listing_drafts`
+before starting the new API and worker. Draft photo jobs use the
+`draft-photos` queue, which the new worker consumes. Leave `0009_listing_drafts`
+applied during an application rollback. Alembic refuses to downgrade past it
+while either draft table contains data.
+
 To try sign-in from a live lot, open `/browse` and find
 **Hasselblad 500C/M with 80 mm Planar** on the first page of a freshly seeded catalog.
 Open the lot and choose **Sign in to bid**. Use the sample bidder and password
@@ -224,6 +241,8 @@ with `npm --prefix web exec -- playwright install --with-deps chromium`.
 the browser suite and local runs still execute it.
 After building the web app, the browser suite resets and seeds the disposable
 test database so live auction fixtures start with fresh deadlines.
+Playwright starts the worker with `--photos-only` so it can convert uploads
+while registration tests inspect confirmation messages still in the email queue.
 
 `checks/lint` uses Ruff, ESLint, dependency audits, redacted Gitleaks and both
 stack rule checks. Gitleaks uses Docker when the CLI is unavailable.

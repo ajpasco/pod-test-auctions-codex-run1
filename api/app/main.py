@@ -23,6 +23,7 @@ from app.routers import (
     auctions,
     catalog,
     evidence,
+    listing_drafts,
     listings,
     password_reset,
     payments,
@@ -63,6 +64,7 @@ app.include_router(router)
 for feature in (
     accounts,
     sessions,
+    listing_drafts,
     listings,
     auctions,
     catalog,

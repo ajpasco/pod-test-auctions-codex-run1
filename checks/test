@@ -34,6 +34,7 @@ exec bin/check-env bash -euo pipefail -c '
     # Give browser scenarios a fresh catalog after API tests and build time.
     reset_database
     bin/seed
+    bin/seed --feature drafts
     npm --prefix web run test:e2e
   fi
 ' checks/test "$policy"
