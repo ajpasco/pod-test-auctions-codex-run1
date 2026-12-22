@@ -6,11 +6,12 @@ import styles from "./private-document.module.css";
 
 type Access = "verified" | "checking" | "expired" | "changed" | "failed";
 
-export function PrivateDocument({ children, accountId, adminPage, saveDenial }: {
+export function PrivateDocument({ children, accountId, adminPage, saveDenial, reloadOnAccountChange }: {
   children: ReactNode | ((verified: boolean, feedback: ReactNode) => ReactNode);
   accountId: number;
   adminPage?: "admin log" | "invitation page";
   saveDenial?: "expired" | "changed";
+  reloadOnAccountChange?: boolean;
 }) {
   const content = useRef<HTMLElement>(null);
   const checkAccess = useRef<() => void>(null);
@@ -122,7 +123,9 @@ export function PrivateDocument({ children, accountId, adminPage, saveDenial }: 
     expired: "Your session expired. Sign in to the same account, then return here to continue.",
     changed: adminPage
       ? `You don’t have access to this ${adminPage}.`
-      : "Your signed-in account changed. Reopen settings and try again.",
+      : reloadOnAccountChange
+        ? "Your signed-in account changed."
+        : "Your signed-in account changed. Reopen settings and try again.",
     failed: retryMessage,
   }[access];
 
@@ -130,7 +133,10 @@ export function PrivateDocument({ children, accountId, adminPage, saveDenial }: 
   const feedback = !verified && (
     <>
       <p className="note" role={access === "checking" ? "status" : "alert"}>{message}</p>
-      {(access === "expired" || access === "changed") && (
+      {access === "changed" && reloadOnAccountChange && (
+        <button className="button" type="button" onClick={() => window.location.reload()}>Reload page</button>
+      )}
+      {(access === "expired" || (access === "changed" && !reloadOnAccountChange)) && (
         <div className="actions">
           <a className="button" href="/sign-in" target="_blank" rel="noopener">
             Sign in again (opens in a new tab)

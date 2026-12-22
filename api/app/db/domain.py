@@ -96,6 +96,15 @@ auth_tokens = Table(
     ),
 )
 
+password_reset_requests = Table(
+    "password_reset_requests",
+    metadata,
+    identity(),
+    Column("sealed_destination", Text, nullable=False),
+    created_at(),
+    Column("retry_at", utc_timestamp),
+)
+
 rate_limits = Table(
     "rate_limits",
     metadata,
@@ -346,6 +355,15 @@ watches = Table(
     Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
     Column("auction_id", ForeignKey("auctions.id"), primary_key=True, index=True),
     created_at(),
+)
+
+watch_operations = Table(
+    "watch_operations",
+    metadata,
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("operation_id", UUID(as_uuid=True), primary_key=True),
+    Column("auction_id", BigInteger, nullable=False),
+    Column("watching", Boolean, nullable=False),
 )
 
 notifications = Table(

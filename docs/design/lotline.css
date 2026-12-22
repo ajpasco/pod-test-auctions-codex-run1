@@ -102,7 +102,9 @@ button[disabled] { color: var(--muted); background: var(--soft); border-color: v
 .icon-button[aria-pressed="true"] .icon { fill: var(--action); stroke: var(--text); }
 label,
 .registration-form .field > small,
-.registration-form input:is([type="text"], [type="email"]) { font-weight: 650; }
+.registration-form input:is([type="text"], [type="email"]),
+.reset-form .field > small:not(.error),
+.reset-form input[type="email"] { font-weight: 650; }
 input, select, textarea {
   display: block; width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px;
   background: var(--paper); color: var(--text); border: 1px solid var(--field-edge); border-radius: 8px; font: inherit;

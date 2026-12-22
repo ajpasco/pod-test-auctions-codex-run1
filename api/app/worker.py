@@ -8,6 +8,7 @@ from procrastinate import App, PsycopgConnector
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.accounts.password_reset import scan_password_resets
 from app.accounts.sessions import purge_expired_attempts
 from app.auctions.photos import PHOTO_QUEUE
 from app.auctions.tasks import close_due_auctions as close_due_auctions
@@ -88,6 +89,7 @@ async def run(*, photos_only: bool = False) -> None:
             queues = [PHOTO_QUEUE]
             if not photos_only:
                 queues.append("default")
+                background.append(tasks.create_task(scan_password_resets(engine, settings)))
                 background.append(tasks.create_task(schedule_email_scans(queue)))
                 background.append(
                     tasks.create_task(

@@ -28,11 +28,11 @@ export class ApiRequestError extends Error {
   }
 }
 
-async function request(path: string | URL, options: RequestInit = {}, signal?: AbortSignal) {
+async function request(path: string | URL, options: RequestInit = {}, signal: AbortSignal | null = AbortSignal.timeout(10_000)) {
   const result = await fetch(path, {
     ...options,
     cache: "no-store",
-    signal: signal ?? AbortSignal.timeout(10_000),
+    signal,
   });
   if (!result.ok) {
     const body: Partial<RegistrationProblems> = await result.json().catch(() => ({}));
@@ -105,8 +105,13 @@ export async function forwardSample(request: Request, segments: string[], origin
 }
 
 const csrfHeader = "x-csrf-protection";
+const watchAccountHeader = "x-watch-account";
+const watchOperationHeader = "x-watch-operation";
+const watchlistPath = "account/watchlist";
+const watchPath = /^account\/watchlist\/[0-9]+$/;
 const settingsAccountHeader = "x-settings-account";
 const browserSessionKey = "lotline:session-change";
+export const watchReloadRecoveryKey = "lotline:watch-reload";
 export const sessionCookieName = "__Host-lotline_session";
 export const sessionTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 type Credentials = components["schemas"]["SignIn"];
@@ -134,7 +139,23 @@ export function onBrowserSessionChange(listener: () => void) {
   };
 }
 
+export function clearLegacyWatchStorage() {
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith("lotline:watch-change:")) window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Some browsers disable storage entirely.
+  }
+}
+
 function notifyBrowserSessionChange() {
+  clearLegacyWatchStorage();
+  try {
+    window.sessionStorage.removeItem(watchReloadRecoveryKey);
+  } catch {
+    // The session change still invalidates in-memory watch state.
+  }
   try {
     // A change marker is enough to invalidate cached state across tabs.
     window.localStorage.setItem(browserSessionKey, crypto.randomUUID());
@@ -176,9 +197,12 @@ export async function signIn(credentials: Credentials) {
   notifyBrowserSessionChange();
 }
 
-const registrationPaths = ["auth/invite/check", "auth/register", "auth/confirm-email", "auth/confirm-email/reissue"];
+const accountFormPaths = [
+  "auth/invite/check", "auth/register", "auth/confirm-email", "auth/confirm-email/reissue",
+  "auth/password-reset", "auth/password-reset/check", "auth/password-reset/confirm",
+];
 
-function postRegistration(path: string, payload: components["schemas"]["Register"] | { token?: string }, signal?: AbortSignal) {
+function postAccountForm(path: string, payload: object, signal?: AbortSignal) {
   return request(`/api/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", [csrfHeader]: "1" },
@@ -187,23 +211,38 @@ function postRegistration(path: string, payload: components["schemas"]["Register
 }
 
 export async function checkInvitation(token: string, signal: AbortSignal) {
-  await postRegistration("auth/invite/check", { token }, signal);
+  await postAccountForm("auth/invite/check", { token }, signal);
 }
 
 export async function registerAccount(payload: components["schemas"]["Register"]) {
-  await postRegistration("auth/register", payload);
+  await postAccountForm("auth/register", payload);
   notifyBrowserSessionChange();
 }
 
 export async function confirmEmail(token: string) {
-  await postRegistration("auth/confirm-email", { token });
+  await postAccountForm("auth/confirm-email", { token });
   notifyBrowserSessionChange();
 }
 
 export async function reissueConfirmation(signal: AbortSignal) {
-  await postRegistration(
+  await postAccountForm(
     "auth/confirm-email/reissue", {}, AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
   );
+}
+
+export async function requestPasswordReset(payload: components["schemas"]["ResetRequest"]) {
+  await postAccountForm("auth/password-reset", payload);
+}
+
+export async function checkPasswordReset(payload: components["schemas"]["RegistrationToken"], signal: AbortSignal) {
+  await postAccountForm(
+    "auth/password-reset/check", payload, AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+  );
+}
+
+export async function resetPassword(payload: components["schemas"]["PasswordReset"]) {
+  await postAccountForm("auth/password-reset/confirm", payload);
+  notifyBrowserSessionChange();
 }
 
 export async function createInvite(payload: components["schemas"]["InviteInput"]) {
@@ -337,6 +376,29 @@ export async function removeDraftPhoto(seller: number, id: string) {
   });
 }
 
+export async function readWatchlist(origin: URL, session: string) {
+  const result = await request(new URL(watchlistPath, origin), {
+    headers: { Cookie: `${sessionCookieName}=${session}` },
+    redirect: "error",
+  });
+  return result.json() as Promise<operations["getWatchlist"]["responses"][200]["content"]["application/json"]>;
+}
+
+export async function readBrowserWatchlist(accountId: number, signal: AbortSignal) {
+  const result = await request(`/api/${watchlistPath}`, {
+    headers: { [watchAccountHeader]: String(accountId) },
+  }, signal);
+  return result.json() as Promise<PublicLotPage>;
+}
+
+export async function setAuctionWatch(id: number, accountId: number, watching: boolean, operation: string, signal: AbortSignal) {
+  const result = await request(`/api/${watchlistPath}/${id}`, {
+    method: watching ? "PUT" : "DELETE",
+    headers: { [csrfHeader]: "1", [watchAccountHeader]: String(accountId), [watchOperationHeader]: operation },
+  }, signal);
+  return result.json() as Promise<components["schemas"]["PrivateWatch"]>;
+}
+
 export function isSessionRoute(method: string, path: string): boolean {
   if (path === "seller/draft") return method === "GET" || method === "POST";
   if (photoRoute.test(path)) return ["GET", "POST", "DELETE"].includes(method);
@@ -346,9 +408,10 @@ export function isSessionRoute(method: string, path: string): boolean {
   if (method === "GET" && /\/(?:preview|thumbnail)$/u.test(path)) {
     return photoRoute.test(path.slice(0, path.lastIndexOf("/")));
   }
-  return (method === "GET" && (path === "account" || path === "account/settings"))
+  return (method === "GET" && (path === "account" || path === "account/settings" || path === watchlistPath))
+    || ((method === "PUT" || method === "DELETE") && watchPath.test(path))
     || (method === "PATCH" && path === "account/settings")
-    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites" || registrationPaths.includes(path)));
+    || (method === "POST" && (path === "auth/sign-in" || path === "auth/sign-out" || path === "admin/invites" || accountFormPaths.includes(path)));
 }
 
 export async function forwardSession(
@@ -359,6 +422,10 @@ export async function forwardSession(
   cookieName: string,
 ) {
   const headers = new Headers();
+  if (path === "auth/password-reset") {
+    const client = request.headers.get("x-lotline-client-ip");
+    if (client) headers.set("x-forwarded-for", client);
+  }
   const token = request.cookies.get(cookieName)?.value;
   if (token && sessionTokenPattern.test(token)) {
     headers.set("cookie", `${sessionCookieName}=${token}`);
@@ -366,7 +433,7 @@ export async function forwardSession(
 
   const photoUpload = request.method === "POST" && photoRoute.test(path);
   const draftJson = request.method === "POST" && (path === "seller/draft" || (path.endsWith("/prepare") && path.startsWith("seller/draft/")));
-  const hasJsonBody = draftJson || path === "auth/sign-in" || path === "admin/invites" || registrationPaths.includes(path) || request.method === "PATCH";
+  const hasJsonBody = draftJson || path === "auth/sign-in" || path === "admin/invites" || accountFormPaths.includes(path) || request.method === "PATCH";
   if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     const fetchSite = request.headers.get("sec-fetch-site");
@@ -393,9 +460,19 @@ export async function forwardSession(
     if (!expectedAccount) return Response.json({ code: "invalid_input" }, { status: 422 });
     headers.set(settingsAccountHeader, expectedAccount);
   }
+  if (path === watchlistPath || watchPath.test(path)) {
+    const expectedAccount = request.headers.get(watchAccountHeader);
+    if (!expectedAccount) return Response.json({ code: "invalid_input" }, { status: 422 });
+    headers.set(watchAccountHeader, expectedAccount);
+  }
+  if (watchPath.test(path)) {
+    const operation = request.headers.get(watchOperationHeader);
+    if (operation) headers.set(watchOperationHeader, operation);
+  }
   const url = new URL(path, apiOrigin);
-  if (path === "account/settings") url.search = request.nextUrl.search;
+  if (path === "account/settings" || watchPath.test(path)) url.search = request.nextUrl.search;
   const options: RequestInit & { duplex?: "half" } = { method: request.method, headers };
+  if (watchPath.test(path)) options.signal = AbortSignal.timeout(20_000);
   if (photoUpload) {
     options.body = request.body;
     options.duplex = "half";
@@ -415,7 +492,7 @@ async function proxyResponse(url: URL, options: RequestInit, additionalHeaders: 
     ...options,
     redirect: "error",
     cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
+    signal: options.signal === undefined ? AbortSignal.timeout(10_000) : options.signal,
   });
   const responseHeaders = new Headers({ "Cache-Control": "no-store" });
   for (const name of ["content-type", "x-request-id", "set-cookie", ...additionalHeaders]) {

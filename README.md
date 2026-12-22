@@ -48,7 +48,7 @@ filters records by that session's account. Use
 only one feature and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
 `payments`, `notifications`, `delivery`, `ratings`, `admin`, `sessions`,
-`verification`, `catalog`, `search` and `invites`.
+`verification`, `catalog`, `search`, `invites` and `password-reset`.
 
 To try catalog search, enter **Portland Oregon** to find the Porsche by its public
 location. Search **sample live catalog** and choose **Highest price** to browse
@@ -106,6 +106,18 @@ APP_ENV=development DATABASE_URL="$(bin/db development url)" \
 
 Open that URL and confirm to land signed in on Browse. For a fresh hosted
 environment, use the [first-admin runbook](docs/runbooks/first-admin.md).
+
+To walk password reset locally, start the web and API with the worker stopped.
+Run `bin/seed --feature password-reset`, choose **Forgot password?** on
+**Sign in**, and request a link for `demo-reset@lotline.invalid`. Deliver the
+message through the local mail sink. The command verifies the recipient and prints the link.
+
+```sh
+APP_ENV=development DATABASE_URL="$(bin/db development url)" \
+  bin/toolchain --uv-only uv run --directory api --locked python -m app.sample_data.password_reset
+```
+
+Open the link, save a new password and sign in with it.
 
 The Hasselblad lot is live for three days from its first seed. When it expires,
 run `bin/setup` and `bin/seed --feature sessions` in a fresh checkout, then
@@ -185,6 +197,31 @@ using `BACKUP_DB_ROOT_CERT`. Leave `PGHOSTADDR`, `PGSERVICE` and `PGOPTIONS` uns
   dedicated R2 credentials and a Cloudflare API token that can read the bucket's
   public domain settings. See [backup and restore](docs/runbooks/backup.md).
 
+Apply a per-client rate limit at the public ingress for
+`POST /api/auth/password-reset` (start with five requests per minute per
+client IP, using the ingress's trusted client address). Keep the corresponding
+API endpoint reachable only through the web service, or apply the same policy
+to `POST /auth/password-reset` at its ingress. On requests to Next.js, overwrite
+`X-Lotline-Client-IP` at the ingress with the verified client IP and restrict
+direct access to Next.js. The web proxy forwards that address to the API.
+Start the API with `--forwarded-allow-ips` listing only the IPs or CIDRs of
+proxies that supply verified forwarding headers. If using an API ingress,
+configure it to preserve verified addresses from the trusted web service and
+overwrite forwarded addresses on direct public requests. Budget one additional
+database connection per API replica for reset intake.
+
+At every public web ingress, including the CDN, load balancer and reverse
+proxy, log the request method and path. Omit raw request URIs, query strings,
+Referer values and request bodies from access logs, error logs and exported
+telemetry. Reset email links carry the credential in the query string. The
+web server launched by `npm --prefix web run dev` or `npm --prefix web run start`
+redirects the request before it reaches Next.js. It moves the credential into
+a URL fragment, which the browser reads locally and sends in the reset check
+and confirmation POST bodies. Omit redirect response headers from telemetry.
+Disable click tracking for reset emails and verify that the delivered link
+reaches the redirect intact. Verify ingress logging using the
+[pre-traffic drill](docs/runbooks/migrations.md).
+
 ## Checks
 
 ```sh
@@ -218,8 +255,11 @@ The command also finds the pinned uv installed by setup in `.pod/tools`.
 The founder operates the runtime. Build all processes from one commit and
 use the [migration runbook](docs/runbooks/migrations.md) for the backup,
 Alembic upgrade, readiness checks and rolling replacement order.
-Apply revision `0006` before starting the email worker during a rolling
-replacement. See the [email runbook](docs/runbooks/email.md).
+Apply revision `0007` before starting a worker that scans pending password
+resets. Drain email workers that lack the reset token expiry check before
+running the reset delivery probe or opening reset requests to public traffic.
+The email worker also requires revision `0006`. See the
+[email runbook](docs/runbooks/email.md).
 `release.config` uses a single path pattern, `api/**`, for the backup gate.
 Every API change triggers a backup, including changes to `api/alembic.ini`,
 migration revisions and their supporting files.
@@ -230,7 +270,12 @@ worker readiness. Use [backup and restore](docs/runbooks/backup.md) for daily
 dumps and isolated restore drills. To roll back, restore the previous
 compatible application binaries against the live database and follow the
 [migration runbook](docs/runbooks/migrations.md) to verify retained data and
-the ten-minute recovery target. During an API or web rollback, keep an email
+the ten-minute recovery target. Follow the runbook's separate checks for
+reset scanners and email senders before switching workers.
+During an API or web rollback, keep an email
 worker that supports sealed invitations running with the original `SEAL_KEY`
-until all pending sealed invitations have been delivered. See
+until all pending sealed invitations have been delivered. Pause and drain
+password reset intake before switching reset components to an earlier release
+or downgrading past revision `0007`.
+See
 [load and operational proofs](load/README.md).

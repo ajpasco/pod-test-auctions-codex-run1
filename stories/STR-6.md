@@ -27,3 +27,5 @@ Profile editing.
 ## Notes
 
 Needs STR-2, STR-3 and STR-5.
+
+The STR-1 navigation rule applies to Reset and its signed-out menu at both widths. Show only enabled destinations. “Verify a bid” becomes available with the receipt lookup in STR-39. Check all enabled links against the mockup at this stage and check the Verify link when that destination is enabled.
