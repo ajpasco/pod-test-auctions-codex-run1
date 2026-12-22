@@ -1,10 +1,9 @@
-import json
 from datetime import datetime
-from hashlib import sha256
 
 from sqlalchemy import Connection, select
 
 from app.db.domain import auctions, log_entries, published_fingerprints, zero_fingerprint
+from app.log.entries import entry_fingerprint
 from app.sample_data.common import CANCELLED, CHECKOUT_LOT, SOLD, UNSOLD, put
 
 
@@ -19,19 +18,7 @@ def append_sample(
     previous: str = zero_fingerprint,
 ) -> str:
     canonical_at = occurred_at.isoformat()
-    canonical = json.dumps(
-        {
-            "at": canonical_at,
-            "kind": kind,
-            "lot": auction_id,
-            "payload": payload,
-            "sequence": sequence,
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    )
-    fingerprint = sha256((previous + canonical).encode()).hexdigest()
+    fingerprint = entry_fingerprint(previous, auction_id, sequence, kind, canonical_at, payload)
     db.execute(
         log_entries.insert().values(
             auction_id=auction_id,

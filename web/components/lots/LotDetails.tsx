@@ -13,6 +13,7 @@ import { currentWatchlist } from "../watch/read";
 import { WatchButton, WatchSync } from "../watch/WatchButton";
 import { LotDialog } from "./LotDialog";
 import { LotGallery } from "./LotGallery";
+import { LotLayout } from "./LotLayout";
 import { LotRetry } from "./LotRetry";
 import { LotUnavailable } from "./LotUnavailable";
 import styles from "./lot.module.css";
@@ -101,73 +102,69 @@ async function LotContent({ lot, live, account, intent, id, overlay, header }: {
     : lot.closed_at ? { label: status === "cancelled" ? "Cancelled on" : "Closed", at: lot.closed_at }
     : null;
   return (
-    <div className={`lot listing-preview ${styles.detail}`}>
-      <LotGallery photos={lot.photo_urls} title={lot.title} header={header} />
-      <div className="lot-bidding">
-        <p className="caps">
-          <strong className={live ? "good" : status === "cancelled" ? "warn" : undefined}>
-            {statusLabels[status]}{status === "live" && " at page load"}
-          </strong>
-          {" · Lot "}{id}{" · "}{lot.category}
-        </p>
-        <h1>{lot.title}</h1>
-        <p className="muted">{priceLabel}</p>
-        <p className="money">{formatUsd(lot.price_cents)}</p>
-        <p>{lot.bid_count} {lot.bid_count === 1 ? "bid" : "bids"}</p>
-        {status === "live" && !live && <p>Bidding has ended. The result is pending.</p>}
-        {overlay && live && (
-          <div className={styles.countdown}>
-            <CatalogClock><LotCountdown end={lot.effective_end_at} featured /></CatalogClock>
-          </div>
-        )}
-        {timing && (
-          <dl>
-            <dt>{timing.label}</dt>
-            <dd><LocalTime instant={timing.at} /></dd>
-          </dl>
-        )}
-        {status === "scheduled" && <p className="note">Bidding opens at the scheduled start.</p>}
-        {status === "cancelled" && lot.cancellation_reason && <p className="note">{lot.cancellation_reason}</p>}
-        {live && !account && (
+    <LotLayout
+      photos={<LotGallery photos={lot.photo_urls} title={lot.title} header={header} />}
+      description={lot.description}
+    >
+      <p className="caps">
+        <strong className={live ? "good" : status === "cancelled" ? "warn" : undefined}>
+          {statusLabels[status]}{status === "live" && " at page load"}
+        </strong>
+        {" · Lot "}{id}{" · "}{lot.category}
+      </p>
+      <h1>{lot.title}</h1>
+      <p className="muted">{priceLabel}</p>
+      <p className="money">{formatUsd(lot.price_cents)}</p>
+      <p>{lot.bid_count} {lot.bid_count === 1 ? "bid" : "bids"}</p>
+      {status === "live" && !live && <p>Bidding has ended. The result is pending.</p>}
+      {overlay && live && (
+        <div className={styles.countdown}>
+          <CatalogClock><LotCountdown end={lot.effective_end_at} featured /></CatalogClock>
+        </div>
+      )}
+      {timing && (
+        <dl>
+          <dt>{timing.label}</dt>
+          <dd><LocalTime instant={timing.at} /></dd>
+        </dl>
+      )}
+      {status === "scheduled" && <p className="note">Bidding opens at the scheduled start.</p>}
+      {status === "cancelled" && lot.cancellation_reason && <p className="note">{lot.cancellation_reason}</p>}
+      {live && !account && (
+        <div className="actions">
+          <Link className="button primary" href={signInForLot(id)}>Sign in to bid</Link>
+        </div>
+      )}
+      {account === "failed" && <LotRetry account />}
+      {live && account && account !== "failed" && !account.email_confirmed && (
+        <>
+          {!overlay && <p className="note">Confirm your email before bidding or selling.</p>}
           <div className="actions">
-            <Link className="button primary" href={signInForLot(id)}>Sign in to bid</Link>
+            {/* Open the standalone gate from either the direct lot or Browse's dialog. */}
+            <a className="button primary" href={`/lots/${id}?intent=bid`}>Bid on this lot</a>
+            {!overlay && (
+              <>
+                <Link className="button" href="/confirm-email">View confirmation instructions</Link>
+                <SellFromAuction lotId={id} />
+              </>
+            )}
           </div>
-        )}
-        {account === "failed" && <LotRetry account />}
-        {live && account && account !== "failed" && !account.email_confirmed && (
-          <>
-            {!overlay && <p className="note">Confirm your email before bidding or selling.</p>}
-            <div className="actions">
-              {/* Open the standalone gate from either the direct lot or Browse's dialog. */}
-              <a className="button primary" href={`/lots/${id}?intent=bid`}>Bid on this lot</a>
-              {!overlay && (
-                <>
-                  <Link className="button" href="/confirm-email">View confirmation instructions</Link>
-                  <SellFromAuction lotId={id} />
-                </>
-              )}
-            </div>
-          </>
-        )}
-        {live && account && account !== "failed" && account.email_confirmed && intent === "bid" && (
-          <p className="note" role="status">You signed in to bid on this lot.</p>
-        )}
-        {account && account !== "failed" && watchlist && watchlist !== "failed" && (
-          <>
-            <WatchSync accountId={account.id} detail />
-            <div className="actions">
-              <WatchButton accountId={account.id} id={lot.auction_id} title={lot.title}
-                snapshot={watchlist.snapshot} watched={watchlist.items.some((item) => item.auction_id === lot.auction_id)}
-                showSharedError />
-            </div>
-          </>
-        )}
-        {watchlist === "failed" && <LotRetry account />}
-      </div>
-      <div className="lot-description">
-        <h2>Description</h2>
-        <p>{lot.description}</p>
-      </div>
-    </div>
+        </>
+      )}
+      {live && account && account !== "failed" && account.email_confirmed && intent === "bid" && (
+        <p className="note" role="status">You signed in to bid on this lot.</p>
+      )}
+      {account && account !== "failed" && watchlist && watchlist !== "failed" && (
+        <>
+          <WatchSync accountId={account.id} detail />
+          <div className="actions">
+            <WatchButton accountId={account.id} id={lot.auction_id} title={lot.title}
+              snapshot={watchlist.snapshot} watched={watchlist.items.some((item) => item.auction_id === lot.auction_id)}
+              showSharedError />
+          </div>
+        </>
+      )}
+      {watchlist === "failed" && <LotRetry account />}
+    </LotLayout>
   );
 }

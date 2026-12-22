@@ -15,6 +15,7 @@ from app.sample_data import (
     notifications,
     password_reset,
     payments,
+    publish,
     ratings,
     search,
     sessions,
@@ -24,6 +25,7 @@ from app.sample_data import (
 FEATURES: dict[str, tuple[Callable[[Connection], None], tuple[str, ...]]] = {
     "accounts": (accounts.seed, ()),
     "drafts": (drafts.seed, ()),
+    "publish": (publish.seed, ("drafts",)),
     "listings": (listings.seed, ("accounts",)),
     "auctions": (auctions.seed, ("listings",)),
     "catalog": (catalog.seed, ("auctions",)),
@@ -54,6 +56,6 @@ def seed_features(db: Connection, feature: str | None, *, include_drafts: bool =
         seeded.add(name)
 
     for name in FEATURES if feature is None else (feature,):
-        if feature is None and name == "drafts" and not include_drafts:
+        if feature is None and name in ("drafts", "publish") and not include_drafts:
             continue
         seed(name)

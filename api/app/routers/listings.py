@@ -3,7 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.dependencies import ConfirmedAccount
+from app.auctions.publish import SellerListingRow, read_seller_listings
+from app.dependencies import ConfirmedAccount, Database
 from app.errors import Problem
 from app.routers.stubs import feature_router, unavailable
 
@@ -61,9 +62,13 @@ class PrivatePhotoUpload(BaseModel):
     expires_at: datetime
 
 
-@router.get("/seller/listings", operation_id="getMyListings")
-async def my_listings() -> list[PrivateListing]:
-    unavailable()
+@router.get(
+    "/seller/listings",
+    operation_id="getMyListings",
+    responses={401: {"model": Problem}, 403: {"model": Problem}},
+)
+async def my_listings(account: ConfirmedAccount, db: Database) -> list[SellerListingRow]:
+    return await read_seller_listings(db, account.id)
 
 
 @router.post(
@@ -82,15 +87,6 @@ async def my_listing(listing_id: int) -> PrivateListing:
 
 @router.patch("/seller/listings/{listing_id}", operation_id="editListing")
 async def edit_listing(listing_id: int, _input: ListingInput) -> PrivateListing:
-    unavailable()
-
-
-@router.post(
-    "/seller/listings/{listing_id}/publish",
-    operation_id="publishListing",
-    responses={401: {"model": Problem}, 403: {"model": Problem}},
-)
-async def publish_listing(listing_id: int, _account: ConfirmedAccount) -> PrivateListing:
     unavailable()
 
 

@@ -6,8 +6,9 @@ import {
   ApiRequestError, onBrowserSessionChange, readSellerDraft, retryMessage, saveSellerDraft,
   type DraftDetails,
 } from "../../lib/api";
-import { dateTimeInput, formatDate, formatUsd, localStartChoices, usdInput } from "../../lib/format";
-import { DraftImage, PhotoPicker, photoLimitMessage, type PhotoSelection } from "./PhotoPicker";
+import { dateTimeInput, formatDate, localStartChoices, usdInput } from "../../lib/format";
+import { ListingPreview } from "./ListingPreview";
+import { PhotoPicker, photoLimitMessage, type PhotoSelection } from "./PhotoPicker";
 
 const categories = ["Cars", "Watches", "Furniture", "Cameras", "Audio", "Other"] as const;
 const durations = [1, 3, 5, 7] as const;
@@ -87,13 +88,12 @@ export default function ListingForm({ seller }: { seller: number }) {
   const [errors, setErrors] = useState<Errors>({});
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
-  const [preview, setPreview] = useState<DraftDetails | null>(null);
+  const [preview, setPreview] = useState<{ details: DraftDetails; version: string } | null>(null);
   const [denial, setDenial] = useState<"sign-in" | "confirmation" | "changed" | null>(null);
   const [accessCheck, setAccessCheck] = useState<"verified" | "checking" | "failed">("verified");
   const accessRequest = useRef<AbortController | null>(null);
   const privateContent = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  const previewHeading = useRef<HTMLHeadingElement>(null);
   const editHeading = useRef<HTMLHeadingElement>(null);
   const returnedToEdit = useRef(false);
 
@@ -183,8 +183,10 @@ export default function ListingForm({ seller }: { seller: number }) {
   }, [concealDraft, denial, load, recheck]);
 
   useEffect(() => {
-    if (preview) previewHeading.current?.focus();
-    else if (returnedToEdit.current) editHeading.current?.focus();
+    if (load === "ready" && !preview && returnedToEdit.current) {
+      if (!form.current?.contains(document.activeElement)) editHeading.current?.focus();
+      returnedToEdit.current = false;
+    }
     const viewport = window.visualViewport;
     const editForm = form.current;
     if (!viewport || !editForm) return;
@@ -239,6 +241,20 @@ export default function ListingForm({ seller }: { seller: number }) {
     });
   }
 
+  function reloadDraft() {
+    setLoad("loading");
+    setAttempt((current) => current + 1);
+  }
+
+  function refreshChangedDraft() {
+    returnedToEdit.current = true;
+    setFailure("");
+    setErrors({});
+    setPhotoMessages([]);
+    reloadDraft();
+    setPreview(null);
+  }
+
   const choices = localStartChoices(values.scheduled);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -274,7 +290,8 @@ export default function ListingForm({ seller }: { seller: number }) {
         ...photo, name: photos.find(({ id }) => id === photo.id)?.name,
       })));
       setPhotoMessages([]);
-      setPreview(saved.details);
+      if (!saved.details || !saved.version) throw new Error(retryMessage);
+      setPreview({ details: saved.details, version: saved.version });
     } catch (error) {
       if (handleAccessDenial(error)) return;
       if (error instanceof ApiRequestError && error.field && Object.hasOwn(messages, error.field)) {
@@ -312,7 +329,7 @@ export default function ListingForm({ seller }: { seller: number }) {
           {load === "loading" ? <p role="status">Loading draft…</p> : (
             <>
               <p role="alert">{retryMessage}</p>
-              <button type="button" onClick={() => { setLoad("loading"); setAttempt(attempt + 1); }}>Retry</button>
+              <button type="button" onClick={reloadDraft}>Retry</button>
             </>
           )}
         </div>
@@ -405,29 +422,15 @@ export default function ListingForm({ seller }: { seller: number }) {
         </form>
       </div>}
       {preview && (
-        <div className="panel seller-preview-panel">
-          <h1 ref={previewHeading} tabIndex={-1}>Preview listing</h1>
-          <div className="lot listing-preview">
-            <div className="lot-photo">
-              {preview.photo_ids.map((id, index) => (
-                <DraftImage id={id} key={id} number={index + 1} variant="preview" />
-              ))}
-            </div>
-            <div className="lot-bidding">
-              <p className="caps">{preview.category}</p>
-              <h2>{preview.title}</h2>
-              <p className="money">{formatUsd(preview.starting_price_cents)}</p>
-              <dl>
-                <dt>Starts</dt><dd>{preview.starts_at ? formatDate(preview.starts_at) : "Now"}</dd>
-                <dt>Duration</dt><dd>{preview.duration_days} {preview.duration_days === 1 ? "day" : "days"}</dd>
-              </dl>
-            </div>
-            <div className="lot-description"><h2>Description</h2><p>{preview.description}</p></div>
-          </div>
-          <button type="button" onClick={() => { returnedToEdit.current = true; setPreview(null); }}>
-            Edit listing
-          </button>
-        </div>
+        <ListingPreview seller={seller} {...preview} onDenied={handleAccessDenial}
+          onRefreshDraft={refreshChangedDraft} onEdit={(field) => {
+          returnedToEdit.current = true;
+          setPreview(null);
+          if (field && Object.hasOwn(messages, field)) {
+            const id = field as FieldName;
+            showErrors({ [id]: messages[id] });
+          }
+        }} />
       )}
     </>
   );

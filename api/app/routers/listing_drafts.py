@@ -2,7 +2,14 @@ from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 
-from app.auctions.drafts import DraftDetails, DraftPhoto, DraftSnapshot, read_draft, save_draft
+from app.auctions.drafts import (
+    DraftDetails,
+    DraftPhoto,
+    DraftSnapshot,
+    SavedDraftPreview,
+    read_draft,
+    save_draft,
+)
 from app.auctions.photos import (
     UploadDetails,
     UploadReservation,
@@ -32,7 +39,9 @@ def check_expected_seller(request: Request, account: ConfirmedAccount) -> None:
 
 
 @router.get("", operation_id="getSellerDraft")
-async def seller_draft(request: Request, account: ConfirmedAccount, db: Database) -> DraftSnapshot:
+async def seller_draft(
+    request: Request, account: ConfirmedAccount, db: Database
+) -> SavedDraftPreview | DraftSnapshot:
     check_expected_seller(request, account)
     return await read_draft(db, account.id)
 
@@ -44,7 +53,7 @@ async def save_seller_draft(
     db: Database,
     settings: RuntimeSettings,
     details: DraftDetails,
-) -> DraftSnapshot:
+) -> SavedDraftPreview:
     check_csrf(request, settings)
     check_expected_seller(request, account)
     return await save_draft(db, account.id, details)

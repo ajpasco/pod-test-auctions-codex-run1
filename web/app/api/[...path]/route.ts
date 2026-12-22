@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { forwardSample, forwardSession, isSessionRoute } from "../../../lib/api";
+import { forwardPublishedPhoto, forwardSample, forwardSession, isPublishedPhotoRoute, isSessionRoute } from "../../../lib/api";
 import { webSettings } from "../../../lib/env";
 import { browserSessionCookie } from "../../../lib/session";
 
@@ -15,6 +15,9 @@ async function handle(request: NextRequest, context: { params: Promise<{ path: s
       : "";
     const cookieName = browserSessionCookie(host, settings.hosted);
     return forwardSession(request, endpoint, settings.apiUrl, settings.appHost ?? localOrigin, cookieName);
+  }
+  if (request.method === "GET" && isPublishedPhotoRoute(endpoint)) {
+    return forwardPublishedPhoto(endpoint, settings.apiUrl);
   }
   if (settings.hosted) return Response.json({ code: "not_found" }, { status: 404 });
   return forwardSample(request, path, settings.apiUrl);

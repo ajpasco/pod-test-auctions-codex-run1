@@ -7,7 +7,7 @@ const verificationEnabled = featureMenu.some(({ href, enabled }) => href === "/v
 
 export function AccountBar({
   signedIn, showWatchlist = false, watchlistCurrent = false, catalogPage, catalogTools, catalogDisplayName, adminInitials,
-  confirmationDisplayName, sellLink, canInvite = false, auditCurrent = false, onInvite,
+  confirmationDisplayName, sellLink, sellerNavigation = false, canInvite = false, auditCurrent = false, onInvite,
   inviteLabel = auditCurrent ? "Invite" : "Invite a user",
 }: {
   signedIn: boolean | null;
@@ -19,6 +19,7 @@ export function AccountBar({
   adminInitials?: string;
   confirmationDisplayName?: string;
   sellLink?: ReactNode;
+  sellerNavigation?: boolean;
   canInvite?: boolean;
   auditCurrent?: boolean;
   onInvite?: () => void;
@@ -38,6 +39,9 @@ export function AccountBar({
           <NavigationLink href="/browse" aria-current={catalogPage === 1 ? "page" : undefined}>Browse</NavigationLink>
           {signedIn && (showWatchlist || watchlistCurrent) && (
             <Link href="/watchlist" prefetch={false} aria-current={watchlistCurrent ? "page" : undefined}>Watchlist</Link>
+          )}
+          {sellerNavigation && (
+            <Link href="/my-listings" prefetch={false}>My listings</Link>
           )}
           {(confirmation || catalogAccount) && (sellLink ?? <Link href="/sell">Sell</Link>)}
           {!confirmation && verificationEnabled && <NavigationLink href="/verify">Verify a bid</NavigationLink>}

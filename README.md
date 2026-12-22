@@ -48,7 +48,7 @@ filters records by that session's account. Use
 only one feature and its prerequisites, use `bin/seed --feature ratings`, for example.
 Available features are `accounts`, `listings`, `auctions`, `watchlist`,
 `payments`, `notifications`, `delivery`, `ratings`, `admin`, `sessions`,
-`verification`, `catalog`, `search`, `invites` and `password-reset`.
+`verification`, `catalog`, `search`, `invites`, `password-reset`, `drafts` and `publish`.
 
 To try catalog search, enter **Portland Oregon** to find the Porsche by its public
 location. Search **sample live catalog** and choose **Highest price** to browse
@@ -61,20 +61,27 @@ The sample accounts are `demo-bidder@lotline.invalid`,
 public developer fixture password `Lotline sample account 2026`.
 To try Sell, sign in as `demo-draft-seller@lotline.invalid` with the same
 password. Open **Sell** to edit the saved draft and preview its two sample
-photos. Keep the local worker running to check new JPEG, PNG or HEIC uploads.
-To restore the initial sample in a fresh local database, run `bin/seed --feature drafts`.
+photos. Choose **Publish listing** to open it immediately, then follow **View
+listing** or **My listings** from the confirmation. Run `bin/seed --feature publish`
+to try a scheduled start as `demo-scheduled-seller@lotline.invalid` with the same
+password. Adjust the start in Sell if the seeded time has elapsed. The local worker
+activates the lot when the server reaches that time and processes new photo uploads.
+In a fresh local database, `bin/seed --feature drafts` restores the Start now example.
 
 Hosted drafts use the existing `R2_BUCKET` credentials. Keep the bucket
 private and allow browser `PUT` requests from `APP_HOST` with the
 `Content-Type` header through R2 CORS. Disable age-based expiration rules for
 `draft-originals/`. Conversion and seller removal queue original deletion after
 the two-minute upload URL expiry and a fifteen-minute grace period for in-flight
-uploads. When reconciling abandoned uploads, preserve every key
-still referenced by a draft photo. Apply migration `0009_listing_drafts`
-before starting the new API and worker. Draft photo jobs use the
-`draft-photos` queue, which the new worker consumes. Leave `0009_listing_drafts`
-applied during an application rollback. Alembic refuses to downgrade past it
-while either draft table contains data.
+uploads. When reconciling abandoned uploads, preserve keys referenced by private
+draft photos and published listing photos. Apply migrations through
+`0011_draft_preview_version` before starting the API and worker. Existing
+drafts retain their details and photos. Sellers who opened a preview before
+the upgrade need to preview again before publishing. The worker consumes the
+`draft-photos` queue and scans scheduled auctions. Keep the draft, publication
+and preview version migrations applied during an application rollback. Alembic
+guards stored drafts, publication records and photo variants during a schema
+downgrade.
 
 To try sign-in from a live lot, open `/browse` and find
 **Hasselblad 500C/M with 80 mm Planar** on the first page of a freshly seeded catalog.
