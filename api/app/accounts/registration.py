@@ -141,7 +141,13 @@ async def register(
     password_hash = await to_thread.run_sync(_hasher.hash, password)
     result = await db.execute(
         insert(users)
-        .values(email=email, display_name=name, password_hash=password_hash)
+        .values(
+            email=email,
+            display_name=name,
+            password_hash=password_hash,
+            # Deferred reset issuance compares against when the account was inserted.
+            created_at=func.clock_timestamp(),
+        )
         .on_conflict_do_nothing()
         .returning(*account_details)
     )

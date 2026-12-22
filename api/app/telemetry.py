@@ -16,6 +16,8 @@ EVENT_NAMES = frozenset(
         "email_payload_decryption_failed",
         "email_reconciliation_required",
         "email_scan_scheduling_stalled",
+        "password_reset_request_unreadable",
+        "password_reset_scan_stalled",
     }
 )
 
