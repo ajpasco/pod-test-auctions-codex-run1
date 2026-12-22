@@ -761,3 +761,61 @@ def test_rollback_parks_unresolved_reset_mail_and_preserves_submission(
         "SELECT id FROM notifications WHERE status IN ('pending', 'claimed', 'reconcile') "
         "AND (lease_expires_at IS NULL OR lease_expires_at <= clock_timestamp())"
     ).fetchall() == [(rows[1][0],)]
+
+
+def test_legacy_reset_waits_for_expiry_without_binding_to_late_registration(
+    scratch_database: psycopg.Connection,
+) -> None:
+    from app.settings import load_settings
+
+    db = scratch_database
+    settings = load_settings("worker")
+    seal_key = settings.seal_key
+    assert seal_key is not None
+    email = f"{uuid4().hex}@lotline.invalid"
+    sealed = seal_key.encrypt(f"{email}\nhttps://testserver".encode()).decode()
+    with db.transaction():
+        db.execute(
+            "INSERT INTO users (email, display_name, password_hash, created_at) "
+            "VALUES (%s, 'Legacy reset account', 'fixture', clock_timestamp())",
+            (email,),
+        )
+        with psycopg.connect(**settings.database_connect_args, autocommit=True) as older_intake:
+            assert (
+                older_intake.execute("SELECT id FROM users WHERE email = %s", (email,)).fetchone()
+                is None
+            )
+            request = older_intake.execute(
+                "INSERT INTO password_reset_requests (sealed_destination, created_at) "
+                "VALUES (%s, clock_timestamp()) RETURNING id, created_at",
+                (sealed,),
+            ).fetchone()
+    assert request is not None
+    request_id, created_at = request
+
+    issue_requests()
+
+    assert db.execute(
+        "SELECT sealed_destination, created_at, retry_at FROM password_reset_requests WHERE id = %s",
+        (request_id,),
+    ).fetchone() == (sealed, created_at, created_at + timedelta(hours=1))
+    assert db.execute(
+        "SELECT count(*) FROM notifications WHERE kind = 'reset_password'"
+    ).fetchone() == (0,)
+
+    with TestClient(app) as client:
+        assert client.post(REQUEST, json={"email": email}, headers=HEADERS).status_code == 204
+    issue_requests()
+    assert db.execute(
+        "SELECT count(*) FROM notifications WHERE kind = 'reset_password'"
+    ).fetchone() == (1,)
+    db.execute(
+        "UPDATE password_reset_requests SET created_at = clock_timestamp() - interval '1 hour' "
+        "WHERE id = %s",
+        (request_id,),
+    )
+    issue_requests()
+    assert db.execute("SELECT count(*) FROM password_reset_requests").fetchone() == (0,)
+    assert db.execute(
+        "SELECT count(*) FROM notifications WHERE kind = 'reset_password'"
+    ).fetchone() == (1,)
