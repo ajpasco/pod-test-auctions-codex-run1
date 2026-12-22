@@ -15,11 +15,12 @@
    intake at ingress and drain in-flight requests. Stop scanners that expect
    the old payload and drain and stop senders that lack the reset expiry check.
    Install the current worker before enabling API replicas that capture account
-   identity at intake. The scanner preserves legacy requests until their
-   one-hour expiration. Those requests lack a record of which account was
-   visible at intake, so they yield no new links. Account holders can submit
-   a fresh request after intake reopens. Already issued links and queued mail
-   follow their normal expiry and delivery rules.
+   identity at intake. The scanner completes legacy requests with no current
+   account match and retains those with a match until their one-hour expiration.
+   Legacy requests yield no new links. Account holders can submit a fresh
+   request after intake reopens, even if the old address window was full.
+   Already issued links and queued mail follow their normal expiry and delivery
+   rules.
    Deploy the web server that redirects query-based reset links before enabling
    a worker that sends them. The confirmation page continues to accept existing
    fragment links.

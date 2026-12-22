@@ -41,10 +41,15 @@ def reset_email(value: str) -> str:
         raise ApiError(422, "email_invalid", "email") from None
 
 
+def reset_address_key(email: str) -> str:
+    # Windows opened by legacy intake cannot suppress account-bound requests.
+    return fingerprint(f"account-bound-reset:{email}")
+
+
 async def request_reset(db: AsyncSession, email: str, origin: str, settings: Settings) -> None:
     if settings.seal_key is None:
         raise RuntimeError("Password reset sealing must be configured")
-    key = fingerprint(email)
+    key = reset_address_key(email)
     # Serialize admission across API processes, including address deduplication.
     # Only reset intake uses this lock and its dedicated connection pool.
     await db.execute(text("SET LOCAL statement_timeout = '4s'"))
@@ -165,12 +170,16 @@ async def issue_pending_resets(engine: AsyncEngine, settings: Settings) -> None:
                     # Roll back the failed issuance while keeping the request row locked.
                     try:
                         async with db.begin_nested():
-                            if account_id is None:
-                                await release_replacement_slot(db, email, request.created_at)
-                                # Legacy intake did not record which account it saw.
-                                # Retain the request through expiry without issuing a link.
-                                if legacy:
+                            if legacy:
+                                # Legacy intake did not capture an account. A current
+                                # match warrants retention only, never link issuance.
+                                match = await db.scalar(
+                                    select(users.c.id).where(func.lower(users.c.email) == email)
+                                )
+                                if match is not None:
                                     retry_at = request.created_at + LIFETIME
+                            elif account_id is None:
+                                await release_replacement_slot(db, email, request.created_at)
                             else:
                                 retry_at = await issue_reset(
                                     db,
@@ -284,7 +293,7 @@ async def release_replacement_slot(db: AsyncConnection, email: str, created_at: 
         update(rate_limits)
         .where(
             rate_limits.c.kind == KIND,
-            rate_limits.c.key == fingerprint(email),
+            rate_limits.c.key == reset_address_key(email),
             rate_limits.c.count == 2,
             rate_limits.c.window_start < created_at,
             rate_limits.c.blocked_until > created_at,
