@@ -45,6 +45,16 @@ export function developmentServer(): boolean {
   return process.env.NODE_ENV === "development";
 }
 
+export function webServerPort(): string {
+  return process.env.PORT ?? "3000";
+}
+
+export function setDefaultWebServerMode(dev: boolean): void {
+  if (process.env.NODE_ENV === undefined) {
+    Object.assign(process.env, { NODE_ENV: dev ? "development" : "production" });
+  }
+}
+
 export function browserTestSettings() {
   const browser = process.env.PLAYWRIGHT_BROWSER ?? "chromium";
   if (browser !== "chromium") throw new Error("PLAYWRIGHT_BROWSER must be chromium");
