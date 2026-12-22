@@ -349,7 +349,7 @@ def test_reset_scan_reserves_first_attempts_when_retries_fill_a_batch(
 
     key = load_settings("worker").seal_key
     assert key is not None
-    sealed = key.encrypt(b"\nunknown@lotline.invalid\nhttps://testserver").decode()
+    sealed = key.encrypt(b"unknown@lotline.invalid\nhttps://testserver").decode()
     scratch_database.execute(
         "INSERT INTO password_reset_requests (sealed_destination, created_at, retry_at) "
         "SELECT %s, now() - interval '2 minutes', now() - interval '1 minute' "
