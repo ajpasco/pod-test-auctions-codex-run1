@@ -16,10 +16,13 @@ from app.auctions.photos import (
     stage_photo,
 )
 from app.dependencies import ConfirmedAccount, Database, RuntimeSettings
-from app.errors import ApiError
+from app.errors import ApiError, Problem
 from app.routers.sessions import check_csrf
 
 router = APIRouter(prefix="/seller/draft", tags=["listing drafts"])
+VALIDATION_PROBLEM: dict[int | str, dict[str, str | type[Problem]]] = {
+    422: {"model": Problem, "description": "Invalid input"}
+}
 
 
 def check_expected_seller(request: Request, account: ConfirmedAccount) -> None:
@@ -34,7 +37,7 @@ async def seller_draft(request: Request, account: ConfirmedAccount, db: Database
     return await read_draft(db, account.id)
 
 
-@router.post("", operation_id="saveSellerDraft")
+@router.post("", operation_id="saveSellerDraft", responses=VALIDATION_PROBLEM)
 async def save_seller_draft(
     request: Request,
     account: ConfirmedAccount,
@@ -50,6 +53,7 @@ async def save_seller_draft(
 @router.post(
     "/photos/{photo_id}",
     operation_id="uploadDraftPhoto",
+    responses=VALIDATION_PROBLEM,
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -76,7 +80,9 @@ async def upload_photo(
     return await stage_photo(db, account.id, photo_id, data, content_type)
 
 
-@router.post("/photos/{photo_id}/prepare", operation_id="prepareDraftPhoto")
+@router.post(
+    "/photos/{photo_id}/prepare", operation_id="prepareDraftPhoto", responses=VALIDATION_PROBLEM
+)
 async def prepare_photo(
     photo_id: UUID,
     details: UploadDetails,
@@ -90,7 +96,9 @@ async def prepare_photo(
     return await prepare_upload(db, account.id, photo_id, details, settings.photo_storage)
 
 
-@router.post("/photos/{photo_id}/complete", operation_id="completeDraftPhoto")
+@router.post(
+    "/photos/{photo_id}/complete", operation_id="completeDraftPhoto", responses=VALIDATION_PROBLEM
+)
 async def complete_photo(
     photo_id: UUID,
     request: Request,
@@ -103,12 +111,17 @@ async def complete_photo(
     return await complete_upload(db, account.id, photo_id, settings.photo_storage)
 
 
-@router.get("/photos/{photo_id}", operation_id="getDraftPhoto")
+@router.get("/photos/{photo_id}", operation_id="getDraftPhoto", responses=VALIDATION_PROBLEM)
 async def draft_photo(photo_id: UUID, account: ConfirmedAccount, db: Database) -> DraftPhoto:
     return await lookup_photo(db, account.id, photo_id)
 
 
-@router.delete("/photos/{photo_id}", operation_id="removeDraftPhoto", status_code=204)
+@router.delete(
+    "/photos/{photo_id}",
+    operation_id="removeDraftPhoto",
+    status_code=204,
+    responses=VALIDATION_PROBLEM,
+)
 async def delete_photo(
     photo_id: UUID,
     request: Request,
@@ -126,7 +139,10 @@ async def delete_photo(
     "/photos/{photo_id}/{variant}",
     operation_id="getDraftPhotoVariant",
     response_class=Response,
-    responses={200: {"content": {"image/webp": {"schema": {"type": "string", "format": "binary"}}}}},
+    responses={
+        200: {"content": {"image/webp": {"schema": {"type": "string", "format": "binary"}}}},
+        **VALIDATION_PROBLEM,
+    },
 )
 async def draft_photo_variant(
     photo_id: UUID,

@@ -70,9 +70,9 @@ private and allow browser `PUT` requests from `APP_HOST` with the
 `draft-originals/`. Conversion and seller removal queue original deletion after
 the two-minute upload URL expiry and a fifteen-minute grace period for in-flight
 uploads. When reconciling abandoned uploads, preserve every key
-still referenced by a draft photo. Apply migration `0007`
+still referenced by a draft photo. Apply migration `0009_listing_drafts`
 before starting the new API and worker. Draft photo jobs use the
-`draft-photos` queue, which the new worker consumes. Leave migration `0007`
+`draft-photos` queue, which the new worker consumes. Leave `0009_listing_drafts`
 applied during an application rollback. Alembic refuses to downgrade past it
 while either draft table contains data.
 
