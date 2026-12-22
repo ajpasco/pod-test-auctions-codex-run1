@@ -192,6 +192,9 @@ export function PhotoPicker({
     try {
       await removeDraftPhoto(seller, id);
       setPhotos(remaining);
+      if (remaining.length < 8) {
+        setMessages((current) => current.filter((message) => message !== photoLimitMessage));
+      }
       setConfirming(null);
     } catch (failure) {
       if (!onAccessDenial(failure)) setMessages([uploadMessage(failure)]);

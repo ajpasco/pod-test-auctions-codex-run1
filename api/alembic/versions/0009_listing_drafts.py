@@ -5,8 +5,8 @@ from sqlalchemy.dialects.postgresql import ARRAY, UUID
 
 from alembic import op
 
-revision = "0007"
-down_revision = "0006"
+revision = "0009_listing_drafts"
+down_revision = "0008_merge_reset_and_watch"
 branch_labels = None
 depends_on = None
 
