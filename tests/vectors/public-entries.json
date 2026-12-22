@@ -1,0 +1,13 @@
+{
+  "at": "2026-12-20T00:06:00.123456+00:00",
+  "kind": "opened",
+  "lot": 1268,
+  "payload": {
+    "effectiveEnd": "2026-12-23T00:06:00.123456+00:00",
+    "seller": -37,
+    "startingPriceCents": 27500
+  },
+  "sequence": 0,
+  "previousFingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+  "fingerprint": "2e443a87611dccd1345f2bccc0d9c11627506ff78a050366f6908b5fa793fa5d"
+}
