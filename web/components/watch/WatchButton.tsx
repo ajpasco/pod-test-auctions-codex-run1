@@ -8,11 +8,12 @@ import {
   readBrowserWatchlist, retryMessage, setAuctionWatch, watchReloadRecoveryKey,
 } from "../../lib/api";
 
+type WatchOperation = { id: string; watching: boolean };
 type WatchState = {
-  watching: boolean;
+  watching?: boolean;
   pending: boolean;
   snapshots: Set<string>;
-  operation?: string;
+  operation?: WatchOperation;
   needsRead?: boolean;
   failedBy?: string;
 };
@@ -24,7 +25,7 @@ const listeners = new Set<() => void>();
 let verifiedAccount: Viewer;
 let lastAccount: number | null | undefined;
 let lastSessionRevision: string | null | undefined;
-const watchRefreshers = new Map<string, () => void>();
+const watchRefreshers = new Map<string, { refresh: () => void; detail: boolean }>();
 let refreshOwner: string | undefined;
 let stopSync: (() => void) | undefined;
 let refreshWatchViews: (() => void) | undefined;
@@ -33,6 +34,7 @@ let verification: AbortController | undefined;
 let watchChannel: BroadcastChannel | undefined;
 let watchRevision = 0;
 let watchRefreshPending = false;
+let watchRefreshBlocksWrites = false;
 let watchRefreshExpired = false;
 let watchRefreshTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -59,7 +61,8 @@ type ReloadRecovery = {
 function reloadWatchViews(accountId: number) {
   const writes = [...states].flatMap(([key, state]) =>
     key.startsWith(`${accountId}/`) && state.operation
-      ? [{ key, operation: state.operation, watching: state.watching }]
+      // Keep the recovery record's pre-write boolean for reloads across deployments.
+      ? [{ key, operation: state.operation.id, watching: !state.operation.watching }]
       : []);
   if (writes.length) {
     const recovery: ReloadRecovery = {
@@ -86,7 +89,7 @@ function restoreWatchWrites(accountId: number | null, sessionRevision: string | 
       if (!write?.key?.startsWith(`${accountId}/`) || typeof write.operation !== "string" ||
           typeof write.watching !== "boolean" || states.has(write.key)) continue;
       states.set(write.key, {
-        operation: write.operation, watching: write.watching, pending: true,
+        operation: { id: write.operation, watching: !write.watching }, pending: true,
         snapshots: new Set(), failedBy: watchReloadRecoveryKey,
       });
     }
@@ -132,12 +135,17 @@ function verifyViewer(retry = false) {
   );
 }
 
-export function WatchSync({ accountId }: { accountId: number }) {
+export function WatchSync({ accountId, detail = false }: { accountId: number; detail?: boolean }) {
   const router = useRouter();
   const id = useId();
   const [refreshing, startTransition] = useTransition();
   const viewer = useSyncExternalStore(subscribe, () => verifiedAccount, serverSnapshot);
-  const refreshExpired = useSyncExternalStore(subscribe, () => watchRefreshExpired && refreshOwner === id, serverSnapshot);
+  const refreshExpired = useSyncExternalStore(subscribe, () => {
+    if (!watchRefreshExpired) return false;
+    // Browse can remain mounted behind a modal lot detail.
+    const detailId = [...watchRefreshers].find(([, view]) => view.detail)?.[0];
+    return (detailId ?? refreshOwner) === id;
+  }, serverSnapshot);
   useEffect(() => {
     if ((typeof viewer === "number" || viewer === null) && viewer !== accountId) router.refresh();
   }, [accountId, router, viewer]);
@@ -145,20 +153,23 @@ export function WatchSync({ accountId }: { accountId: number }) {
     if (!refreshing && refreshOwner === id) {
       refreshOwner = undefined;
       watchRefreshPending = false;
+      watchRefreshBlocksWrites = false;
       watchRefreshExpired = false;
       clearTimeout(watchRefreshTimer);
       listeners.forEach((listener) => listener());
     }
   }, [id, refreshing]);
   useLayoutEffect(() => {
-    watchRefreshers.set(id, () => startTransition(() => router.refresh()));
+    watchRefreshers.set(id, { refresh: () => startTransition(() => router.refresh()), detail });
     if (!stopSync) stopSync = startWatchSync(() => router.refresh());
     // Session verification can temporarily remove every WatchSync on the page.
     if (watchRefreshPending && refreshOwner === undefined) refreshAfterWatchChange();
+    else if (watchRefreshExpired) listeners.forEach((listener) => listener());
     return () => {
       watchRefreshers.delete(id);
       if (watchRefreshers.size) {
         if (refreshOwner === id) refreshAfterWatchChange();
+        else if (watchRefreshExpired) listeners.forEach((listener) => listener());
         return;
       }
       refreshOwner = undefined;
@@ -166,7 +177,7 @@ export function WatchSync({ accountId }: { accountId: number }) {
       stopSync = undefined;
       invalidateViewer();
     };
-  }, [id, router, startTransition]);
+  }, [detail, id, router, startTransition]);
 
   if (viewer === accountId && refreshExpired) {
     return (
@@ -194,10 +205,16 @@ export function WatchSync({ accountId }: { accountId: number }) {
 }
 
 function refreshAfterWatchChange() {
+  if (!watchRefreshPending) {
+    watchRefreshPending = true;
+    watchRefreshTimer = setTimeout(() => {
+      watchRefreshExpired = true;
+      listeners.forEach((listener) => listener());
+    }, feedbackDeadlineMs);
+  }
   const next = watchRefreshers.entries().next().value;
   if (!next) return;
-  const [id, refresh] = next;
-  // The broadcast carries no lot ID, so every displayed heart awaits the refresh.
+  const [id, { refresh }] = next;
   refreshOwner = id;
   listeners.forEach((listener) => listener());
   refresh();
@@ -223,13 +240,8 @@ function startWatchSync(refresh: () => void) {
     watchChannel = new BroadcastChannel("lotline:watch-change");
     watchChannel.onmessage = () => {
       watchRevision += 1;
-      if (!watchRefreshPending) {
-        watchRefreshTimer = setTimeout(() => {
-          watchRefreshExpired = true;
-          listeners.forEach((listener) => listener());
-        }, feedbackDeadlineMs);
-      }
-      watchRefreshPending = true;
+      // The broadcast carries no lot ID, so every displayed heart awaits the refresh.
+      watchRefreshBlocksWrites = true;
       refreshAfterWatchChange();
     };
   }
@@ -279,10 +291,10 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
   const key = `${accountId}/${id}`;
   const state = useSyncExternalStore(subscribe, () => states.get(key), serverSnapshot);
   const viewer = useSyncExternalStore(subscribe, () => verifiedAccount, serverSnapshot);
-  const refreshing = useSyncExternalStore(subscribe, () => watchRefreshPending, serverSnapshot);
+  const refreshing = useSyncExternalStore(subscribe, () => watchRefreshBlocksWrites, serverSnapshot);
   // Views displayed during a write can hold a server snapshot from before it committed.
   // Apply the confirmation to those views while fresh reads supply their own state.
-  const watching = state && (state.pending || state.snapshots.has(snapshot)) ? state.watching : watched;
+  const watching = state && (state.pending || state.snapshots.has(snapshot)) ? state.watching ?? watched : watched;
   const pending = state?.pending ?? false;
   const view = useId();
   const [attempts, setAttempts] = useState<readonly string[]>([]);
@@ -299,10 +311,11 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
     const previous = states.get(key);
     const replay = action === "replay";
     if (verifiedAccount !== accountId) return;
-    if (replay ? !previous?.operation || !previous.failedBy : previous?.pending || watchRefreshPending) return;
+    if (replay ? !previous?.operation || !previous.failedBy : previous?.pending || watchRefreshBlocksWrites) return;
     const sessionRevision = browserSessionRevision();
     const revision = watchRevision;
-    const operation = action === "read" ? undefined : previous?.operation ?? crypto.randomUUID();
+    const operation = action === "read" ? undefined
+      : previous?.operation ?? { id: crypto.randomUUID(), watching: !watching };
     const snapshots = new Set(replay ? previous?.snapshots : undefined);
     snapshots.add(snapshot);
     let writing: WatchState = { watching, pending: true, snapshots, operation };
@@ -335,7 +348,7 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
         publish(key, writing);
       }, feedbackDeadlineMs);
       const submit = async () => {
-        const confirmation = await setAuctionWatch(id, accountId, !watching, operation,
+        const confirmation = await setAuctionWatch(id, accountId, operation.watching, operation.id,
           AbortSignal.timeout(replay ? feedbackDeadlineMs : 2 * feedbackDeadlineMs));
         saved = confirmation.watching;
       };
@@ -400,7 +413,8 @@ export function WatchButton({ accountId, id, title, watched, snapshot, showShare
     publish(key, {
       watching: saved ?? watching, pending: false, snapshots: writing.snapshots, needsRead: saved === undefined, failedBy,
     });
-    router.refresh();
+    if (watchRefreshers.size) refreshAfterWatchChange();
+    else router.refresh();
   }
 
   const busy = pending || refreshing;
