@@ -6,11 +6,13 @@ import { SignOutButton } from "./SignOutButton";
 const verificationEnabled = featureMenu.some(({ href, enabled }) => href === "/verify" && enabled);
 
 export function AccountBar({
-  signedIn, catalogPage, catalogTools, catalogDisplayName, adminInitials,
+  signedIn, showWatchlist = false, watchlistCurrent = false, catalogPage, catalogTools, catalogDisplayName, adminInitials,
   confirmationDisplayName, sellLink, canInvite = false, auditCurrent = false, onInvite,
   inviteLabel = auditCurrent ? "Invite" : "Invite a user",
 }: {
   signedIn: boolean | null;
+  showWatchlist?: boolean;
+  watchlistCurrent?: boolean;
   catalogPage?: number;
   catalogTools?: ReactNode;
   catalogDisplayName?: string;
@@ -34,6 +36,9 @@ export function AccountBar({
       {admin ? <NavigationLink href="/admin">Admin</NavigationLink> : (
         <>
           <NavigationLink href="/browse" aria-current={catalogPage === 1 ? "page" : undefined}>Browse</NavigationLink>
+          {signedIn && (showWatchlist || watchlistCurrent) && (
+            <Link href="/watchlist" prefetch={false} aria-current={watchlistCurrent ? "page" : undefined}>Watchlist</Link>
+          )}
           {confirmation && (sellLink ?? <Link href="/sell">Sell</Link>)}
           {!confirmation && verificationEnabled && <NavigationLink href="/verify">Verify a bid</NavigationLink>}
           {initials === undefined && signedIn && (

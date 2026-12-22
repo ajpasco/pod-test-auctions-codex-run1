@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { ApiRequestError, retryMessage, signIn } from "../../lib/api";
 import { featureMenu } from "../../lib/features";
@@ -121,7 +120,7 @@ export function SignInForm({ destination }: { destination: string }) {
       </form>
       {passwordResetEnabled && (
         <div className="actions">
-          <Link className="button" href="/reset">{error === "paused" ? "Reset password" : "Forgot password?"}</Link>
+          <a className="button" href="/reset">{error === "paused" ? "Reset password" : "Forgot password?"}</a>
         </div>
       )}
     </div>

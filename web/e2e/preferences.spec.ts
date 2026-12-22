@@ -308,10 +308,10 @@ for (const width of [1280, 390]) {
     if (width === 390) await page.getByText("Menu", { exact: true }).click();
     const menu = page.getByRole("navigation", { name: width === 390 ? "Mobile marketplace" : "Marketplace", exact: true });
     const checkMenu = async () => {
-      for (const name of ["Browse", "Settings"]) {
+      for (const name of ["Browse", "Watchlist", "Settings"]) {
         await expect(menu.getByRole("link", { name, exact: true })).toBeVisible();
       }
-      for (const name of ["My bids", "Watchlist", "Verify a bid", "My listings", "Sell"]) {
+      for (const name of ["My bids", "Verify a bid", "My listings", "Sell"]) {
         await expect(menu.getByRole("link", { name, exact: true })).toHaveCount(0);
       }
       await expect(menu.getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("aria-current", "page");
