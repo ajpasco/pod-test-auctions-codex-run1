@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import {
   ApiRequestError, draftPhotoUrl, publishSellerDraft, readDraftPhotoDataUrl, retryMessage,
@@ -12,7 +12,6 @@ import { LotLayout } from "../lots/LotLayout";
 import { DraftPhotoFrame, DraftPhotoRetry } from "./PhotoPicker";
 
 const photoVariants = ["thumbnail", "preview"] as const;
-type PhotoVariant = (typeof photoVariants)[number];
 
 const desktopPhotoQuery = "(min-width: 741px)";
 
@@ -26,6 +25,74 @@ function isDesktopPhotoWidth() {
   return window.matchMedia(desktopPhotoQuery).matches;
 }
 
+function reviewImage(number: number, thumbnail: string, source?: string) {
+  const image = new Image();
+  image.alt = `Photo ${number}`;
+  if (source) image.srcset = source;
+  image.src = thumbnail;
+  return image;
+}
+
+function ReviewPhotoFrame({ number, thumbnail, desktopSource, retained }: {
+  number: number;
+  thumbnail: string;
+  desktopSource?: string;
+  retained?: string;
+}) {
+  const picture = useRef<HTMLPictureElement>(null);
+  const thumbnailImage = useRef<HTMLImageElement>(null);
+  const [thumbnailFailed, setThumbnailFailed] = useState(false);
+
+  useLayoutEffect(() => {
+    const frame = picture.current!;
+    const image = reviewImage(number, thumbnail);
+    image.onerror = () => {
+      if (frame.firstElementChild === image) setThumbnailFailed(true);
+    };
+    thumbnailImage.current = image;
+    frame.replaceChildren(image);
+    return () => { image.onerror = null; };
+  }, [number, thumbnail]);
+
+  useLayoutEffect(() => {
+    const frame = picture.current!;
+    const image = desktopSource ? reviewImage(number, thumbnail, desktopSource) : thumbnailImage.current!;
+    let active = true;
+    // Move the decoded element into view without re-requesting its private source.
+    void image.decode().then(() => {
+      if (active && frame.firstElementChild !== image) {
+        frame.replaceChildren(image);
+        setThumbnailFailed(false);
+      }
+    }, () => {});
+    return () => { active = false; };
+  }, [number, thumbnail, desktopSource]);
+
+  useLayoutEffect(() => {
+    if (!retained) return;
+    const frame = picture.current!;
+    const image = reviewImage(number, thumbnail, retained);
+    let active = true;
+    void image.decode().then(() => {
+      const current = frame.firstElementChild as HTMLImageElement;
+      if (active && (!current.complete || !current.naturalWidth)) {
+        frame.replaceChildren(image);
+        setThumbnailFailed(false);
+      }
+    }, () => {});
+    return () => { active = false; };
+  }, [number, thumbnail, retained]);
+
+  return (
+    <>
+      <figure className="art photo" style={thumbnailFailed ? { display: "none" } : undefined}>
+        <picture ref={picture} className="draft-photo photo" />
+      </figure>
+      {thumbnailFailed && <p className="note" role="status">Loading photo {number}…</p>}
+    </>
+  );
+}
+
 function PreviewPhoto({ id, number, desktop, retained, showRetained, onRetained, onDenied }: {
   id: string;
   number: number;
@@ -37,8 +104,7 @@ function PreviewPhoto({ id, number, desktop, retained, showRetained, onRetained,
 }) {
   const [attempt, setAttempt] = useState(0);
   const [retentionFailed, setRetentionFailed] = useState(false);
-  const [available, setAvailable] = useState<Partial<Record<PhotoVariant, boolean>>>({});
-  const [reviewFailed, setReviewFailed] = useState(false);
+  const [desktopAvailable, setDesktopAvailable] = useState(false);
 
   useEffect(() => {
     if (showRetained) return;
@@ -51,7 +117,7 @@ function PreviewPhoto({ id, number, desktop, retained, showRetained, onRetained,
         const image = new Image();
         image.src = url;
         await image.decode();
-        if (!deadline.aborted) setAvailable((current) => ({ ...current, [variant]: true }));
+        if (!deadline.aborted && variant === "preview") setDesktopAvailable(true);
         return url;
       } catch (error) {
         if (!lifetime.signal.aborted && onDenied(error)) lifetime.abort();
@@ -66,24 +132,19 @@ function PreviewPhoto({ id, number, desktop, retained, showRetained, onRetained,
     return () => lifetime.abort();
   }, [id, attempt, showRetained, onRetained, onDenied]);
 
-  if (showRetained && retained) return <DraftPhotoFrame key="publication" number={number} src={retained} />;
+  if (showRetained && retained) return <DraftPhotoFrame number={number} src={retained} />;
   if (retentionFailed) {
     return <DraftPhotoRetry number={number} onRetry={() => {
       setRetentionFailed(false);
-      setReviewFailed(false);
+      setDesktopAvailable(false);
       setAttempt((current) => current + 1);
     }} />;
   }
-  if (reviewFailed && !retained) return <p className="note" role="status">Loading photo {number}…</p>;
 
   const query = attempt ? `?retry=${attempt}` : "";
-  const useDesktop = desktop && available.preview && !reviewFailed;
-  const fallback = !available.thumbnail || reviewFailed ? retained : undefined;
-  const srcSet = useDesktop ? draftPhotoUrl(id, "preview") + query : fallback;
-  // Give each source its own image so switching sizes cannot interrupt its decode.
-  const source = useDesktop ? "preview" : fallback ? "retained" : "thumbnail";
-  return <DraftPhotoFrame key={source} number={number} src={draftPhotoUrl(id, "thumbnail") + query}
-    srcSet={srcSet} onError={() => setReviewFailed(true)} />;
+  return <ReviewPhotoFrame number={number} thumbnail={draftPhotoUrl(id, "thumbnail") + query}
+    desktopSource={desktop && desktopAvailable ? draftPhotoUrl(id, "preview") + query : undefined}
+    retained={retained} />;
 }
 
 export function ListingPreview({ seller, details, version, onEdit, onRefreshDraft, onDenied }: {
