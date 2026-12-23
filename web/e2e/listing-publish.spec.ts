@@ -144,7 +144,7 @@ test("seller previews, publishes and follows the public and private listing link
       await visitor.unroute(matchesCover);
       await card.getByRole("button", { name: "Retry photo" }).click();
       await expect(card.getByRole("img", { name: title })).toHaveJSProperty("naturalWidth", 480);
-      await card.getByRole("link", { name: title }).click();
+      await card.getByRole("link", { name: title, exact: true }).click();
       const lot = visitor.getByRole("dialog", { name: title, exact: true });
       await expect(lot.getByRole("img", { name: title })).toHaveJSProperty("naturalWidth", 480);
     });
