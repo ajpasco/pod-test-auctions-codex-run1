@@ -68,6 +68,86 @@ test("seller previews, publishes and follows the public and private listing link
         expect(descriptionBox!.x).toBe(photo!.x);
       }
     }
+
+    await visitor.getByRole("button", { name: "Previous photo" }).click();
+    const photoPath = await visitor.locator(".lot-photo img").first().getAttribute("src");
+    expect(photoPath).toMatch(/^\/api\/listing-photos\//u);
+    for (const width of [1280, 390]) {
+      await test.step(`Retry the selected published photo at ${width}px`, async () => {
+        await visitor.setViewportSize({ width, height: 844 });
+        await visitor.reload();
+        const details = visitor.getByRole("region", { name: "Lot details" });
+        const gallery = details.locator(".lot-photo");
+        const image = gallery.getByRole("img", { name: title });
+        await expect(image).toHaveJSProperty("naturalWidth", 480);
+        await expect(image).toHaveAttribute("src", photoPath!);
+
+        const { promise: releaseFailure, resolve: failPhoto } = Promise.withResolvers<void>();
+        let failedUrl: URL | undefined;
+        const matchesPhoto = (url: URL) => url.pathname.startsWith("/api/listing-photos/") && url.pathname !== photoPath;
+        await visitor.route(matchesPhoto, async (route) => {
+          failedUrl = new URL(route.request().url());
+          await releaseFailure;
+          await route.fulfill({ status: 503 });
+        });
+        const retryMessage = "That didn’t go through. Try again.";
+        const alert = gallery.getByRole("alert").filter({ hasText: retryMessage });
+        const next = gallery.getByRole("button", { name: "Next photo" });
+        try {
+          await next.click();
+          await expect(gallery.getByText("Loading photo…", { exact: true })).toBeVisible();
+          await expect(gallery.getByRole("button", { name: "Retry photo" })).toHaveCount(0);
+        } finally {
+          failPhoto();
+        }
+        await expect(alert).toHaveText(retryMessage);
+        await expect(image).toBeHidden();
+        await expect(gallery.getByText("Photo 2 of 2")).toBeVisible();
+        await expect(details.getByRole("heading", { name: title })).toBeVisible();
+        await expect(details.getByText(description, { exact: true })).toBeVisible();
+        await expect(details.getByRole("link", { name: "Sign in to bid" })).toBeVisible();
+        await visitor.unroute(matchesPhoto);
+
+        const documents: string[] = [];
+        visitor.on("request", (request) => {
+          if (request.isNavigationRequest()) documents.push(request.url());
+        });
+        const recoveredResponse = visitor.waitForResponse((response) =>
+          new URL(response.url()).pathname === failedUrl?.pathname && response.ok());
+        await gallery.getByRole("button", { name: "Retry photo" }).press("Enter");
+        await recoveredResponse;
+        await expect(image).toHaveJSProperty("naturalWidth", 480);
+        await expect(image).toBeVisible();
+        await expect(alert).toHaveCount(0);
+        await expect(gallery.getByText("Photo 2 of 2")).toBeVisible();
+        expect(documents).toEqual([]);
+        await expect(visitor).toHaveURL(new URL(publicHref!, page.url()).href);
+
+        await gallery.getByRole("button", { name: "Zoom photo" }).click();
+        const zoom = visitor.getByRole("dialog", { name: "Enlarged lot photo" });
+        await expect(zoom.getByRole("img", { name: title })).toHaveJSProperty("naturalWidth", 480);
+        await zoom.getByRole("button", { name: "Back to lot" }).click();
+        await expect(gallery.getByRole("button", { name: "Zoom photo" })).toBeFocused();
+        await gallery.getByRole("button", { name: "Previous photo" }).click();
+        await expect(image).toHaveAttribute("src", photoPath!);
+        await expect(image).toHaveJSProperty("naturalWidth", 480);
+      });
+    }
+
+    await test.step("Retry the published cover in Browse and open the recovered lot", async () => {
+      const matchesCover = (url: URL) => url.pathname === photoPath;
+      await visitor.route(matchesCover, (route) => route.fulfill({ status: 503 }));
+      await visitor.goto(new URL(`/browse?query=${encodeURIComponent(title)}`, page.url()).href);
+      const card = visitor.locator(".catalog-card").filter({ hasText: title });
+      await expect(card.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+      await expect(card.getByRole("img", { name: title })).toBeHidden();
+      await visitor.unroute(matchesCover);
+      await card.getByRole("button", { name: "Retry photo" }).click();
+      await expect(card.getByRole("img", { name: title })).toHaveJSProperty("naturalWidth", 480);
+      await card.getByRole("link", { name: title }).click();
+      const lot = visitor.getByRole("dialog", { name: title, exact: true });
+      await expect(lot.getByRole("img", { name: title })).toHaveJSProperty("naturalWidth", 480);
+    });
   } finally {
     await visitor.close();
   }
