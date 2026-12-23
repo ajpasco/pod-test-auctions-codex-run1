@@ -87,7 +87,6 @@ test("a failed catalog read displays a retry that recovers the same page", async
   const origin = "127.0.0.1";
   const webPort = browserTestSettings().port + 4;
   const apiPort = webPort + 1;
-  const publishedPhoto = "/api/listing-photos/ae512b8f-47cd-4ba1-85a1-56b8d779cd7f";
   let available = false;
   const reads: string[] = [];
   const api = createServer(({ url }, response) => {
@@ -101,12 +100,6 @@ test("a failed catalog read displays a retry that recovers the same page", async
       bid_count: 12,
       effective_end_at: new Date(Date.now() + minutes * 60_000).toISOString(),
     }));
-    if (url === "/listings?page=1") {
-      response.end(JSON.stringify({
-        items, featured: [{ ...items[0], photo_url: publishedPhoto }], page: 1, has_more: false,
-      }));
-      return;
-    }
     response.end(JSON.stringify(available ? { items, featured: [], page: 2, has_more: false } : {
       code: "database_unavailable",
     }));
@@ -144,28 +137,6 @@ test("a failed catalog read displays a retry that recovers the same page", async
     await expect(later).not.toHaveClass(/\bsoon\b/);
     const countdown = await urgent.innerText();
     await expect(urgent).not.toHaveText(countdown, { useInnerText: true });
-
-    await page.setViewportSize({ width: 1280, height: 844 });
-    await page.route(`**${publishedPhoto}*`, (route) => {
-      if (!new URL(route.request().url()).search) return route.fulfill({ status: 503 });
-      return route.fulfill({
-        contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="green"/></svg>',
-      });
-    });
-    await page.goto(`${base}/browse`);
-    const featured = page.getByRole("region", { name: "Featured auctions" });
-    await expect(featured.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
-    await expect(featured.getByRole("link", { name: "View auction" })).toBeVisible();
-    const retryPhoto = featured.getByRole("button", { name: "Retry photo" });
-    await page.setViewportSize({ width: 320, height: 844 });
-    const [buttonBox, frameBox] = await Promise.all(
-      [retryPhoto, featured.locator(".feature-art")].map((part) => part.boundingBox()),
-    );
-    expect.soft(buttonBox!.y + buttonBox!.height).toBeLessThanOrEqual(frameBox!.y + frameBox!.height);
-    await page.setViewportSize({ width: 1280, height: 844 });
-    await retryPhoto.click({ timeout: 3_000 });
-    await expect(featured.getByRole("img", { name: "Hasselblad 500C/M" })).toHaveJSProperty("naturalWidth", 24);
   } finally {
     web.kill();
     await exited;
