@@ -313,6 +313,17 @@ export function draftPhotoUrl(id: string, variant?: "preview" | "thumbnail") {
   return `${draftPath}/photos/${id}${variant ? `/${variant}` : ""}`;
 }
 
+export async function readDraftPhotoDataUrl(id: string, variant: "preview" | "thumbnail", signal: AbortSignal) {
+  const response = await request(draftPhotoUrl(id, variant), {}, signal);
+  const image = await response.blob();
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(image);
+  });
+}
+
 export async function readSellerDraft(seller: number, signal: AbortSignal): Promise<SellerDraft> {
   const result = await request(draftPath, { headers: { [draftSellerHeader]: String(seller) } },
     AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
@@ -328,12 +339,12 @@ export async function saveSellerDraft(seller: number, details: DraftDetails): Pr
   return result.json();
 }
 
-export async function publishSellerDraft(seller: number, version: string): Promise<PublishedListing> {
+export async function publishSellerDraft(seller: number, version: string, signal: AbortSignal): Promise<PublishedListing> {
   const result = await request(`${draftPath}/publish`, {
     method: "POST",
     headers: { "Content-Type": "application/json", [csrfHeader]: "1", [draftSellerHeader]: String(seller) },
     body: JSON.stringify({ version }),
-  });
+  }, signal);
   return result.json();
 }
 

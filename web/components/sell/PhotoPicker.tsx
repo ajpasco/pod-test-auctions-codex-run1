@@ -40,14 +40,16 @@ function uploadMessage(error: unknown): string {
   return retryMessage;
 }
 
+export type DraftImageSources = { preview: string; thumbnail: string };
+
 export function DraftImage({
-  id, number, variant,
-}: { id: string; number: number; variant: "preview" | "thumbnail" }) {
+  id, number, variant, sources,
+}: { id: string; number: number; variant: "preview" | "thumbnail"; sources?: DraftImageSources }) {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const thumbnail = draftPhotoUrl(id, "thumbnail");
-  const preview = draftPhotoUrl(id, "preview");
   const query = attempt ? `?retry=${attempt}` : "";
+  const thumbnail = sources?.thumbnail ?? draftPhotoUrl(id, "thumbnail") + query;
+  const preview = sources?.preview ?? draftPhotoUrl(id, "preview") + query;
 
   if (failed) {
     return (
@@ -63,9 +65,9 @@ export function DraftImage({
   return (
     <figure className="art photo">
       <picture className="draft-photo photo">
-        {variant === "preview" && <source media="(min-width: 741px)" srcSet={preview + query} />}
+        {variant === "preview" && <source media="(min-width: 741px)" srcSet={preview} />}
         {/* Private endpoint serves pre-sized WebP variants. */}
-        <img src={thumbnail + query} alt={`Photo ${number}`} onError={() => setFailed(true)} />
+        <img src={thumbnail} alt={`Photo ${number}`} onError={() => setFailed(true)} />
       </picture>
     </figure>
   );

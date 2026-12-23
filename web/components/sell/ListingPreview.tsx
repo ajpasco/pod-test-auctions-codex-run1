@@ -2,10 +2,28 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ApiRequestError, publishSellerDraft, retryMessage, type DraftDetails, type PublishedListing } from "../../lib/api";
+import {
+  ApiRequestError, publishSellerDraft, readDraftPhotoDataUrl, retryMessage, type DraftDetails, type PublishedListing,
+} from "../../lib/api";
 import { formatDate, formatUsd } from "../../lib/format";
 import { LotLayout } from "../lots/LotLayout";
-import { DraftImage } from "./PhotoPicker";
+import { DraftImage, type DraftImageSources } from "./PhotoPicker";
+
+async function retainPreviewPhotos(ids: string[], signal: AbortSignal) {
+  try {
+    return await Promise.all(ids.map(async (id) => {
+      const [preview, thumbnail] = await Promise.all([
+        readDraftPhotoDataUrl(id, "preview", signal),
+        readDraftPhotoDataUrl(id, "thumbnail", signal),
+      ]);
+      return { preview, thumbnail };
+    }));
+  } catch (error) {
+    // Publication resolves a changed draft or recovers an already committed version.
+    if (error instanceof ApiRequestError && error.code === "photo_not_found") return null;
+    throw error;
+  }
+}
 
 export function ListingPreview({ seller, details, version, onEdit, onRefreshDraft, onDenied }: {
   seller: number;
@@ -16,6 +34,7 @@ export function ListingPreview({ seller, details, version, onEdit, onRefreshDraf
   onDenied: (error: unknown) => boolean;
 }) {
   const [published, setPublished] = useState<PublishedListing | null>(null);
+  const [retainedPhotos, setRetainedPhotos] = useState<DraftImageSources[] | null>(null);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState("");
   const [stale, setStale] = useState(false);
@@ -33,7 +52,11 @@ export function ListingPreview({ seller, details, version, onEdit, onRefreshDraf
     setPending(true);
     setFailure("");
     try {
-      setPublished(await publishSellerDraft(seller, version));
+      const deadline = AbortSignal.timeout(10_000);
+      // Publication consumes the private URLs, even when its response never reaches the browser.
+      if (!retainedPhotos) setRetainedPhotos(await retainPreviewPhotos(details.photo_ids, deadline));
+      setPublished(await publishSellerDraft(seller, version, deadline));
+      setRetainedPhotos(null);
     } catch (error) {
       if (onDenied(error)) return;
       if (error instanceof ApiRequestError) {
@@ -74,7 +97,8 @@ export function ListingPreview({ seller, details, version, onEdit, onRefreshDraf
         photos={
           <div className="lot-photo">
             {details.photo_ids.map((id, index) => (
-              <DraftImage id={id} key={id} number={index + 1} variant="preview" />
+              <DraftImage id={id} key={retainedPhotos ? `retained-${id}` : id} number={index + 1}
+                variant="preview" sources={retainedPhotos?.[index]} />
             ))}
           </div>
         }
