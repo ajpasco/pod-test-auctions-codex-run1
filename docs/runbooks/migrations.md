@@ -55,17 +55,99 @@
    distinct test addresses, then request a reset for a seeded account from
    a second client IP. Confirm the seeded account receives the email before
    opening the reset request route to public traffic.
-   Add new replicas and drain old replicas after the new ones are healthy. During
-   the drill run `bin/operational-proof` and trace successful reads and bid
-   receipts through the transition as covered features become available.
+   For releases that publish listings, follow the
+   [listing-photo preflight](#listing-photo-rollout-and-rollback) before
+   shifting traffic. Add new replicas and drain old replicas after the new
+   ones are healthy. During the drill run `bin/operational-proof` and trace
+   successful reads and bid receipts through the transition as covered
+   features become available.
 6. On a bad release, route to the previous compatible service binaries while
    preserving the live database, including `0011_draft_preview_version` and
-   its draft and publication prerequisites. While scheduled lots or draft
+   its draft and publication prerequisites. Apply the
+   [listing-photo rollback sequence](#listing-photo-rollout-and-rollback)
+   before moving general traffic. While scheduled lots or draft
    photo jobs are pending, keep a compatible worker running to activate the
    lots and process the `draft-photos` queue. Confirm readiness, successful
    requests and accepted receipts. Measure from rollback decision to recovery,
    targeting ten minutes. Test destructive downgrades on restored scratch
    data before scheduling a separate schema operation.
+
+## Listing-photo rollout and rollback
+
+Publishing stores `/api/listing-photos/<uuid>` in the listing photo record.
+The browser requests that exact URL on the public web origin. The current web
+handler forwards it to `GET /listing-photos/<uuid>` on the API. A previous
+web or API binary can return 404 even with the expanded database.
+
+Use a dedicated upstream at the public ingress for
+`GET /api/listing-photos/<uuid>`, ahead of the default web rule. Forward the
+path unchanged to a pool of photo-compatible web replicas. Point their
+`API_INTERNAL_URL` to a photo-compatible API pool, separate from the API pool
+being rolled back. Every replica in the two pools must support the route.
+Keep the browser origin and the persisted URLs stable. Keep the expanded schema
+through `0011_draft_preview_version`, the live database, and access to the
+same private photo bucket and stored variants. Keep `Cache-Control: no-store`
+and configure the ingress and CDN to pass through the response without caching.
+Keep legacy `/design/placeholders/…` URLs served by the default web pool or
+an asset origin that contains the same files.
+
+Scope the dedicated rule to the published-photo GET path. Keep
+`/api/seller/draft/photos/…` on the normal authenticated web/API path with
+session and ownership checks and private, uncached responses. The bucket
+stays private. The dedicated web handler serves only photo records that the
+API can resolve as published media.
+
+| Phase | Default web/API | Published photo GETs | Publication POSTs |
+| --- | --- | --- | --- |
+| Preflight | Previous | Compatible | Paused |
+| Rollout | Mixed | Compatible | Paused |
+| Released | Current | Compatible | Open |
+| Rollback | Mixed | Compatible | Paused |
+| Rolled back | Previous | Compatible | Paused |
+
+1. **Preflight.** Pause `POST /api/seller/draft/publish` at the web ingress
+   and `POST /seller/draft/publish` on any independently reachable API
+   ingress. Return HTTP 503 while paused and let in-flight publications finish.
+   Start the compatible web and API pools after applying the migrations, then
+   install the photo rule on every public ingress path. Check readiness on
+   each upstream and verify which upstream serves the rule.
+2. **Probe the photo route before opening publication.** Rehearse with a
+   controlled publication in an isolated environment that mirrors the target
+   routing and storage, including a converted photo backed by object storage.
+   Retrieve the URLs from the lot response and save the expected WebP bytes
+   or their checksums. On the target, request existing persisted photo URLs
+   through the public hostname without a session or cache. For a first rollout
+   with no persisted URLs, keep the public gate closed and use a controlled
+   operator canary through an authorized path to the compatible stack. Use
+   its persisted URLs for the same public-ingress probes. Require HTTP 200,
+   `Content-Type: image/webp`, and decodable bytes matching the expected
+   variant. Verify an unknown public photo UUID returns 404 from the
+   compatible API.
+3. **Roll out.** Repeat the anonymous photo GETs during mixed traffic and
+   after draining the previous replicas. Check that the ordinary web and
+   API pools and the worker support publication, and confirm that the photo
+   rule still reaches the compatible pools. With publication still paused,
+   check a separate unpublished draft's preview and thumbnail through the
+   authenticated path as the owner, while signed out, and as a different
+   signed-in account. Only the owner should receive image bytes. Reopen
+   publishing after those checks pass. Keep a public photo probe running
+   through the release.
+4. **Roll back.** Close publication and drain in-flight requests before
+   moving ordinary traffic. Include photos from publications that completed
+   during the drain in the probes. Keep the dedicated photo rule and both
+   compatible pools serving before, during and after shifting ordinary
+   traffic to the previous binaries. Retain the live database and private
+   photo storage. Keep the compatible worker for pending activation and
+   photo jobs. Repeat anonymous GETs for the same persisted URLs and compare
+   response type and bytes at each transition, including after the rollback
+   has settled. Keep publication paused until the compatible publication
+   stack is restored and the preflight passes again.
+
+If a probe fails, hold the traffic change and keep publication paused.
+Restore the compatible photo pools or deploy a compatible forward fix before
+continuing. Retire the dedicated pools only after every replacement web and
+API replica can serve the existing URLs from the retained data and the public
+ingress probes pass against the replacement.
 
 Downgrade to base is for disposable installations. Alembic refuses it if
 baseline tables contain rows or if the queue contains queued or running jobs.
