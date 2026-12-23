@@ -106,6 +106,15 @@ test("seller previews, publishes and follows the public and private listing link
         await expect(details.getByRole("heading", { name: title })).toBeVisible();
         await expect(details.getByText(description, { exact: true })).toBeVisible();
         await expect(details.getByRole("link", { name: "Sign in to bid" })).toBeVisible();
+        const retryPhoto = gallery.getByRole("button", { name: "Retry photo" });
+        if (width === 390) {
+          const failedAgain = visitor.waitForResponse((response) =>
+            matchesPhoto(new URL(response.url())) && response.status() === 503);
+          await retryPhoto.press("Enter");
+          await failedAgain;
+          await expect(alert).toHaveText(retryMessage);
+          await expect(retryPhoto).toBeFocused();
+        }
         await visitor.unroute(matchesPhoto);
 
         const documents: string[] = [];
@@ -118,6 +127,8 @@ test("seller previews, publishes and follows the public and private listing link
         await recoveredResponse;
         await expect(image).toHaveJSProperty("naturalWidth", 480);
         await expect(image).toBeVisible();
+        await expect(image).toBeFocused();
+        await expect(image).toHaveCSS("outline-style", "solid");
         await expect(alert).toHaveCount(0);
         await expect(gallery.getByText("Photo 2 of 2")).toBeVisible();
         expect(documents).toEqual([]);
@@ -134,6 +145,36 @@ test("seller previews, publishes and follows the public and private listing link
       });
     }
 
+    await test.step("A recovering photo respects focus moved elsewhere", async () => {
+      const gallery = visitor.getByRole("region", { name: "Lot details" }).locator(".lot-photo");
+      const matchesSelected = (url: URL) => url.pathname.startsWith("/api/listing-photos/") && url.pathname !== photoPath;
+      const { promise: releasePhoto, resolve: allowPhoto } = Promise.withResolvers<void>();
+      await visitor.route(matchesSelected, async (route) => {
+        if (!new URL(route.request().url()).searchParams.has("retry")) {
+          await route.fulfill({ status: 503 });
+          return;
+        }
+        await releasePhoto;
+        await route.continue();
+      });
+      const retry = gallery.getByRole("button", { name: "Retry photo" });
+      const previous = gallery.getByRole("button", { name: "Previous photo" });
+      try {
+        await gallery.getByRole("button", { name: "Next photo" }).click();
+        await retry.press("Enter");
+        await expect(gallery.getByRole("status").filter({ hasText: "Loading photo…" })).toBeVisible();
+        await expect(retry).toBeFocused();
+        await visitor.keyboard.press("Tab");
+        await expect(previous).toBeFocused();
+      } finally {
+        allowPhoto();
+      }
+      await expect(gallery.getByRole("img", { name: title })).toHaveJSProperty("naturalWidth", 480);
+      await expect(gallery.getByText("Photo 2 of 2")).toBeVisible();
+      await expect(previous).toBeFocused();
+      await visitor.unroute(matchesSelected);
+    });
+
     await test.step("Retry the published cover in Browse and open the recovered lot", async () => {
       const matchesCover = (url: URL) => url.pathname === photoPath;
       await visitor.route(matchesCover, (route) => route.fulfill({ status: 503 }));
@@ -141,12 +182,41 @@ test("seller previews, publishes and follows the public and private listing link
       const card = visitor.locator(".catalog-card").filter({ hasText: title });
       await expect(card.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
       await expect(card.getByRole("img", { name: title })).toBeHidden();
+      const alert = card.getByRole("alert");
+      const cardRetry = card.getByRole("button", { name: "Retry photo" });
+      await cardRetry.scrollIntoViewIfNeeded();
+      const [retryBox, frameBox, countdownBox, alertBox, watchBox] = await Promise.all(
+        [cardRetry, card.locator(".photo"), card.locator(".countdown"), alert, card.locator(".watch")]
+          .map((part) => part.boundingBox()),
+      );
+      expect(retryBox!.height).toBeGreaterThanOrEqual(44);
+      expect(alertBox!.y).toBeGreaterThanOrEqual(frameBox!.y);
+      expect(alertBox!.y).toBeGreaterThanOrEqual(watchBox!.y + watchBox!.height);
+      expect(retryBox!.y + retryBox!.height).toBeLessThanOrEqual(frameBox!.y + frameBox!.height);
+      expect(retryBox!.y + retryBox!.height <= countdownBox!.y ||
+        countdownBox!.y + countdownBox!.height <= retryBox!.y).toBe(true);
       await visitor.unroute(matchesCover);
       await card.getByRole("button", { name: "Retry photo" }).click();
       await expect(card.getByRole("img", { name: title })).toHaveJSProperty("naturalWidth", 480);
       await card.getByRole("link", { name: title, exact: true }).click();
       const lot = visitor.getByRole("dialog", { name: title, exact: true });
       await expect(lot.getByRole("img", { name: title })).toHaveJSProperty("naturalWidth", 480);
+    });
+
+    await test.step("Retry the published cover with the keyboard at 1280px", async () => {
+      await visitor.setViewportSize({ width: 1280, height: 844 });
+      const matchesCover = (url: URL) => url.pathname === photoPath && !url.searchParams.has("retry");
+      await visitor.route(matchesCover, (route) => route.fulfill({ status: 503 }));
+      await visitor.goto(new URL(`/browse?query=${encodeURIComponent(title)}`, page.url()).href);
+      const card = visitor.locator(".catalog-card").filter({ hasText: title });
+      await expect(card.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+      const image = card.getByRole("img", { name: title });
+      await expect(image).toBeHidden();
+      await card.getByRole("button", { name: "Retry photo" }).press("Enter");
+      await expect(image).toHaveJSProperty("naturalWidth", 480);
+      await expect(image).toBeFocused();
+      await expect(image).toHaveCSS("outline-style", "solid");
+      await expect(card.getByRole("link", { name: title, exact: true })).toBeVisible();
     });
   } finally {
     await visitor.close();
