@@ -2,6 +2,112 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
+import type { Page } from "@playwright/test";
+import { browserTestSettings } from "../lib/env";
+
+async function losePublicationReply(page: Page, status: "live" | "scheduled") {
+  const draftPath = "/api/seller/draft";
+  const draft = await page.request.get(draftPath);
+  expect(draft.ok()).toBe(true);
+  const { details: { photo_ids: ids } }: { details: { photo_ids: string[] } } = await draft.json();
+  expect(ids).toHaveLength(2);
+  const draftPhotos = ids.map((id) => `${draftPath}/photos/${id}/preview`);
+  const originals = await Promise.all(draftPhotos.map(async (path) => {
+    const response = await page.request.get(path);
+    expect(response.ok()).toBe(true);
+    return response.body();
+  }));
+
+  const firstWidth = status === "live" ? 1280 : 390;
+  await page.setViewportSize({ width: firstWidth, height: 844 });
+  const images = page.locator(".seller-preview-panel .lot-photo img");
+  await expect(images).toHaveCount(2);
+  const colors = await images.evaluateAll(async (elements) => {
+    return Promise.all((elements as HTMLImageElement[]).map(async (image) => {
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return [...context.getImageData(0, 0, 1, 1).data];
+    }));
+  });
+  expect(colors[0]).not.toEqual(colors[1]);
+
+  let auctionId: number | undefined;
+  await page.route("**/api/seller/draft/publish", async (route) => {
+    const request = route.request();
+    const response = await page.request.post(request.url(), {
+      headers: await request.allHeaders(),
+      data: request.postData()!,
+    });
+    expect(response.ok()).toBe(true);
+    const committed: { auction_id: number; status: string } = await response.json();
+    expect(committed.status).toBe(status);
+    auctionId = committed.auction_id;
+    await route.abort("failed");
+  }, { times: 1 });
+  // Routing disables the HTTP cache. Fresh image loads must work after draft cleanup.
+  await page.route("**/api/seller/draft/photos/**", (route) => route.continue());
+  await page.getByRole("button", { name: "Publish listing" }).click();
+  const retry = page.getByRole("alert").filter({ hasText: "That didn’t go through. Try again." });
+  await expect(retry).toBeVisible();
+  expect(auctionId).toBeDefined();
+  for (const path of draftPhotos) {
+    expect((await page.request.get(path)).status()).toBe(404);
+    expect((await page.request.get(path.replace(/preview$/u, "thumbnail"))).status()).toBe(404);
+  }
+  expect((await (await page.request.get(draftPath)).json()).details).toBeNull();
+
+  for (const width of [firstWidth === 1280 ? 390 : 1280, firstWidth]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(retry).toBeVisible();
+    const loaded = await images.evaluateAll(async (elements) => {
+      return Promise.all((elements as HTMLImageElement[]).map(async (image) => {
+        const fresh = new Image();
+        await image.decode().catch(() => {});
+        fresh.src = image.currentSrc;
+        try {
+          await fresh.decode();
+        } catch {
+          return null;
+        }
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d")!;
+        context.drawImage(fresh, 0, 0);
+        return [...context.getImageData(0, 0, 1, 1).data];
+      }));
+    });
+    await page.screenshot({ path: test.info().outputPath(`${status}-retry-${width}.png`), fullPage: true });
+    expect.soft(loaded, `fresh preview photos in order at ${width}px`).toEqual(colors);
+    await expect.soft(page.getByRole("img", { name: "Photo 1", exact: true })).toBeVisible({ timeout: 1000 });
+    await expect.soft(page.getByRole("img", { name: "Photo 2", exact: true })).toBeVisible({ timeout: 1000 });
+  }
+
+  return { auctionId, originals };
+}
+
+async function expectRecoveredPublication(
+  page: Page, publication: Awaited<ReturnType<typeof losePublicationReply>>, status: "live" | "scheduled",
+) {
+  const { auctionId, originals } = publication;
+  await expect(page.getByRole("link", { name: "View listing" })).toHaveAttribute("href", `/lots/${auctionId}`);
+  const { apiPort } = browserTestSettings();
+  const lotUrl = `http://127.0.0.1:${apiPort}/auctions/${auctionId}`;
+  const lotResponse = await page.request.get(lotUrl);
+  expect(lotResponse.ok()).toBe(true);
+  const lot: { photo_urls: string[] } = await lotResponse.json();
+  expect(lot.photo_urls).toHaveLength(2);
+  for (const [index, path] of lot.photo_urls.entries()) {
+    const image = await page.request.get(path);
+    expect(image.ok()).toBe(true);
+    expect(await image.body()).toEqual(originals[index]);
+  }
+  const logResponse = await page.request.get(`${lotUrl}/log`);
+  expect(logResponse.ok()).toBe(true);
+  const log: { entries: { kind: string }[] } = await logResponse.json();
+  expect(log.entries.map(({ kind }) => kind)).toEqual(status === "live" ? ["opened"] : []);
+}
+
 test("seller previews, publishes and follows the public and private listing links", async ({ page, browser }) => {
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill("demo-publish-seller@lotline.invalid");
@@ -27,8 +133,10 @@ test("seller previews, publishes and follows the public and private listing link
   await publish.click();
   const retry = "That didn’t go through. Try again.";
   await expect(page.getByRole("alert").filter({ hasText: retry })).toHaveText(retry);
+  const publication = await losePublicationReply(page, "live");
   await publish.click();
   await expect(page.getByRole("heading", { name: "Listing published" })).toBeFocused();
+  await expectRecoveredPublication(page, publication, "live");
   await expect(page.getByText(`${title} is Live.`, { exact: true })).toBeVisible();
   const publicHref = await page.getByRole("link", { name: "View listing" }).getAttribute("href");
   expect(publicHref).toMatch(/^\/lots\/\d+$/u);
@@ -236,10 +344,17 @@ test("a published scheduled lot leads with the title and full-width photo", asyn
   const title = await page.getByLabel("Title").inputValue();
   const description = await page.getByLabel("Description").inputValue();
   await page.getByRole("button", { name: "Preview listing" }).click();
+  const publication = await losePublicationReply(page, "scheduled");
   await page.getByRole("button", { name: "Publish listing" }).click();
   await expect(page.getByText(`${title} is Scheduled.`, { exact: true })).toBeVisible();
+  await expectRecoveredPublication(page, publication, "scheduled");
   const publicHref = await page.getByRole("link", { name: "View listing" }).getAttribute("href");
   expect(publicHref).toMatch(/^\/lots\/\d+$/u);
+  await page.getByRole("link", { name: "My listings", exact: true }).last().click();
+  const row = page.getByRole("listitem").filter({ hasText: title });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("Scheduled");
+  await expect(row.getByRole("link", { name: "View listing" })).toHaveAttribute("href", publicHref!);
 
   const visitor = await browser.newPage();
   try {
