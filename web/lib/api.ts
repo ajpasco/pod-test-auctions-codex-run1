@@ -339,12 +339,12 @@ export async function saveSellerDraft(seller: number, details: DraftDetails): Pr
   return result.json();
 }
 
-export async function publishSellerDraft(seller: number, version: string, signal: AbortSignal): Promise<PublishedListing> {
+export async function publishSellerDraft(seller: number, version: string): Promise<PublishedListing> {
   const result = await request(`${draftPath}/publish`, {
     method: "POST",
     headers: { "Content-Type": "application/json", [csrfHeader]: "1", [draftSellerHeader]: String(seller) },
     body: JSON.stringify({ version }),
-  }, signal);
+  });
   return result.json();
 }
 

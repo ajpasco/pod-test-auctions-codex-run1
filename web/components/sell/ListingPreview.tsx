@@ -7,22 +7,54 @@ import {
 } from "../../lib/api";
 import { formatDate, formatUsd } from "../../lib/format";
 import { LotLayout } from "../lots/LotLayout";
-import { DraftImage, type DraftImageSources } from "./PhotoPicker";
+import { DraftPhotoFrame, DraftPhotoRetry } from "./PhotoPicker";
 
-async function retainPreviewPhotos(ids: string[], signal: AbortSignal) {
-  try {
-    return await Promise.all(ids.map(async (id) => {
-      const [preview, thumbnail] = await Promise.all([
-        readDraftPhotoDataUrl(id, "preview", signal),
-        readDraftPhotoDataUrl(id, "thumbnail", signal),
-      ]);
-      return { preview, thumbnail };
-    }));
-  } catch (error) {
-    // Publication resolves a changed draft or recovers an already committed version.
-    if (error instanceof ApiRequestError && error.code === "photo_not_found") return null;
-    throw error;
+const photoVariants = ["thumbnail", "preview"] as const;
+type PhotoSources = Partial<Record<(typeof photoVariants)[number], string | null>>;
+
+function PreviewPhoto({ id, number, onDenied }: {
+  id: string;
+  number: number;
+  onDenied: (error: unknown) => boolean;
+}) {
+  const [sources, setSources] = useState<PhotoSources>({});
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const lifetime = new AbortController();
+    const deadline = AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]);
+
+    // Retain each usable size as it loads. Publishing may consume the private URLs.
+    for (const variant of photoVariants) {
+      void readDraftPhotoDataUrl(id, variant, deadline).then(async (url) => {
+        if (lifetime.signal.aborted) return;
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        if (!lifetime.signal.aborted) {
+          setSources((current) => ({ ...current, [variant]: url }));
+        }
+      }).catch((error) => {
+        if (!lifetime.signal.aborted && !onDenied(error)) {
+          setSources((current) => ({ ...current, [variant]: null }));
+        }
+      });
+    }
+
+    return () => lifetime.abort();
+  }, [id, attempt, onDenied]);
+
+  const src = sources.thumbnail ?? sources.preview;
+  if (src) return <DraftPhotoFrame number={number} src={src} preview={sources.preview ?? undefined} />;
+
+  if (sources.thumbnail === null && sources.preview === null) {
+    return <DraftPhotoRetry number={number} onRetry={() => {
+      setSources({});
+      setAttempt((current) => current + 1);
+    }} />;
   }
+
+  return <p className="note" role="status">Loading photo {number}…</p>;
 }
 
 export function ListingPreview({ seller, details, version, onEdit, onRefreshDraft, onDenied }: {
@@ -34,7 +66,6 @@ export function ListingPreview({ seller, details, version, onEdit, onRefreshDraf
   onDenied: (error: unknown) => boolean;
 }) {
   const [published, setPublished] = useState<PublishedListing | null>(null);
-  const [retainedPhotos, setRetainedPhotos] = useState<DraftImageSources[] | null>(null);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState("");
   const [stale, setStale] = useState(false);
@@ -52,11 +83,7 @@ export function ListingPreview({ seller, details, version, onEdit, onRefreshDraf
     setPending(true);
     setFailure("");
     try {
-      const deadline = AbortSignal.timeout(10_000);
-      // Publication consumes the private URLs, even when its response never reaches the browser.
-      if (!retainedPhotos) setRetainedPhotos(await retainPreviewPhotos(details.photo_ids, deadline));
-      setPublished(await publishSellerDraft(seller, version, deadline));
-      setRetainedPhotos(null);
+      setPublished(await publishSellerDraft(seller, version));
     } catch (error) {
       if (onDenied(error)) return;
       if (error instanceof ApiRequestError) {
@@ -97,8 +124,7 @@ export function ListingPreview({ seller, details, version, onEdit, onRefreshDraf
         photos={
           <div className="lot-photo">
             {details.photo_ids.map((id, index) => (
-              <DraftImage id={id} key={retainedPhotos ? `retained-${id}` : id} number={index + 1}
-                variant="preview" sources={retainedPhotos?.[index]} />
+              <PreviewPhoto id={id} key={id} number={index + 1} onDenied={onDenied} />
             ))}
           </div>
         }

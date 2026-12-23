@@ -40,37 +40,45 @@ function uploadMessage(error: unknown): string {
   return retryMessage;
 }
 
-export type DraftImageSources = { preview: string; thumbnail: string };
-
-export function DraftImage({
-  id, number, variant, sources,
-}: { id: string; number: number; variant: "preview" | "thumbnail"; sources?: DraftImageSources }) {
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const query = attempt ? `?retry=${attempt}` : "";
-  const thumbnail = sources?.thumbnail ?? draftPhotoUrl(id, "thumbnail") + query;
-  const preview = sources?.preview ?? draftPhotoUrl(id, "preview") + query;
-
-  if (failed) {
-    return (
-      <div className="note">
-        <p role="alert">{retryMessage}</p>
-        <button type="button" onClick={() => { setAttempt(attempt + 1); setFailed(false); }}>
-          Retry loading photo {number}
-        </button>
-      </div>
-    );
-  }
-
+export function DraftPhotoFrame({ number, src, preview, onError }: {
+  number: number;
+  src: string;
+  preview?: string;
+  onError?: () => void;
+}) {
   return (
     <figure className="art photo">
       <picture className="draft-photo photo">
-        {variant === "preview" && <source media="(min-width: 741px)" srcSet={preview} />}
-        {/* Private endpoint serves pre-sized WebP variants. */}
-        <img src={thumbnail} alt={`Photo ${number}`} onError={() => setFailed(true)} />
+        {preview && <source media="(min-width: 741px)" srcSet={preview} />}
+        <img src={src} alt={`Photo ${number}`} onError={onError} />
       </picture>
     </figure>
   );
+}
+
+export function DraftPhotoRetry({ number, onRetry }: { number: number; onRetry: () => void }) {
+  return (
+    <div className="note">
+      <p role="alert">{retryMessage}</p>
+      <button type="button" onClick={onRetry}>Retry loading photo {number}</button>
+    </div>
+  );
+}
+
+function DraftImage({ id, number }: { id: string; number: number }) {
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const query = attempt ? `?retry=${attempt}` : "";
+
+  if (failed) {
+    return <DraftPhotoRetry number={number} onRetry={() => {
+      setAttempt(attempt + 1);
+      setFailed(false);
+    }} />;
+  }
+
+  return <DraftPhotoFrame number={number} src={draftPhotoUrl(id, "thumbnail") + query}
+    onError={() => setFailed(true)} />;
 }
 
 export function PhotoPicker({
@@ -237,7 +245,7 @@ export function PhotoPicker({
         {photos.map((photo, index) => (
           <li key={photo.id}>
             {photo.status === "ready" ? (
-              <DraftImage id={photo.id} number={index + 1} variant="thumbnail" />
+              <DraftImage id={photo.id} number={index + 1} />
             ) : photo.status === "reselect" ? (
               <label className="field">
                 <span>Reselect file for photo {index + 1}</span>
