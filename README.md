@@ -262,6 +262,12 @@ The command also finds the pinned uv installed by setup in `.pod/tools`.
 The founder operates the runtime. Build all processes from one commit and
 use the [migration runbook](docs/runbooks/migrations.md) for the backup,
 Alembic upgrade, readiness checks and rolling replacement order.
+Before opening listing publication, pin `GET /api/listing-photos/<uuid>`
+on the public web origin to compatible web and API replicas and verify real
+photo responses. Keep that route, the expanded database and the private
+photo bucket available throughout rollback. Pause and drain publication
+before switching ordinary traffic to earlier binaries. Follow the
+[listing-photo rollout and rollback drill](docs/runbooks/migrations.md#listing-photo-rollout-and-rollback).
 Apply revision `0007` before starting a worker that scans pending password
 resets. Drain email workers that lack the reset token expiry check before
 running the reset delivery probe or opening reset requests to public traffic.
