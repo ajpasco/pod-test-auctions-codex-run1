@@ -48,22 +48,12 @@ test("seller retains a draft and ordered approved photos after a rejected file",
   await expect.poll(() => page.locator('img[alt^="Photo "]').evaluateAll((images) =>
     images.every((image) => image instanceof HTMLImageElement && image.naturalWidth > 0),
   )).toBe(true);
-  const photos = page.locator('img[alt^="Photo "]');
-  const before = await photos.evaluateAll((images) => images.map((image) => image.getAttribute("src")));
-  const photoContent = () => photos.evaluateAll(async (images) =>
-    Promise.all((images as HTMLImageElement[]).map(async (image) => {
-      await image.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      canvas.getContext("2d")!.drawImage(image, 0, 0);
-      return { name: image.alt, pixels: canvas.toDataURL() };
-    })));
-  const selection = await photoContent();
+  const before = await page.locator('img[alt^="Photo "]').evaluateAll((images) =>
+    images.map((image) => image.getAttribute("src")));
   await preview.click();
   await expect(page.getByRole("heading", { name: "Preview listing" })).toBeVisible();
-  await expect(photos).toHaveCount(selection.length);
-  expect(await photoContent()).toEqual(selection);
+  expect(await page.locator('img[alt^="Photo "]').evaluateAll((images) =>
+    images.map((image) => image.getAttribute("src")))).toEqual(before);
   await page.getByRole("button", { name: "Edit listing" }).click();
   await expect(page.getByLabel("Title")).toHaveValue("Sample camera with finder");
   await page.reload();

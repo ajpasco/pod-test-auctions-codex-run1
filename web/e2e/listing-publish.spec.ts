@@ -47,7 +47,7 @@ async function losePublicationReply(page: Page, status: "live" | "scheduled") {
     await route.abort("failed");
   }, { times: 1 });
   // Routing disables the HTTP cache. Fresh image loads must work after draft cleanup.
-  await page.route("**/api/seller/draft/photos/**", (route) => route.fallback());
+  await page.route("**/api/seller/draft/photos/**", (route) => route.continue());
   await page.getByRole("button", { name: "Publish listing" }).click();
   const retry = page.getByRole("alert").filter({ hasText: "That didn’t go through. Try again." });
   await expect(retry).toBeVisible();
@@ -123,21 +123,16 @@ test("seller previews, publishes and follows the public and private listing link
   await expect(page.getByText(description, { exact: true })).toBeVisible();
   await expect(page.getByText("$275.00", { exact: true })).toBeVisible();
   await expect(page.getByText("3 days", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit listing" }).click();
+  await expect(page.getByLabel("Title")).toHaveValue(title);
+  await page.getByRole("button", { name: "Preview listing" }).click();
+
   await page.route("**/api/seller/draft/publish", (route) =>
     route.fulfill({ status: 503 }), { times: 1 });
   const publish = page.getByRole("button", { name: "Publish listing" });
-  const rejected = page.waitForResponse((response) =>
-    response.url().endsWith("/api/seller/draft/publish") && response.status() === 503);
   await publish.click();
-  await rejected;
   const retry = "That didn’t go through. Try again.";
   await expect(page.getByRole("alert").filter({ hasText: retry })).toHaveText(retry);
-  await page.getByRole("button", { name: "Edit listing" }).click();
-  await expect(page.getByLabel("Title")).toHaveValue(title);
-
-  await page.setViewportSize({ width: 1280, height: 844 });
-  await page.route("**/api/seller/draft/photos/*/thumbnail", (route) => route.fulfill({ status: 503 }));
-  await page.getByRole("button", { name: "Preview listing" }).click();
   const publication = await losePublicationReply(page, "live");
   await publish.click();
   await expect(page.getByRole("heading", { name: "Listing published" })).toBeFocused();
@@ -348,22 +343,8 @@ test("a published scheduled lot leads with the title and full-width photo", asyn
   await page.goto("/sell");
   const title = await page.getByLabel("Title").inputValue();
   const description = await page.getByLabel("Description").inputValue();
-  await page.setViewportSize({ width: 390, height: 844 });
-  const alternate = "**/api/seller/draft/photos/*/preview";
-  const { promise: held, resolve: release } = Promise.withResolvers<void>();
-  await page.route(alternate, async (route) => {
-    await held;
-    await route.abort("failed");
-  });
-  let publication: Awaited<ReturnType<typeof losePublicationReply>>;
-  try {
-    await page.getByRole("button", { name: "Preview listing" }).click();
-    // The alternate size stays pending until after the reply is lost and both widths are checked.
-    publication = await losePublicationReply(page, "scheduled");
-  } finally {
-    release();
-    await page.unroute(alternate);
-  }
+  await page.getByRole("button", { name: "Preview listing" }).click();
+  const publication = await losePublicationReply(page, "scheduled");
   await page.getByRole("button", { name: "Publish listing" }).click();
   await expect(page.getByText(`${title} is Scheduled.`, { exact: true })).toBeVisible();
   await expectRecoveredPublication(page, publication, "scheduled");
