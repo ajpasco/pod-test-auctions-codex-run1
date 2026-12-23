@@ -3,7 +3,7 @@ import { EmailPreferences } from "../../../components/account/EmailPreferences";
 import { SignOutButton } from "../../../components/auth/SignOutButton";
 import { ApiRequestError, readAccount, readEmailSettings, retryMessage } from "../../../lib/api";
 import { webSettings } from "../../../lib/env";
-import { featureMenu } from "../../../lib/features";
+import { featureMenu, isEligibleToSell } from "../../../lib/features";
 import { currentSession } from "../../../lib/session";
 import { SettingsHeader } from "./SettingsHeader";
 
@@ -35,7 +35,7 @@ export default async function SettingsPage() {
   // Document navigation keeps the history entry out of the client router cache.
   const links = settingsNavigation.map((path) => {
     const feature = featureMenu.find(({ href }) => href === path);
-    if (!feature?.enabled) return null;
+    if (!feature?.enabled || (path === "/sell" && !isEligibleToSell(settings?.account))) return null;
     const label = path === "/verify" ? "Verify a bid" : feature.label;
     return (
       <a key={path} href={path} aria-current={path === "/settings" ? "page" : undefined}>{label}</a>

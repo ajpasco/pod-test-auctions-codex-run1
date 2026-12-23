@@ -1,3 +1,4 @@
+import type { Account } from "./api";
 import type { operations } from "./api.generated";
 
 type FeatureLink = {
@@ -25,7 +26,7 @@ export const featureMenu: readonly FeatureLink[] = [
   { href: "/my-bids", label: "My bids", group: "account", operation: "getMyBids", enabled: false },
   { href: "/orders", label: "Orders", group: "account", operation: "getMyOrders", enabled: false },
   { href: "/orders/[id]", label: "Order", group: "account", operation: "getOrder", enabled: false },
-  { href: "/sell", label: "Sell", group: "seller", operation: "createListing", enabled: false },
+  { href: "/sell", label: "Sell", group: "seller", operation: "createListing", enabled: true },
   { href: "/my-listings", label: "My listings", group: "seller", operation: "getMyListings", enabled: false },
   { href: "/my-listings/[id]/edit", label: "Edit listing", group: "seller", operation: "editListing", enabled: false },
   { href: "/my-listings/[id]/preview", label: "Preview listing", group: "seller", operation: "getMyListing", enabled: false },
@@ -38,3 +39,7 @@ export const featureMenu: readonly FeatureLink[] = [
   { href: "/admin/ratings/[id]", label: "Rating review", group: "admin", operation: "getModerationRating", enabled: false },
   { href: "/admin/audit", label: "Admin log", group: "admin", operation: "getAdminActions", enabled: true },
 ];
+
+export function isEligibleToSell(account?: Account): boolean {
+  return account?.email_confirmed === true && !account.suspended;
+}
