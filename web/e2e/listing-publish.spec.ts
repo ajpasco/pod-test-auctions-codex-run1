@@ -68,6 +68,156 @@ test("seller previews, publishes and follows the public and private listing link
         expect(descriptionBox!.x).toBe(photo!.x);
       }
     }
+
+    await visitor.getByRole("button", { name: "Previous photo" }).click();
+    const photoPath = await visitor.locator(".lot-photo img").first().getAttribute("src");
+    expect(photoPath).toMatch(/^\/api\/listing-photos\//u);
+    for (const width of [1280, 390]) {
+      await test.step(`Retry the selected published photo at ${width}px`, async () => {
+        await visitor.setViewportSize({ width, height: 844 });
+        await visitor.reload();
+        const details = visitor.getByRole("region", { name: "Lot details" });
+        const gallery = details.locator(".lot-photo");
+        const image = gallery.getByRole("img", { name: title });
+        await expect(image).toHaveJSProperty("naturalWidth", 480);
+        await expect(image).toHaveAttribute("src", photoPath!);
+
+        const { promise: releaseFailure, resolve: failPhoto } = Promise.withResolvers<void>();
+        let failedUrl: URL | undefined;
+        const matchesPhoto = (url: URL) => url.pathname.startsWith("/api/listing-photos/") && url.pathname !== photoPath;
+        await visitor.route(matchesPhoto, async (route) => {
+          failedUrl = new URL(route.request().url());
+          await releaseFailure;
+          await route.fulfill({ status: 503 });
+        });
+        const retryMessage = "That didn’t go through. Try again.";
+        const alert = gallery.getByRole("alert").filter({ hasText: retryMessage });
+        const next = gallery.getByRole("button", { name: "Next photo" });
+        try {
+          await next.click();
+          await expect(gallery.getByText("Loading photo…", { exact: true })).toBeVisible();
+          await expect(gallery.getByRole("button", { name: "Retry photo" })).toHaveCount(0);
+        } finally {
+          failPhoto();
+        }
+        await expect(alert).toHaveText(retryMessage);
+        await expect(image).toBeHidden();
+        await expect(gallery.getByText("Photo 2 of 2")).toBeVisible();
+        await expect(details.getByRole("heading", { name: title })).toBeVisible();
+        await expect(details.getByText(description, { exact: true })).toBeVisible();
+        await expect(details.getByRole("link", { name: "Sign in to bid" })).toBeVisible();
+        const retryPhoto = gallery.getByRole("button", { name: "Retry photo" });
+        if (width === 390) {
+          const failedAgain = visitor.waitForResponse((response) =>
+            matchesPhoto(new URL(response.url())) && response.status() === 503);
+          await retryPhoto.press("Enter");
+          await failedAgain;
+          await expect(alert).toHaveText(retryMessage);
+          await expect(retryPhoto).toBeFocused();
+        }
+        await visitor.unroute(matchesPhoto);
+
+        const documents: string[] = [];
+        visitor.on("request", (request) => {
+          if (request.isNavigationRequest()) documents.push(request.url());
+        });
+        const recoveredResponse = visitor.waitForResponse((response) =>
+          new URL(response.url()).pathname === failedUrl?.pathname && response.ok());
+        await gallery.getByRole("button", { name: "Retry photo" }).press("Enter");
+        await recoveredResponse;
+        await expect(image).toHaveJSProperty("naturalWidth", 480);
+        await expect(image).toBeVisible();
+        await expect(image).toBeFocused();
+        await expect(image).toHaveCSS("outline-style", "solid");
+        await expect(alert).toHaveCount(0);
+        await expect(gallery.getByText("Photo 2 of 2")).toBeVisible();
+        expect(documents).toEqual([]);
+        await expect(visitor).toHaveURL(new URL(publicHref!, page.url()).href);
+
+        await gallery.getByRole("button", { name: "Zoom photo" }).click();
+        const zoom = visitor.getByRole("dialog", { name: "Enlarged lot photo" });
+        await expect(zoom.getByRole("img", { name: title })).toHaveJSProperty("naturalWidth", 480);
+        await zoom.getByRole("button", { name: "Back to lot" }).click();
+        await expect(gallery.getByRole("button", { name: "Zoom photo" })).toBeFocused();
+        await gallery.getByRole("button", { name: "Previous photo" }).click();
+        await expect(image).toHaveAttribute("src", photoPath!);
+        await expect(image).toHaveJSProperty("naturalWidth", 480);
+      });
+    }
+
+    await test.step("A recovering photo respects focus moved elsewhere", async () => {
+      const gallery = visitor.getByRole("region", { name: "Lot details" }).locator(".lot-photo");
+      const matchesSelected = (url: URL) => url.pathname.startsWith("/api/listing-photos/") && url.pathname !== photoPath;
+      const { promise: releasePhoto, resolve: allowPhoto } = Promise.withResolvers<void>();
+      await visitor.route(matchesSelected, async (route) => {
+        if (!new URL(route.request().url()).searchParams.has("retry")) {
+          await route.fulfill({ status: 503 });
+          return;
+        }
+        await releasePhoto;
+        await route.continue();
+      });
+      const retry = gallery.getByRole("button", { name: "Retry photo" });
+      const previous = gallery.getByRole("button", { name: "Previous photo" });
+      try {
+        await gallery.getByRole("button", { name: "Next photo" }).click();
+        await retry.press("Enter");
+        await expect(gallery.getByRole("status").filter({ hasText: "Loading photo…" })).toBeVisible();
+        await expect(retry).toBeFocused();
+        await visitor.keyboard.press("Tab");
+        await expect(previous).toBeFocused();
+      } finally {
+        allowPhoto();
+      }
+      await expect(gallery.getByRole("img", { name: title })).toHaveJSProperty("naturalWidth", 480);
+      await expect(gallery.getByText("Photo 2 of 2")).toBeVisible();
+      await expect(previous).toBeFocused();
+      await visitor.unroute(matchesSelected);
+    });
+
+    await test.step("Retry the published cover in Browse and open the recovered lot", async () => {
+      const matchesCover = (url: URL) => url.pathname === photoPath;
+      await visitor.route(matchesCover, (route) => route.fulfill({ status: 503 }));
+      await visitor.goto(new URL(`/browse?query=${encodeURIComponent(title)}`, page.url()).href);
+      const card = visitor.locator(".catalog-card").filter({ hasText: title });
+      await expect(card.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+      await expect(card.getByRole("img", { name: title })).toBeHidden();
+      const alert = card.getByRole("alert");
+      const cardRetry = card.getByRole("button", { name: "Retry photo" });
+      await cardRetry.scrollIntoViewIfNeeded();
+      const [retryBox, frameBox, countdownBox, alertBox, watchBox] = await Promise.all(
+        [cardRetry, card.locator(".photo"), card.locator(".countdown"), alert, card.locator(".watch")]
+          .map((part) => part.boundingBox()),
+      );
+      expect(retryBox!.height).toBeGreaterThanOrEqual(44);
+      expect(alertBox!.y).toBeGreaterThanOrEqual(frameBox!.y);
+      expect(alertBox!.y).toBeGreaterThanOrEqual(watchBox!.y + watchBox!.height);
+      expect(retryBox!.y + retryBox!.height).toBeLessThanOrEqual(frameBox!.y + frameBox!.height);
+      expect(retryBox!.y + retryBox!.height <= countdownBox!.y ||
+        countdownBox!.y + countdownBox!.height <= retryBox!.y).toBe(true);
+      await visitor.unroute(matchesCover);
+      await card.getByRole("button", { name: "Retry photo" }).click();
+      await expect(card.getByRole("img", { name: title })).toHaveJSProperty("naturalWidth", 480);
+      await card.getByRole("link", { name: title, exact: true }).click();
+      const lot = visitor.getByRole("dialog", { name: title, exact: true });
+      await expect(lot.getByRole("img", { name: title })).toHaveJSProperty("naturalWidth", 480);
+    });
+
+    await test.step("Retry the published cover with the keyboard at 1280px", async () => {
+      await visitor.setViewportSize({ width: 1280, height: 844 });
+      const matchesCover = (url: URL) => url.pathname === photoPath && !url.searchParams.has("retry");
+      await visitor.route(matchesCover, (route) => route.fulfill({ status: 503 }));
+      await visitor.goto(new URL(`/browse?query=${encodeURIComponent(title)}`, page.url()).href);
+      const card = visitor.locator(".catalog-card").filter({ hasText: title });
+      await expect(card.getByRole("alert")).toHaveText("That didn’t go through. Try again.");
+      const image = card.getByRole("img", { name: title });
+      await expect(image).toBeHidden();
+      await card.getByRole("button", { name: "Retry photo" }).press("Enter");
+      await expect(image).toHaveJSProperty("naturalWidth", 480);
+      await expect(image).toBeFocused();
+      await expect(image).toHaveCSS("outline-style", "solid");
+      await expect(card.getByRole("link", { name: title, exact: true })).toBeVisible();
+    });
   } finally {
     await visitor.close();
   }
