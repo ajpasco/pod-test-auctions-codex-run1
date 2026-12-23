@@ -1260,3 +1260,26 @@ for (const width of [1280, 390]) {
     }
   });
 }
+
+for (const width of [1280, 390]) {
+  test(`Watchlist opens Sell from the marketplace menu at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, "bidder");
+    await page.goto("/watchlist");
+    await expect(page.getByRole("heading", { name: "Watchlist", exact: true })).toBeVisible();
+    if (width === 390) await page.getByText("Menu", { exact: true }).click();
+    const menu = page.getByRole("navigation", {
+      name: width === 390 ? "Mobile marketplace" : "Marketplace", exact: true,
+    });
+    await expect(menu.getByRole("link", { name: "Watchlist", exact: true })).toHaveAttribute("aria-current", "page");
+    for (const name of ["My bids", "Verify a bid", "My listings"]) {
+      await expect(menu.getByRole("link", { name, exact: true })).toHaveCount(0);
+    }
+    const sell = menu.getByRole("link", { name: "Sell", exact: true });
+    await expect(sell).toBeVisible();
+    await expect(sell).toHaveAttribute("href", "/sell");
+    await sell.click();
+    await expect(page).toHaveURL(/\/sell$/);
+    await expect(page.getByRole("heading", { name: "List an item" })).toBeVisible();
+  });
+}

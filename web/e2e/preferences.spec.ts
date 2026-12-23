@@ -311,7 +311,10 @@ for (const width of [1280, 390]) {
       for (const name of ["Browse", "Watchlist", "Settings"]) {
         await expect(menu.getByRole("link", { name, exact: true })).toBeVisible();
       }
-      for (const name of ["My bids", "Verify a bid", "My listings", "Sell"]) {
+      const sell = menu.getByRole("link", { name: "Sell", exact: true });
+      await expect(sell).toBeVisible();
+      await expect(sell).toHaveAttribute("href", "/sell");
+      for (const name of ["My bids", "Verify a bid", "My listings"]) {
         await expect(menu.getByRole("link", { name, exact: true })).toHaveCount(0);
       }
       await expect(menu.getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("aria-current", "page");
@@ -327,5 +330,8 @@ for (const width of [1280, 390]) {
     await expect(page.getByRole("heading", { name: "Preferences saved" })).toBeVisible();
     if (width === 390) await page.getByText("Menu", { exact: true }).click();
     await checkMenu();
+    await menu.getByRole("link", { name: "Sell", exact: true }).click();
+    await expect(page).toHaveURL(/\/sell$/);
+    await expect(page.getByRole("heading", { name: "List an item" })).toBeVisible();
   });
 }

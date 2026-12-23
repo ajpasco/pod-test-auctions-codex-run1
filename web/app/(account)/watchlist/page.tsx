@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { isEligibleToSell } from "../../../lib/features";
 import { currentAccount } from "../../../lib/session";
 import { AccountBar } from "../../../components/auth/AccountBar";
 import { PrivateDocument } from "../../../components/auth/PrivateDocument";
@@ -35,7 +36,7 @@ export default async function WatchlistPage() {
   return (
     <PrivateDocument key={account.id} accountId={account.id} reloadOnAccountChange>
       <section className="page" aria-label="Watchlist">
-        <AccountBar signedIn watchlistCurrent />
+        <AccountBar signedIn watchlistCurrent showSell={isEligibleToSell(account)} />
         {!watchlist ? <UnavailableWatchlist /> : (
           <>
             <WatchSync accountId={account.id} />

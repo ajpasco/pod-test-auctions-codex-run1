@@ -7,7 +7,7 @@ const verificationEnabled = featureMenu.some(({ href, enabled }) => href === "/v
 
 export function AccountBar({
   signedIn, showWatchlist = false, watchlistCurrent = false, catalogPage, catalogTools, catalogDisplayName, adminInitials,
-  confirmationDisplayName, sellLink, sellerNavigation = false, canInvite = false, auditCurrent = false, onInvite,
+  confirmationDisplayName, sellLink, showSell = false, sellerNavigation = false, canInvite = false, auditCurrent = false, onInvite,
   inviteLabel = auditCurrent ? "Invite" : "Invite a user",
 }: {
   signedIn: boolean | null;
@@ -19,6 +19,7 @@ export function AccountBar({
   adminInitials?: string;
   confirmationDisplayName?: string;
   sellLink?: ReactNode;
+  showSell?: boolean;
   sellerNavigation?: boolean;
   canInvite?: boolean;
   auditCurrent?: boolean;
@@ -43,7 +44,7 @@ export function AccountBar({
           {sellerNavigation && (
             <Link href="/my-listings" prefetch={false}>My listings</Link>
           )}
-          {(confirmation || catalogAccount) && (sellLink ?? <Link href="/sell">Sell</Link>)}
+          {(confirmation || catalogAccount || showSell) && (sellLink ?? <Link href="/sell">Sell</Link>)}
           {!confirmation && verificationEnabled && <NavigationLink href="/verify">Verify a bid</NavigationLink>}
           {initials === undefined && signedIn && (
             // eslint-disable-next-line @next/next/no-html-link-for-pages -- Load private settings through a fresh document request.

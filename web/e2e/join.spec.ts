@@ -58,6 +58,25 @@ test("an invitee can correct a mismatch and reach the confirmation gate", async 
   await expect(page.getByRole("link", { name: "Sign in", exact: true }).first()).toBeVisible();
   await expect(address).toBeHidden();
   await page.context().addCookies(cookies);
+
+  const accountTab = await page.context().newPage();
+  try {
+    for (const path of ["/settings", "/watchlist"]) {
+      await accountTab.goto(path);
+      expect(new URL(accountTab.url()).pathname).toBe(path);
+      const menu = accountTab.getByRole("navigation", { name: "Marketplace", exact: true });
+      await expect(menu).toBeVisible();
+      await expect(menu.getByRole("link", { name: "Sell", exact: true })).toHaveCount(0);
+      await accountTab.setViewportSize({ width: 390, height: 900 });
+      await accountTab.getByText("Menu", { exact: true }).click();
+      const mobileMenu = accountTab.getByRole("navigation", { name: "Mobile marketplace", exact: true });
+      await expect(mobileMenu).toBeVisible();
+      await expect(mobileMenu.getByRole("link", { name: "Sell", exact: true })).toHaveCount(0);
+      await accountTab.setViewportSize({ width: 1280, height: 900 });
+    }
+  } finally {
+    await accountTab.close();
+  }
   await page.goto("/confirm-email");
   const offeredAuction = await auctionLink.getAttribute("href");
   if (!offeredAuction) throw new Error("The offered auction must have a link destination");
