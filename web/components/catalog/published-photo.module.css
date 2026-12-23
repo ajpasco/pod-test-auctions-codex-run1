@@ -1,0 +1,8 @@
+.feedback {
+  padding: 12px;
+  text-align: center;
+}
+
+img.pending[hidden] {
+  display: none;
+}
