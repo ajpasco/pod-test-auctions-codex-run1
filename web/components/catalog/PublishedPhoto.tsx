@@ -1,22 +1,36 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { retryMessage } from "../../lib/api";
 import styles from "./published-photo.module.css";
 
 export function PublishedPhoto({ src, title }: { src: string; title: string }) {
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<"loading" | "loaded" | "failed">("loading");
+  const returnFocus = useRef(false);
   const url = attempt ? `${src}?retry=${attempt}` : src;
 
   const finish = useCallback((result: "loaded" | "failed") => {
     setStatus((current) => current === "loading" ? result : current);
   }, []);
 
-  const checkComplete = useCallback((image: HTMLImageElement | null) => {
+  const retryRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      // Read focus immediately before React removes the retry button.
+      returnFocus.current = document.activeElement === button;
+    };
+  }, []);
+
+  const photoRef = useCallback((image: HTMLImageElement | null) => {
+    if (!image) return;
+    if (status === "loaded" && returnFocus.current) {
+      returnFocus.current = false;
+      image.focus();
+    }
     // An image in the server-rendered markup may finish before hydration.
-    if (image?.complete) finish(image.naturalWidth > 0 ? "loaded" : "failed");
-  }, [finish]);
+    if (status === "loading" && image.complete) finish(image.naturalWidth > 0 ? "loaded" : "failed");
+  }, [finish, status]);
 
   useEffect(() => {
     if (status !== "loading") return;
@@ -36,7 +50,7 @@ export function PublishedPhoto({ src, title }: { src: string; title: string }) {
             <p key="error" role="alert">{retryMessage}</p>
           )}
           {showRetry && (
-            <button type="button" aria-disabled={loading} onClick={() => {
+            <button ref={retryRef} type="button" aria-disabled={loading} onClick={() => {
               if (loading) return;
               setAttempt((current) => current + 1);
               setStatus("loading");
@@ -46,7 +60,8 @@ export function PublishedPhoto({ src, title }: { src: string; title: string }) {
       )}
       {status !== "failed" && (
         // eslint-disable-next-line @next/next/no-img-element -- the published endpoint serves a pre-sized WebP.
-        <img ref={checkComplete} src={url} alt={title} hidden={loading} className={loading ? styles.pending : undefined}
+        <img ref={photoRef} src={url} alt={title} tabIndex={attempt > 0 ? -1 : undefined}
+          hidden={loading} className={loading ? styles.pending : styles.loaded}
           onLoad={() => finish("loaded")} onError={() => finish("failed")} />
       )}
     </>
