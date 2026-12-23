@@ -40,17 +40,16 @@ function uploadMessage(error: unknown): string {
   return retryMessage;
 }
 
-export function DraftPhotoFrame({ number, src, preview, onError }: {
+export function DraftPhotoFrame({ number, src, srcSet, onError }: {
   number: number;
   src: string;
-  preview?: string;
+  srcSet?: string;
   onError?: () => void;
 }) {
   return (
     <figure className="art photo">
       <picture className="draft-photo photo">
-        {preview && <source media="(min-width: 741px)" srcSet={preview} />}
-        <img src={src} alt={`Photo ${number}`} onError={onError} />
+        <img src={src} srcSet={srcSet} alt={`Photo ${number}`} onError={onError} />
       </picture>
     </figure>
   );

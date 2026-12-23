@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import {
   ApiRequestError, draftPhotoUrl, publishSellerDraft, readDraftPhotoDataUrl, retryMessage,
@@ -12,22 +12,36 @@ import { LotLayout } from "../lots/LotLayout";
 import { DraftPhotoFrame, DraftPhotoRetry } from "./PhotoPicker";
 
 const photoVariants = ["thumbnail", "preview"] as const;
-type RetainedPhoto = { variant: (typeof photoVariants)[number]; url: string };
+type PhotoVariant = (typeof photoVariants)[number];
 
-function PreviewPhoto({ id, number, retained, showRetained, onRetained, onDenied }: {
+const desktopPhotoQuery = "(min-width: 741px)";
+
+function subscribeToDesktopPhotoWidth(listener: () => void) {
+  const media = window.matchMedia(desktopPhotoQuery);
+  media.addEventListener("change", listener);
+  return () => media.removeEventListener("change", listener);
+}
+
+function isDesktopPhotoWidth() {
+  return window.matchMedia(desktopPhotoQuery).matches;
+}
+
+function PreviewPhoto({ id, number, desktop, retained, showRetained, onRetained, onDenied }: {
   id: string;
   number: number;
-  retained?: RetainedPhoto;
+  desktop: boolean;
+  retained?: string;
   showRetained: boolean;
-  onRetained: (id: string, photo: RetainedPhoto) => void;
+  onRetained: (id: string, url: string) => void;
   onDenied: (error: unknown) => boolean;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [retentionFailed, setRetentionFailed] = useState(false);
-  const [reviewFailures, setReviewFailures] = useState(0);
+  const [available, setAvailable] = useState<Partial<Record<PhotoVariant, boolean>>>({});
+  const [reviewFailed, setReviewFailed] = useState(false);
 
   useEffect(() => {
-    if (retained) return;
+    if (showRetained) return;
     const lifetime = new AbortController();
     const deadline = AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]);
 
@@ -37,39 +51,39 @@ function PreviewPhoto({ id, number, retained, showRetained, onRetained, onDenied
         const image = new Image();
         image.src = url;
         await image.decode();
-        return { variant, url };
+        if (!deadline.aborted) setAvailable((current) => ({ ...current, [variant]: true }));
+        return url;
       } catch (error) {
         if (!lifetime.signal.aborted && onDenied(error)) lifetime.abort();
         throw error;
       }
-    })).then((photo) => {
-      if (!lifetime.signal.aborted) onRetained(id, photo);
+    })).then((url) => {
+      if (!lifetime.signal.aborted) onRetained(id, url);
     }, () => {
       if (!lifetime.signal.aborted) setRetentionFailed(true);
-    }).finally(() => lifetime.abort());
+    });
 
     return () => lifetime.abort();
-  }, [id, attempt, retained, onRetained, onDenied]);
+  }, [id, attempt, showRetained, onRetained, onDenied]);
 
-  if (showRetained && retained) return <DraftPhotoFrame number={number} src={retained.url} />;
-  if (retentionFailed || reviewFailures > 1) {
+  if (showRetained && retained) return <DraftPhotoFrame key="publication" number={number} src={retained} />;
+  if (retentionFailed) {
     return <DraftPhotoRetry number={number} onRetry={() => {
       setRetentionFailed(false);
-      setReviewFailures(0);
+      setReviewFailed(false);
       setAttempt((current) => current + 1);
     }} />;
   }
+  if (reviewFailed && !retained) return <p className="note" role="status">Loading photo {number}…</p>;
 
   const query = attempt ? `?retry=${attempt}` : "";
-  const onError = () => setReviewFailures((current) => current + 1);
-  if (reviewFailures) {
-    return retained
-      ? <DraftPhotoFrame key="fallback" number={number} src={draftPhotoUrl(id, retained.variant) + query} onError={onError} />
-      : <p className="note" role="status">Loading photo {number}…</p>;
-  }
-
-  return <DraftPhotoFrame number={number} src={draftPhotoUrl(id, "thumbnail") + query}
-    preview={draftPhotoUrl(id, "preview") + query} onError={onError} />;
+  const useDesktop = desktop && available.preview && !reviewFailed;
+  const fallback = !available.thumbnail || reviewFailed ? retained : undefined;
+  const srcSet = useDesktop ? draftPhotoUrl(id, "preview") + query : fallback;
+  // Give each source its own image so switching sizes cannot interrupt its decode.
+  const source = useDesktop ? "preview" : fallback ? "retained" : "thumbnail";
+  return <DraftPhotoFrame key={source} number={number} src={draftPhotoUrl(id, "thumbnail") + query}
+    srcSet={srcSet} onError={() => setReviewFailed(true)} />;
 }
 
 export function ListingPreview({ seller, details, version, onEdit, onRefreshDraft, onDenied }: {
@@ -81,17 +95,18 @@ export function ListingPreview({ seller, details, version, onEdit, onRefreshDraf
   onDenied: (error: unknown) => boolean;
 }) {
   const [published, setPublished] = useState<PublishedListing | null>(null);
-  const [retainedPhotos, setRetainedPhotos] = useState<Partial<Record<string, RetainedPhoto>>>({});
+  const [retainedPhotos, setRetainedPhotos] = useState<Partial<Record<string, string>>>({});
   const [showRetained, setShowRetained] = useState(false);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState("");
   const [stale, setStale] = useState(false);
   const inFlight = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const desktop = useSyncExternalStore(subscribeToDesktopPhotoWidth, isDesktopPhotoWidth, () => false);
   const photosReady = details.photo_ids.every((id) => retainedPhotos[id] !== undefined);
 
-  const retainPhoto = useCallback((id: string, photo: RetainedPhoto) => {
-    setRetainedPhotos((current) => ({ ...current, [id]: photo }));
+  const retainPhoto = useCallback((id: string, url: string) => {
+    setRetainedPhotos((current) => ({ ...current, [id]: url }));
   }, []);
 
   useEffect(() => {
@@ -151,7 +166,7 @@ export function ListingPreview({ seller, details, version, onEdit, onRefreshDraf
         photos={
           <div className="lot-photo">
             {details.photo_ids.map((id, index) => (
-              <PreviewPhoto id={id} key={id} number={index + 1} retained={retainedPhotos[id]}
+              <PreviewPhoto id={id} key={id} number={index + 1} desktop={desktop} retained={retainedPhotos[id]}
                 showRetained={showRetained} onRetained={retainPhoto} onDenied={onDenied} />
             ))}
           </div>
