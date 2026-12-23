@@ -1,0 +1,57 @@
+.feedback {
+  padding: 12px;
+  text-align: center;
+}
+
+.feedback > p {
+  margin-bottom: 0;
+}
+
+.feedback > button {
+  margin-top: 8px;
+}
+
+.feedback > button[aria-disabled="true"] {
+  cursor: default;
+}
+
+:global(.catalog-card .media) > :global(.art):has(> .retry),
+:global(.feature) > :global(.feature-art):has(> .retry) {
+  aspect-ratio: auto;
+}
+
+:global(.catalog-card .media):has(> :global(.watch)) > :global(.art):has(> .retry) {
+  padding-top: 52px;
+}
+
+:global(.catalog-card .media):has(> :global(.art) > .retry) {
+  display: grid;
+  background: var(--art);
+}
+
+:global(.catalog-card .media):has(> :global(.art) > .retry) > :global(.countdown) {
+  position: static;
+  justify-self: start;
+  margin: 0 8px 8px;
+}
+
+:global(.feature) > :global(.feature-art):has(> .feedback) {
+  z-index: 0;
+  background: var(--dark-panel);
+}
+
+@media (width > 670px) {
+  :global(.feature) > :global(.feature-art):has(> .feedback) {
+    inset-inline-start: 54%;
+    background: transparent;
+  }
+}
+
+img.pending[hidden] {
+  display: none;
+}
+
+.loaded:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
