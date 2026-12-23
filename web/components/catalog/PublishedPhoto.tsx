@@ -24,25 +24,31 @@ export function PublishedPhoto({ src, title }: { src: string; title: string }) {
     return () => window.clearTimeout(timeout);
   }, [attempt, status, finish]);
 
-  if (status === "failed") {
-    return (
-      <div className={styles.feedback}>
-        <p role="alert">{retryMessage}</p>
-        <button type="button" onClick={() => {
-          setAttempt((current) => current + 1);
-          setStatus("loading");
-        }}>Retry photo</button>
-      </div>
-    );
-  }
-
   const loading = status === "loading";
+  const showRetry = status === "failed" || attempt > 0;
   return (
     <>
-      {loading && <span className={`muted ${styles.feedback}`} role="status">Loading photo…</span>}
-      {/* eslint-disable-next-line @next/next/no-img-element -- the published endpoint serves a pre-sized WebP. */}
-      <img ref={checkComplete} src={url} alt={title} hidden={loading} className={loading ? styles.pending : undefined}
-        onLoad={() => finish("loaded")} onError={() => finish("failed")} />
+      {status !== "loaded" && (
+        <div className={showRetry ? `${styles.feedback} ${styles.retry}` : styles.feedback}>
+          {loading ? (
+            <p key="loading" className="muted" role="status">Loading photo…</p>
+          ) : (
+            <p key="error" role="alert">{retryMessage}</p>
+          )}
+          {showRetry && (
+            <button type="button" aria-disabled={loading} onClick={() => {
+              if (loading) return;
+              setAttempt((current) => current + 1);
+              setStatus("loading");
+            }}>Retry photo</button>
+          )}
+        </div>
+      )}
+      {status !== "failed" && (
+        // eslint-disable-next-line @next/next/no-img-element -- the published endpoint serves a pre-sized WebP.
+        <img ref={checkComplete} src={url} alt={title} hidden={loading} className={loading ? styles.pending : undefined}
+          onLoad={() => finish("loaded")} onError={() => finish("failed")} />
+      )}
     </>
   );
 }
